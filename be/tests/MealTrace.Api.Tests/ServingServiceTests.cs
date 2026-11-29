@@ -41,7 +41,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: Guid.NewGuid(),
                             Quantity: 1000m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations:
                             [
                                 new SourceAllocationInput(source1, 600m, "g"),
@@ -91,7 +91,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: Guid.NewGuid(),
                             Quantity: 1000m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations:
                             [
                                 new SourceAllocationInput(source1, 600m, "g"),
@@ -136,7 +136,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: Guid.NewGuid(),
                             Quantity: 500m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 500m, "g")],
                             SourceGap: null)
                     ])
@@ -177,7 +177,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 200m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 200m, "g")],
                             SourceGap: null)
                     ])
@@ -225,7 +225,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 1000m,
                             Unit: "g",
-                            WeightBasis: "edible_portion",
+                            WeightBasis: "edible",
                             Allocations:
                             [
                                 new SourceAllocationInput(source1, 600m, "g"),
@@ -289,7 +289,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 100m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 100m, "g")],
                             SourceGap: null)
                     ])
@@ -314,7 +314,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 110m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 110m, "g")],
                             SourceGap: null)
                     ])
@@ -354,7 +354,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 100m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 100m, "g")],
                             SourceGap: null)
                     ])
@@ -379,7 +379,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 125m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 125m, "g")],
                             SourceGap: null)
                     ])
@@ -430,7 +430,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 1000m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 800m, "g")],
                             SourceGap: new SourceGapInput(200m, "g", "Nhà cung cấp giao thiếu 200g"))
                     ])
@@ -470,7 +470,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 100m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 100m, "g")],
                             SourceGap: null)
                     ])
@@ -559,7 +559,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 100m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 100m, "g")],
                             SourceGap: null)
                     ])
@@ -611,7 +611,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 100m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 100m, "g")],
                             SourceGap: null)
                     ])
@@ -653,7 +653,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 1000m,
                             Unit: "g",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 800m, "g")],
                             SourceGap: new SourceGapInput(200m, "g", "  "))
                     ])
@@ -692,7 +692,7 @@ public sealed class ServingServiceTests
                             NutrientVersionId: null,
                             Quantity: 1m,
                             Unit: "kg",
-                            WeightBasis: "as_purchased",
+                            WeightBasis: "gross",
                             Allocations:
                             [
                                 new SourceAllocationInput(Guid.NewGuid(), 600m, "g"),
@@ -728,6 +728,133 @@ public sealed class ServingServiceTests
         var ex = await Assert.ThrowsAsync<KitchenException>(() => service.RecordServingAsync(mismatchedUnitRequest));
         Assert.Equal(400, ex.Status);
         Assert.Equal("UNIT_MISMATCH", ex.Code);
+    }
+
+    [Fact]
+    public async Task RecordServing_InvalidWeightBasis_Throws400()
+    {
+        var service = new ServingService(_actor, _clock);
+        var recipeId = Guid.NewGuid();
+        var ingredientId = Guid.NewGuid();
+
+        var request = new CreateServingRequest(
+            ClientRequestId: Guid.NewGuid(),
+            MealDayId: Guid.NewGuid(),
+            ClassId: Guid.NewGuid(),
+            MenuVersionId: Guid.NewGuid(),
+            SettlementId: Guid.NewGuid(),
+            SnapshotToken: "valid-token",
+            Dishes:
+            [
+                new ServedDishInput(
+                    PlannedRecipeVersionId: recipeId,
+                    ActualRecipeVersionId: recipeId,
+                    ServedPortions: 30,
+                    SubstitutionReason: null,
+                    Ingredients:
+                    [
+                        new IngredientUseInput(
+                            IngredientId: ingredientId,
+                            NutrientVersionId: Guid.NewGuid(),
+                            Quantity: 1000m,
+                            Unit: "g",
+                            WeightBasis: "invalid_basis",
+                            Allocations: [new SourceAllocationInput(Guid.NewGuid(), 1000m, "g")],
+                            SourceGap: null)
+                    ])
+            ]);
+
+        var ex = await Assert.ThrowsAsync<KitchenException>(() => service.RecordServingAsync(request));
+
+        Assert.Equal(400, ex.Status);
+        Assert.Equal("INVALID_WEIGHT_BASIS", ex.Code);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public async Task RecordServing_NullOrWhitespaceWeightBasis_NormalizesToGross(string? weightBasis)
+    {
+        var service = new ServingService(_actor, _clock);
+        var recipeId = Guid.NewGuid();
+        var ingredientId = Guid.NewGuid();
+
+        var request = new CreateServingRequest(
+            ClientRequestId: Guid.NewGuid(),
+            MealDayId: Guid.NewGuid(),
+            ClassId: Guid.NewGuid(),
+            MenuVersionId: Guid.NewGuid(),
+            SettlementId: Guid.NewGuid(),
+            SnapshotToken: "valid-token",
+            Dishes:
+            [
+                new ServedDishInput(
+                    PlannedRecipeVersionId: recipeId,
+                    ActualRecipeVersionId: recipeId,
+                    ServedPortions: 30,
+                    SubstitutionReason: null,
+                    Ingredients:
+                    [
+                        new IngredientUseInput(
+                            IngredientId: ingredientId,
+                            NutrientVersionId: Guid.NewGuid(),
+                            Quantity: 1000m,
+                            Unit: "g",
+                            WeightBasis: weightBasis!,
+                            Allocations: [new SourceAllocationInput(Guid.NewGuid(), 1000m, "g")],
+                            SourceGap: null)
+                    ])
+            ]);
+
+        var response = await service.RecordServingAsync(request);
+        var detail = await service.GetServingAsync(response.Id);
+
+        Assert.NotNull(detail);
+        var dish = Assert.Single(detail.Dishes);
+        var ingredient = Assert.Single(dish.Ingredients);
+        Assert.Equal("gross", ingredient.WeightBasis);
+    }
+
+    [Fact]
+    public async Task RecordServing_UnresolvedActor_Throws401()
+    {
+        var actor = new TestActor();
+        actor.UserId = null;
+        var service = new ServingService(actor, _clock);
+        var recipeId = Guid.NewGuid();
+        var ingredientId = Guid.NewGuid();
+
+        var request = new CreateServingRequest(
+            ClientRequestId: Guid.NewGuid(),
+            MealDayId: Guid.NewGuid(),
+            ClassId: Guid.NewGuid(),
+            MenuVersionId: Guid.NewGuid(),
+            SettlementId: Guid.NewGuid(),
+            SnapshotToken: "valid-token",
+            Dishes:
+            [
+                new ServedDishInput(
+                    PlannedRecipeVersionId: recipeId,
+                    ActualRecipeVersionId: recipeId,
+                    ServedPortions: 30,
+                    SubstitutionReason: null,
+                    Ingredients:
+                    [
+                        new IngredientUseInput(
+                            IngredientId: ingredientId,
+                            NutrientVersionId: Guid.NewGuid(),
+                            Quantity: 1000m,
+                            Unit: "g",
+                            WeightBasis: "gross",
+                            Allocations: [new SourceAllocationInput(Guid.NewGuid(), 1000m, "g")],
+                            SourceGap: null)
+                    ])
+            ]);
+
+        var ex = await Assert.ThrowsAsync<KitchenException>(() => service.RecordServingAsync(request));
+
+        Assert.Equal(401, ex.Status);
+        Assert.Equal("ACTOR_NOT_RESOLVED", ex.Code);
     }
 
     private sealed class TestActor(params string[] roles) : ICurrentActor

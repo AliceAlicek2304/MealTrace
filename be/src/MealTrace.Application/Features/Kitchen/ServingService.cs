@@ -91,8 +91,8 @@ public sealed class ServingService(
         var servingId = Guid.NewGuid();
         var versionId = Guid.NewGuid();
         var recordedAt = _clock.GetUtcNow();
-        var staffId = _actor.UserId?.ToString() ?? "system";
-        var hasSourceGap = request.Dishes.Any(d => d.Ingredients.Any(i => i.SourceGap is not null && i.SourceGap.MissingQuantity > 0));
+        var staffId = _actor.UserId?.ToString() ?? throw new KitchenException(401, "ACTOR_NOT_RESOLVED", "Không thể xác định danh tính nhân viên thực hiện.");
+        var hasSourceGap = request.Dishes.Any(d => (d.Ingredients ?? []).Any(i => i.SourceGap is not null && i.SourceGap.MissingQuantity > 0));
 
         var serving = new Serving
         {
@@ -234,8 +234,8 @@ public sealed class ServingService(
         var newVersionNumber = latestVersion.Version + 1;
         var newVersionId = Guid.NewGuid();
         var recordedAt = _clock.GetUtcNow();
-        var staffId = _actor.UserId?.ToString() ?? "system";
-        var hasSourceGap = request.Dishes.Any(d => d.Ingredients.Any(i => i.SourceGap is not null && i.SourceGap.MissingQuantity > 0));
+        var staffId = _actor.UserId?.ToString() ?? throw new KitchenException(401, "ACTOR_NOT_RESOLVED", "Không thể xác định danh tính nhân viên thực hiện.");
+        var hasSourceGap = request.Dishes.Any(d => (d.Ingredients ?? []).Any(i => i.SourceGap is not null && i.SourceGap.MissingQuantity > 0));
 
         // Do not attach Serving navigation so v1 and root remain untracked and immutable.
         var newVersion = new ServingVersion
@@ -351,6 +351,17 @@ public sealed class ServingService(
         return targetNormalized is "kg" or "l" ? baseQty / 1000m : baseQty;
     }
 
+    private static string? NormalizeWeightBasis(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "gross";
+        }
+
+        var normalized = value.Trim().ToLowerInvariant();
+        return normalized is "gross" or "edible" ? normalized : null;
+    }
+
     private static void ValidateDishes(List<ServedDishInput> dishes)
     {
         foreach (var dish in dishes)
@@ -375,6 +386,11 @@ public sealed class ServingService(
                 if (ingredient.Quantity <= 0 || string.IsNullOrWhiteSpace(ingredient.Unit))
                 {
                     throw new KitchenException(400, "INVALID_SERVING", "Định lượng và đơn vị nguyên liệu phải hợp lệ.");
+                }
+
+                if (NormalizeWeightBasis(ingredient.WeightBasis) is null)
+                {
+                    throw new KitchenException(400, "INVALID_WEIGHT_BASIS", "WeightBasis chỉ chấp nhận giá trị 'gross' hoặc 'edible'.");
                 }
 
                 if (ingredient.SourceGap is { MissingQuantity: < 0 })
@@ -461,7 +477,7 @@ public sealed class ServingService(
                 IngredientUses = []
             };
 
-            foreach (var i in d.Ingredients)
+            foreach (var i in d.Ingredients ?? [])
             {
                 var useId = Guid.NewGuid();
                 var use = new IngredientUse
@@ -472,7 +488,7 @@ public sealed class ServingService(
                     NutrientVersionId = i.NutrientVersionId,
                     Quantity = i.Quantity,
                     Unit = i.Unit,
-                    WeightBasis = i.WeightBasis,
+                    WeightBasis = NormalizeWeightBasis(i.WeightBasis)!,
                     MissingQuantity = i.SourceGap is { MissingQuantity: > 0 }
                         ? ConvertToTargetUnit(i.SourceGap.MissingQuantity, i.SourceGap.Unit, i.Unit)
                         : i.SourceGap?.MissingQuantity,
