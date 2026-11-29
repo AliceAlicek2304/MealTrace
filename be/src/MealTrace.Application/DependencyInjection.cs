@@ -6,6 +6,7 @@ using MealTrace.Application.Features.Calendar;
 using MealTrace.Application.Features.Auth;
 using MealTrace.Application.Features.Accounts;
 using MealTrace.Application.Abstractions.Kitchen;
+using MealTrace.Application.Abstractions.Meals;
 using MealTrace.Application.Features.Kitchen;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -37,6 +38,7 @@ public static class DependencyInjection
         services.AddScoped<MealExceptionService>();
         services.AddScoped<PortionAmendmentService>();
         services.AddScoped<MealService>();
+        services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<MealDecisionService>();
         services.AddScoped<PortionService>();
         return services;
