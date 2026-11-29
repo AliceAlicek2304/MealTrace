@@ -12,6 +12,8 @@ node be/scripts/bm04-evidence/validate.mjs \
 
 Use `--sha` with the full commit actually being reviewed. Omit `--manifest` to audit the inventory and list open evidence. Use `--mapping` to supply the workflow owners' reviewed case-to-test mappings. Exit codes are `0` for GO, `1` for a valid NO-GO report and `2` for invalid input. Evidence errors appear in both reports. Invalid arguments or mappings produce a diagnostic before report generation.
 
+Choose `--manifest`, `--mapping` and `--out` as trusted operator paths. Absolute paths are supported. Use an output directory whose contents and parent directories you control. The validator writes fixed report filenames under that directory.
+
 ## Ledger
 
 [mapping.json](mapping.json) preserves P3 §7's 30 case descriptions and ownership, including the 24 CI designations, and P3 §8's 12 staging demo IDs. The 22 unresolved CI mappings need owner confirmation or additional tests. Tests listed under unresolved or manual mappings are investigative leads. W04-01 and W04-02 have mapped test identities based on inspection of the amendment tests. Their execution status comes from supplied artifacts.
@@ -21,6 +23,8 @@ The mandatory main-path flags use the case IDs referenced in the six P3 §8 main
 ## Assemble an evidence directory
 
 Use paths relative to the manifest directory. Save actual result files, deploy and device logs, demo records and tracker snapshots in the same evidence directory. Calculate the SHA-256 over the unchanged bytes of each referenced file, for example with `sha256sum`. Each JSON entrypoint below uses `"version": 1`, `"sample": false` and the same full `"releaseSha"` supplied to the CLI. Replace the angle-bracket placeholders with collected metadata.
+
+Use portable file names for evidence references, with `/` or `\` as a separator. Percent escapes are literal filename characters. References must resolve to regular files with a single hard link inside the canonical manifest directory. During validation, keep the evidence tree and its ancestors stable and writable only by trusted users. Canonicalization and opening a file are separate operations. The validator relies on the operator for filesystem permissions and mount configuration.
 
 ### Manifest and CI provenance
 

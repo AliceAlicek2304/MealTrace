@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { constants } from 'node:fs'
+import { mkdir, open, readFile, realpath, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve, sep, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { readTrx } from './trx.mjs'
@@ -102,14 +103,37 @@ function validateMapping(mapping) {
 
 async function readRelative(root, path) {
   const pathError = 'Evidence paths must be relative to the manifest directory'
-  requireValid(isText(path) && !isAbsolute(path) && !/^[a-zA-Z]:/.test(path) && !path.split(/[\\/]/).includes('..'),
-    pathError)
-  const resolved = resolve(root, path)
-  const fromRoot = relative(root, resolved)
-  requireValid(fromRoot !== '..' && !fromRoot.startsWith('..' + sep) && !isAbsolute(fromRoot), pathError)
-  const bytes = await readFile(resolved)
-  requireValid(bytes.length > 0, `Empty evidence file ${path}`)
-  return bytes
+  requireValid(isText(path) && !win32.isAbsolute(path) && !/[<>:"|?*]/.test(path), pathError)
+  for (const character of path) requireValid(character.charCodeAt(0) >= 32, pathError)
+  const parts = path.split(/[\\/]/)
+  for (const part of parts) {
+    if (part === '.') continue
+    // Reject parent segments, Win32 trailing-dot or space aliases, and DOS device names.
+    const stem = part.split('.', 1)[0].trimEnd()
+    requireValid(!/[. ]$/.test(part) &&
+      !/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])$/i.test(stem), pathError)
+  }
+
+  try {
+    const canonical = await realpath(resolve(root, parts.join(sep)))
+    const prefix = root.endsWith(sep) ? root : root + sep
+    requireValid(canonical !== root && canonical.startsWith(prefix), pathError)
+    // Read from the same handle inspected below. O_NOFOLLOW also guards the leaf on platforms that support it.
+    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
+    const file = await open(canonical, flags)
+    try {
+      const info = await file.stat()
+      requireValid(info.isFile() && info.nlink === 1, 'Evidence references must identify regular, unshared files')
+      const bytes = await file.readFile()
+      requireValid(bytes.length > 0, `Empty evidence file ${path}`)
+      return bytes
+    } finally {
+      await file.close()
+    }
+  } catch (error) {
+    if (error.code) throw new Error('Unable to read referenced evidence file')
+    throw error
+  }
 }
 
 const utf8 = bytes => new TextDecoder('utf-8', { fatal: true }).decode(bytes)
@@ -161,8 +185,6 @@ function addResult(index, identity, result) {
 async function collectEvidence(manifestPath, releaseSha, sample, mapping) {
   const evidence = { runs: new Map(), observations: new Map(), runtimeDefects: null, claims: {}, errors: [] }
   if (!manifestPath) return evidence
-  const root = dirname(resolve(manifestPath))
-  const load = async path => readJson(await readRelative(root, path), path)
   const attempt = async (source, action) => {
     try {
       return await action()
@@ -171,7 +193,8 @@ async function collectEvidence(manifestPath, releaseSha, sample, mapping) {
       return null
     }
   }
-  const manifest = await attempt('Manifest', async () => {
+  const input = await attempt('Manifest', async () => {
+    // The operator selects this file. Its directory confines every path loaded from the pack.
     const data = readJson(await readFile(manifestPath), manifestPath)
     checkBinding(data, releaseSha, sample, manifestPath)
     checkFields(data, ['version', 'sample', 'releaseSha', 'runs', 'observations', 'runtimeDefects',
@@ -179,9 +202,11 @@ async function collectEvidence(manifestPath, releaseSha, sample, mapping) {
     requireValid(Array.isArray(data.runs), 'Expected runs array')
     evidence.claims = Object.fromEntries(Object.entries(data).filter(([key]) =>
       ['ledger', 'demo', 'openCritical', 'openHigh'].includes(key)))
-    return data
+    return { manifest: data, root: await realpath(dirname(resolve(manifestPath))) }
   })
-  if (!manifest) return evidence
+  if (!input) return evidence
+  const { manifest, root } = input
+  const load = async path => readJson(await readRelative(root, path), path)
 
   const artifacts = new Set()
   const conflictedJobs = new Set()

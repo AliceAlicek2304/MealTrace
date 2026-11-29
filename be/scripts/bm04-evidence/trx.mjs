@@ -1,51 +1,121 @@
 const namespace = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010'
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+const invalidXmlCharacter = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u
 
 function decode(value) {
-  return value.replace(/&([^;]*);|&/g, (_, entity) => {
+  return value.replace(/&(#(?:[0-9]+|[xX][0-9a-fA-F]+)|[a-z]+);|&/g, (_, entity) => {
     if (Object.hasOwn(entities, entity)) return entities[entity]
-    if (/^#(?:[0-9]+|x[0-9a-f]+)$/i.test(entity ?? '')) {
+    if (entity?.startsWith('#')) {
       const code = entity[1].toLowerCase() === 'x' ? Number.parseInt(entity.slice(2), 16) : Number(entity.slice(1))
-      return String.fromCodePoint(code)
+      if (code <= 0x10FFFF) {
+        const character = String.fromCodePoint(code)
+        if (!invalidXmlCharacter.test(character)) return character
+      }
     }
     throw new Error('Invalid TRX XML entity')
   })
 }
 
+const whitespace = /[ \t\r\n]+/y
+const tagName = /[A-Za-z_:][\w:.-]*/y
+const attribute = /([A-Za-z_:][\w:.-]*)[ \t\r\n]*=[ \t\r\n]*(?:"([^"<]*)"|'([^'<]*)')/y
+const declarationFields = [
+  ['version', value => value === '1.0'],
+  ['encoding', value => /^[A-Za-z][\w.-]*$/.test(value)],
+  ['standalone', value => value === 'yes' || value === 'no'],
+]
+
+function skipWhitespace(xml, position) {
+  whitespace.lastIndex = position
+  return whitespace.test(xml) ? whitespace.lastIndex : position
+}
+
+function readDeclaration(xml) {
+  let position = '<?xml'.length
+  let previous = -1
+  while (position < xml.length) {
+    const start = skipWhitespace(xml, position)
+    if (previous >= 0 && xml.startsWith('?>', start)) return start + 2
+    attribute.lastIndex = start
+    const attr = start > position && attribute.exec(xml)
+    if (!attr) break
+    const field = declarationFields.findIndex(([name]) => name === attr[1])
+    if (field <= previous || (previous === -1 && field !== 0) ||
+        !declarationFields[field][1](attr[2] ?? attr[3])) break
+    previous = field
+    position = attribute.lastIndex
+  }
+  throw new Error('Invalid TRX XML declaration')
+}
+
+function readTag(xml, position, stack) {
+  const closing = xml[position + 1] === '/'
+  tagName.lastIndex = position + (closing ? 2 : 1)
+  const match = tagName.exec(xml)
+  if (!match) throw new Error('Malformed or unsupported TRX XML')
+  const name = match[0]
+  position = tagName.lastIndex
+
+  if (closing) {
+    position = skipWhitespace(xml, position)
+    if (xml[position] !== '>' || stack.length === 1 || stack.pop().name !== name) {
+      throw new Error('Unbalanced TRX XML')
+    }
+    return position + 1
+  }
+
+  const node = { name, attrs: Object.create(null), children: [] }
+  while (position < xml.length) {
+    const start = skipWhitespace(xml, position)
+    const selfClosing = xml.startsWith('/>', start)
+    if (selfClosing || xml[start] === '>') {
+      stack.at(-1).children.push(node)
+      if (!selfClosing) stack.push(node)
+      return start + (selfClosing ? 2 : 1)
+    }
+    attribute.lastIndex = start
+    const attr = start > position && attribute.exec(xml)
+    if (!attr || Object.hasOwn(node.attrs, attr[1])) throw new Error('Invalid TRX XML attribute')
+    node.attrs[attr[1]] = decode(attr[2] ?? attr[3])
+    position = attribute.lastIndex
+  }
+  throw new Error('Malformed or unsupported TRX XML')
+}
+
 function readXml(xml) {
+  if (invalidXmlCharacter.test(xml)) throw new Error('Invalid TRX XML character')
   if (xml.startsWith('\uFEFF')) xml = xml.slice(1)
   // Read the unprefixed XML emitted by VSTest. No DTDs, external entities or XML recovery.
-  const token = /<!--[^]*?-->|<!\[CDATA\[[^]*?\]\]>|<\?xml\s[^]*?\?>|<\/?[\w:.-]+(?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+/gy
   const document = { children: [] }
   const stack = [document]
   let position = 0
-  for (let match; (match = token.exec(xml)); position = token.lastIndex) {
-    const value = match[0]
-    if (value.startsWith('<?xml')) {
-      if (position !== 0) throw new Error('Misplaced TRX XML declaration')
-    } else if (value.startsWith('<!--')) {
-      continue
-    } else if (value.startsWith('</')) {
-      const closing = /^<\/([\w:.-]+)\s*>$/.exec(value)
-      if (stack.length === 1 || closing?.[1] !== stack.pop().name) throw new Error('Unbalanced TRX XML')
-    } else if (/^<[\w:.-]/.test(value)) {
-      const [, name, attributes, end] = /^<([\w:.-]+)([^]*?)(\/?)>$/.exec(value)
-      const attrs = Object.create(null)
-      let rest = attributes.trimEnd()
-      while (rest) {
-        const attr = /^\s+([\w:.-]+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/.exec(rest)
-        if (!attr || Object.hasOwn(attrs, attr[1])) throw new Error('Invalid TRX XML attribute')
-        attrs[attr[1]] = decode(attr[2] ?? attr[3])
-        rest = rest.slice(attr[0].length)
+  while (position < xml.length) {
+    if (xml[position] !== '<') {
+      const next = xml.indexOf('<', position)
+      const end = next === -1 ? xml.length : next
+      const text = xml.slice(position, end)
+      if (stack.length === 1 && /[^ \t\r\n]/.test(text)) {
+        throw new Error('Unexpected content outside TRX TestRun')
       }
-      const node = { name, attrs, children: [] }
-      stack.at(-1).children.push(node)
-      if (!end) stack.push(node)
-    } else if (stack.length === 1 && value.trim()) {
-      throw new Error('Unexpected content outside TRX TestRun')
+      if (text.includes(']]>')) throw new Error('Malformed or unsupported TRX XML')
+      if (text.includes('&')) decode(text)
+      position = end
+    } else if (xml.startsWith('<?xml', position)) {
+      if (position !== 0) throw new Error('Misplaced TRX XML declaration')
+      position = readDeclaration(xml)
+    } else if (xml.startsWith('<!--', position)) {
+      const end = xml.indexOf('--', position + 4)
+      if (end === -1 || xml[end + 2] !== '>') throw new Error('Malformed or unsupported TRX XML')
+      position = end + 3
+    } else if (xml.startsWith('<![CDATA[', position)) {
+      const end = xml.indexOf(']]>', position + 9)
+      if (end === -1 || stack.length === 1) throw new Error('Malformed or unsupported TRX XML')
+      position = end + 3
+    } else {
+      position = readTag(xml, position, stack)
     }
   }
-  if (position !== xml.length || stack.length !== 1 || document.children.length !== 1) {
+  if (stack.length !== 1 || document.children.length !== 1) {
     throw new Error('Malformed or unsupported TRX XML')
   }
   return document.children[0]

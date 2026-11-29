@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -18,6 +18,7 @@ const otherSha = '2'.repeat(40)
 const binding = { version: 1, releaseSha, sample: true }
 const digest = text => createHash('sha256').update(text).digest('hex')
 const caseStatus = (report, id) => report.cases.find(row => row.id === id).status
+const directoryLink = process.platform === 'win32' ? 'junction' : 'dir'
 
 async function workspace(t) {
   const directory = await mkdtemp(join(tmpdir(), 'mealtrace-bm04-'))
@@ -175,6 +176,59 @@ test('TRX accepts a leading UTF-8 BOM in direct text input', () => {
   assert.deepEqual(readTrx('\uFEFF' + trx), readTrx(trx))
 })
 
+test('TRX consumes quoted attributes, comments, CDATA and supported XML entities', () => {
+  const xml = trx.replace('<?xml version="1.0" encoding="utf-8"?>',
+    '<?xml version = \'1.0\' standalone="yes" ?>')
+    .replace('className="MealTrace.', 'className="&#77;ealTrac&#x65;.')
+    .replace('</TestRun>', `<Output note='> &quot; &apos; &amp; &lt; &gt;'>
+      Escaped &amp; text<!-- comment --><![CDATA[<&literal;]]>
+    </Output></TestRun>`)
+  assert.deepEqual(readTrx(xml), readTrx(trx))
+})
+
+test('TRX rejects malformed or unsupported XML and trailing input', () => {
+  for (const [xml, error] of [
+    [trx.replace('version="1.0"', 'encoding="utf-8"'), /Invalid TRX XML declaration/],
+    [trx.replace('?>', ' standalone="yes" encoding="utf-8"?>'), /Invalid TRX XML declaration/],
+    ['\n' + trx, /Misplaced TRX XML declaration/],
+    [trx.replace('<TestRun ', '<!DOCTYPE TestRun><TestRun '), /Malformed or unsupported TRX XML/],
+    [trx.replace('<TestRun ', '<!--invalid -- comment--><TestRun '), /Malformed or unsupported TRX XML/],
+    [trx.replace('name="SAMPLE synthetic run"', 'name="a"name="b"'), /Invalid TRX XML attribute/],
+    [trx.replace('name="SAMPLE synthetic run"', 'name="a" name="b"'), /Invalid TRX XML attribute/],
+    [trx.replace('name="SAMPLE synthetic run"', 'name="&unknown;"'), /Invalid TRX XML entity/],
+    [trx.replace('name="SAMPLE synthetic run"', 'name="&#xD800;"'), /Invalid TRX XML entity/],
+    [trx.replace('</TestRun>', '<Output>&unknown;</Output></TestRun>'), /Invalid TRX XML entity/],
+    [trx.replace('</TestRun>', '<Output>\0</Output></TestRun>'), /Invalid TRX XML character/],
+    [trx + '<', /Malformed or unsupported TRX XML/],
+    [trx + 'trailing text', /Unexpected content outside TRX TestRun/],
+    [trx + '<![CDATA[trailing]]>', /Malformed or unsupported TRX XML/],
+  ]) {
+    assert.throws(() => readTrx(xml), error)
+  }
+})
+
+test('TRX parses long attributes and rejects long malformed markup and entities', async t => {
+  const attributes = Array.from({ length: 4000 }, (_, index) => `a${index}="a>b"`).join(' ')
+  const long = 'a'.repeat(200_000)
+  const open = `<Output ${attributes} text="${long}`
+  const withOutput = output => trx.replace('</TestRun>', `${output}</TestRun>`)
+  assert.deepEqual(readTrx(withOutput(open + '"/>')), readTrx(trx))
+  assert.throws(() => readTrx(withOutput(open)), /Invalid TRX XML attribute/)
+  assert.throws(() => readTrx(withOutput('<!--' + long)), /Malformed or unsupported TRX XML/)
+
+  const ws = await workspace(t)
+  const run = await addRun(ws, withOutput(`<Output text="&${long}"/>`), 'trx')
+  await ws.write('manifest.json', { ...binding, runs: [run] })
+  const output = ws.path('output')
+  const result = spawnSync(process.execPath, [cli, '--sha', releaseSha, '--sample',
+    '--manifest', ws.path('manifest.json'), '--out', output], { encoding: 'utf8', timeout: 20_000 })
+  assert.ifError(result.error)
+  assert.equal(result.status, 2, result.stderr)
+  const report = JSON.parse(await readFile(join(output, 'SAMPLE-bm04.json'), 'utf8'))
+  assert.deepEqual(report.errors, ['CI run: Invalid TRX XML entity'])
+  assert.equal(report.decision, 'NO-GO')
+})
+
 test('repeated/parameterized records count only once and a failed row cannot be hidden', async t => {
   const ws = await workspace(t)
   const fixture = await completeEvidence(ws)
@@ -317,12 +371,85 @@ test('rejects invalid demo, physical device and CI case observations', async t =
 
 test('rejects Windows drive-relative paths and path traversal', async t => {
   const ws = await workspace(t)
-  for (const observations of ['C:outside.json', '../outside.json', '..\\outside.json']) {
+  for (const observations of [
+    'C:outside.json', 'C:\\outside.json', '/outside.json', '\\outside.json', '\\\\server\\share\\outside.json',
+    '../outside.json', '..\\outside.json', '.. /outside.json', 'nested/.. ./outside.json',
+    'nested/file.json:stream', 'nested/NUL.txt', 'nested/outside\0.json', ws.path('observations.json'),
+  ]) {
     await ws.write('manifest.json', { ...binding, runs: [], observations })
     const report = await ws.run({ manifestPath: ws.path('manifest.json') })
     assert.deepEqual(report.errors, ['Observations: Evidence paths must be relative to the manifest directory'])
     assert.equal(report.decision, 'NO-GO')
   }
+})
+
+test('confines all manifest paths and digest references when a directory link points outside', async t => {
+  const ws = await workspace(t)
+  const outside = await workspace(t)
+  const fixture = await completeEvidence(ws)
+  await completeEvidence(outside)
+  await symlink(outside.path('.'), ws.path('redirected'), directoryLink)
+
+  const manifest = JSON.parse(await readFile(fixture.options.manifestPath, 'utf8'))
+  const run = manifest.runs[0]
+  await ws.write('manifest.json', {
+    ...manifest,
+    runs: [{ ...run, provenance: 'redirected/' + run.provenance }, { ...run, path: 'redirected/' + run.path }],
+    observations: 'redirected/observations.json',
+    runtimeDefects: 'redirected/defects.json',
+  })
+  let report = await ws.run(fixture.options)
+  const error = 'Evidence paths must be relative to the manifest directory'
+  assert.deepEqual(report.errors, ['CI run', 'CI run', 'Observations', 'Runtime defects'].map(source => `${source}: ${error}`))
+  assert.equal(report.ciRuns.length, 0)
+  assert.equal(report.decision, 'NO-GO')
+
+  const [entry] = fixture.entries
+  const refs = [{ ...entry.references[0], path: 'redirected/sample.log' }]
+  entry.references = refs
+  fixture.defects.references = refs
+  await fixture.save()
+  report = await ws.run(fixture.options)
+  assert.deepEqual(report.errors, [entry.id + ': ' + error, 'Runtime defects: ' + error])
+  assert.equal(caseStatus(report, entry.id), 'MANUAL_DEVICE_REQUIRED')
+  assert.equal(report.runtimeDefectStatus, 'BLOCKED')
+  assert.equal(report.decision, 'NO-GO')
+})
+
+test('rejects a reference to a hard-linked file even when its digest matches', async t => {
+  const ws = await workspace(t)
+  const outside = await workspace(t)
+  const fixture = await completeEvidence(ws)
+  await rename(ws.path('sample.log'), outside.path('sample.log'))
+  await link(outside.path('sample.log'), ws.path('sample.log'))
+  const report = await ws.run(fixture.options)
+  assert.ok(report.errors.every(error => error.endsWith('Evidence references must identify regular, unshared files')))
+  assert.equal(report.gates.validInputs, false)
+  assert.equal(report.decision, 'NO-GO')
+})
+
+test('accepts a nested in-root file through an in-root directory link and verifies its digest', async t => {
+  const ws = await workspace(t)
+  const fixture = await completeEvidence(ws)
+  await mkdir(ws.path('logs'))
+  await symlink(ws.path('logs'), ws.path('linked-logs'), directoryLink)
+  const filename = 'SAMPLE%2e%2e%2flog..txt'
+  for (const row of [...fixture.entries, fixture.defects]) {
+    row.references = [{ ...row.references[0], path: '.\\linked-logs/' + filename }]
+  }
+  await fixture.save()
+  await rename(ws.path('sample.log'), ws.path('logs/' + filename))
+  const report = await ws.run(fixture.options)
+  assert.deepEqual(report.errors, [])
+  assert.equal(report.decision, 'GO')
+})
+
+test('reports unreadable evidence references without exposing the resolved filesystem path', async t => {
+  const ws = await workspace(t)
+  await ws.write('manifest.json', { ...binding, runs: [], observations: 'missing/observations.json' })
+  const report = await ws.run({ manifestPath: ws.path('manifest.json') })
+  assert.deepEqual(report.errors, ['Observations: Unable to read referenced evidence file'])
+  assert.equal(report.decision, 'NO-GO')
 })
 
 test('a failed mandatory case forces NO-GO even when the overall percentage passes', async t => {
@@ -409,9 +536,12 @@ test('rejects missing and malformed input files and incorrect summary counts', a
 test('writes machine-readable and Markdown GO reports only for a complete synthetic pack', async t => {
   const ws = await workspace(t)
   const { options } = await completeEvidence(ws)
-  const output = ws.path('output')
+  const operator = await workspace(t)
+  const output = operator.path('output')
+  const mappingPath = operator.path('reviewed-mapping.json')
+  await rename(options.mappingPath, mappingPath)
   const result = spawnSync(process.execPath, [cli, '--sha', releaseSha, '--sample',
-    '--manifest', options.manifestPath, '--mapping', options.mappingPath, '--out', output], { encoding: 'utf8' })
+    '--manifest', options.manifestPath, '--mapping', mappingPath, '--out', output], { encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
   const report = JSON.parse(await readFile(join(output, 'SAMPLE-bm04.json'), 'utf8'))
   assert.equal(report.sample, true)
