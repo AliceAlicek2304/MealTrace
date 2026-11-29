@@ -28,10 +28,13 @@ async function workspace(t) {
 }
 
 async function addRun(ws, text, format, override = {}) {
-  await ws.write('ci-results', text)
-  await ws.write('provenance.json', { ...binding, job: 'backend', runId: 'SAMPLE-1', runAttempt: 1,
+  const job = override.job ?? 'backend'
+  const path = `${job}-ci-results`
+  const provenance = `${job}-provenance.json`
+  await ws.write(path, text)
+  await ws.write(provenance, { ...binding, job, runId: 'SAMPLE-1', runAttempt: 1,
     format, source: 'SAMPLE test run', artifactSha256: digest(text), ...override })
-  return { path: 'ci-results', provenance: 'provenance.json' }
+  return { path, provenance }
 }
 
 async function completeEvidence(ws) {
@@ -65,7 +68,7 @@ async function completeEvidence(ws) {
     await ws.write('sample.log', log)
   }
   await save()
-  return { options, results, entries, defects, save }
+  return { options, mapping, results, entries, defects, save }
 }
 
 test('official inventory preserves all workflow counts, CI designations and demos', async () => {
@@ -75,6 +78,7 @@ test('official inventory preserves all workflow counts, CI designations and demo
   assert.deepEqual(Object.values(Object.groupBy(report.cases, row => row.workflow))
     .map(rows => [rows.length, rows.filter(row => row.ci).length]), [[5, 4], [5, 4], [4, 3], [4, 4], [6, 4], [6, 5]])
   assert.equal(report.demos.length, 12)
+  assert.equal(report.cases.filter(row => row.mappingState === 'unresolved').length, 22)
   assert.equal(report.decision, 'NO-GO')
   assert.equal(report.passRatePercent, null)
   assert.equal(caseStatus(report, 'W04-01'), 'MISSING')
@@ -114,6 +118,21 @@ test('does not allow a mapping to remove a case from the main path', async t => 
   await assert.rejects(ws.run({ mappingPath: ws.path('mapping.json') }), /Missing mandatory main path designation for W01-01/)
 })
 
+test('rejects a custom mapping that designates either physical device case for CI', async t => {
+  const ws = await workspace(t)
+  const mappingPath = ws.path('mapping.json')
+  for (const id of ['W05-05', 'W05-06']) {
+    const mapping = structuredClone(original)
+    const row = mapping.cases.find(row => row.id === id)
+    Object.assign(row, { ci: true, mappingState: 'confirmed', tests: [{ job: 'mobile', identity: `SAMPLE.${id}` }] })
+    await ws.write('mapping.json', mapping)
+    const result = spawnSync(process.execPath, [cli, '--sha', releaseSha, '--sample',
+      '--mapping', mappingPath, '--out', ws.path('output')], { encoding: 'utf8' })
+    assert.equal(result.status, 2, result.stderr)
+    assert.match(result.stderr, new RegExp(`Invalid CI designation or evidence source for ${id}`))
+  }
+})
+
 test('TRX skips never pass even if the runner emits notExecuted=0', async () => {
   const report = await validate({ releaseSha, sample: true,
     manifestPath: fileURLToPath(new URL('fixtures/SAMPLE-manifest.json', here)) })
@@ -123,6 +142,37 @@ test('TRX skips never pass even if the runner emits notExecuted=0', async () => 
   assert.equal(report.ledger.passed, 1)
   assert.equal(report.ledger.executed, 1)
   assert.deepEqual(report.ciRuns[0].runnerResults, { PASSED: 2, FAILED: 0, SKIPPED: 1, BLOCKED: 0 })
+})
+
+function trxWithAdditionalExecution(outcome, counter) {
+  return trx.replace('outcome="NotExecuted"', `outcome="${outcome}"`)
+    .replace('executed="2"', `executed="3" ${counter}="1"`)
+}
+
+test('TRX rejects a failed run summary when all rows passed', () => {
+  const failedRun = trx.replace('outcome="NotExecuted"', 'outcome="Passed"')
+    .replace('executed="2" passed="2"', 'executed="3" passed="3"')
+    .replace('outcome="Completed"', 'outcome="Failed"')
+  assert.throws(() => readTrx(failedRun), /summary outcome contradicts/)
+})
+
+test('TRX rejects a passed run summary with a skipped or blocked row', () => {
+  for (const text of [trx, trxWithAdditionalExecution('Aborted', 'aborted')]) {
+    assert.throws(() => readTrx(text.replace('outcome="Completed"', 'outcome="Passed"')), /summary outcome contradicts/)
+  }
+})
+
+test('TRX counts error, timeout, aborted and inconclusive rows as executed', () => {
+  for (const [outcome, status] of [['Error', 'FAILED'], ['Timeout', 'FAILED'], ['Aborted', 'BLOCKED'], ['Inconclusive', 'BLOCKED']]) {
+    const text = trxWithAdditionalExecution(outcome, outcome.toLowerCase())
+      .replace('outcome="Completed"', 'outcome="Failed"')
+    assert.deepEqual(readTrx(text).map(row => row.status), ['PASSED', status, 'PASSED'])
+    assert.throws(() => readTrx(text.replace('executed="3"', 'executed="2"')), /counter executed/)
+  }
+})
+
+test('TRX accepts a leading UTF-8 BOM in direct text input', () => {
+  assert.deepEqual(readTrx('\uFEFF' + trx), readTrx(trx))
 })
 
 test('repeated/parameterized records count only once and a failed row cannot be hidden', async t => {
@@ -149,6 +199,47 @@ test('rejects duplicate selected runs for the same CI job', async t => {
   const report = await ws.run({ manifestPath: ws.path('manifest.json') })
   assert.match(report.errors.join(), /Multiple selected artifacts/)
   assert.equal(report.ledger.ciPassed, 0)
+})
+
+test('a mapped CI case stays open when one required test is missing or skipped', async t => {
+  const ws = await workspace(t)
+  const fixture = await completeEvidence(ws)
+  const identity = 'SAMPLE.additional'
+  fixture.mapping.cases.find(row => row.id === 'W01-01').tests.push({ job: 'backend', identity })
+  await fixture.save()
+  let report = await ws.run(fixture.options)
+  assert.equal(caseStatus(report, 'W01-01'), 'MISSING')
+  assert.equal(report.decision, 'NO-GO')
+  fixture.results.push({ identity, status: 'SKIPPED' })
+  await fixture.save()
+  report = await ws.run(fixture.options)
+  assert.equal(caseStatus(report, 'W01-01'), 'SKIPPED')
+  assert.equal(report.ledger.skipped, 1)
+  assert.equal(report.decision, 'NO-GO')
+})
+
+test('accepts distinct backend, frontend and mobile artifacts and rejects shared digests', async t => {
+  const ws = await workspace(t)
+  const fixture = await completeEvidence(ws)
+  const row = fixture.mapping.cases.find(row => row.id === 'W01-01')
+  row.tests.push({ job: 'frontend', identity: 'SAMPLE.web' }, { job: 'mobile', identity: 'SAMPLE.android' })
+  await fixture.save()
+  const adapter = identity => JSON.stringify({ version: 1, results: [{ identity, status: 'PASSED' }] })
+  const manifest = JSON.parse(await readFile(fixture.options.manifestPath, 'utf8'))
+  manifest.runs.push(await addRun(ws, adapter('SAMPLE.web'), 'ci-results-v1', { job: 'frontend' }))
+  manifest.runs.push(await addRun(ws, adapter('SAMPLE.android'), 'ci-results-v1', { job: 'mobile' }))
+  await ws.write('manifest.json', manifest)
+  let report = await ws.run(fixture.options)
+  assert.deepEqual(report.ciRuns.map(run => run.job), ['backend', 'frontend', 'mobile'])
+  assert.equal(caseStatus(report, 'W01-01'), 'VERIFIED')
+  assert.equal(report.decision, 'GO')
+
+  await addRun(ws, adapter('SAMPLE.web'), 'ci-results-v1', { job: 'mobile' })
+  report = await ws.run(fixture.options)
+  assert.deepEqual(report.errors, ['CI run: Repeated CI artifact mobile-ci-results'])
+  assert.deepEqual(report.ciRuns.map(run => run.job), ['backend', 'frontend'])
+  assert.equal(caseStatus(report, 'W01-01'), 'MISSING')
+  assert.equal(report.decision, 'NO-GO')
 })
 
 test('a candidate pass or an approximate test identity earns no case credit', async t => {
@@ -207,6 +298,33 @@ test('rejects success observations without actual references, or with changed by
   assert.equal(report.decision, 'NO-GO')
 })
 
+test('rejects invalid demo, physical device and CI case observations', async t => {
+  const ws = await workspace(t)
+  const fixture = await completeEvidence(ws)
+  fixture.entries.find(row => row.id === 'DS-05a').environment = 'local'
+  const device = fixture.entries.find(row => row.id === 'W05-05')
+  delete device.device
+  fixture.entries.push({ ...device, id: 'W01-01', kind: 'ci' })
+  await fixture.save()
+  const report = await ws.run(fixture.options)
+  assert.deepEqual(report.errors, [
+    'W05-05: Missing physical Android device details',
+    'DS-05a: Demo evidence must come from staging',
+    'W01-01: Invalid observation or evidence source',
+  ])
+  assert.equal(report.decision, 'NO-GO')
+})
+
+test('rejects Windows drive-relative paths and path traversal', async t => {
+  const ws = await workspace(t)
+  for (const observations of ['C:outside.json', '../outside.json', '..\\outside.json']) {
+    await ws.write('manifest.json', { ...binding, runs: [], observations })
+    const report = await ws.run({ manifestPath: ws.path('manifest.json') })
+    assert.deepEqual(report.errors, ['Observations: Evidence paths must be relative to the manifest directory'])
+    assert.equal(report.decision, 'NO-GO')
+  }
+})
+
 test('a failed mandatory case forces NO-GO even when the overall percentage passes', async t => {
   const ws = await workspace(t)
   const fixture = await completeEvidence(ws)
@@ -217,6 +335,18 @@ test('a failed mandatory case forces NO-GO even when the overall percentage pass
   assert.equal(report.gates.ci, true)
   assert.equal(report.gates.overall, true)
   assert.equal(report.gates.mandatoryMainPaths, false)
+  assert.equal(report.decision, 'NO-GO')
+})
+
+test('28 of 30 passes produce NO-GO even when every other gate passes', async t => {
+  const ws = await workspace(t)
+  const fixture = await completeEvidence(ws)
+  for (const id of ['W01-05', 'W06-06']) fixture.entries.find(row => row.id === id).status = 'FAILED'
+  await fixture.save()
+  const report = await ws.run(fixture.options)
+  assert.equal(report.ledger.passed, 28)
+  assert.equal(report.ledger.executed, 30)
+  assert.deepEqual(Object.keys(report.gates).filter(gate => !report.gates[gate]), ['overall'])
   assert.equal(report.decision, 'NO-GO')
 })
 
@@ -235,6 +365,20 @@ test('requires a complete defect disposition and rejects open Critical/High defe
   report = await ws.run(fixture.options)
   assert.equal(report.runtimeDefects.openHigh, 1)
   assert.equal(report.runtimeDefectStatus, 'FAILED')
+  assert.equal(report.decision, 'NO-GO')
+})
+
+test('reports a known open Critical defect even when the disposition is incomplete', async t => {
+  const ws = await workspace(t)
+  const fixture = await completeEvidence(ws)
+  fixture.defects.complete = false
+  fixture.defects.defects = [{ id: 'SAMPLE-RUNTIME', severity: 'CRITICAL', disposition: 'OPEN', details: 'SAMPLE only' }]
+  await fixture.save()
+  const report = await ws.run(fixture.options)
+  assert.equal(report.runtimeDefects.openCritical, 1)
+  assert.equal(report.runtimeDefects.openHigh, 0)
+  assert.equal(report.runtimeDefectStatus, 'BLOCKED')
+  assert.match(markdown(report), /Runtime defects: BLOCKED \(1 open Critical, 0 open High\) \(complete release-SHA disposition required\)/)
   assert.equal(report.decision, 'NO-GO')
 })
 

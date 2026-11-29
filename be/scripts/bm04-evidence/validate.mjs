@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { readTrx } from './trx.mjs'
@@ -79,7 +79,7 @@ function validateMapping(mapping) {
       isText(row.description) && isText(row.requirements) &&
       typeof row.mandatoryMainPath === 'boolean' && typeof row.ci === 'boolean',
     `Invalid case mapping for ${id}`)
-    requireValid((!expected.requiredInCi || row.ci) &&
+    requireValid((!device || !row.ci) && (!expected.requiredInCi || row.ci) &&
       row.evidenceSource === (device ? 'device' : row.ci ? 'ci' : 'manual'),
     `Invalid CI designation or evidence source for ${id}`)
     requireValid(!expected.mainPath || row.mandatoryMainPath, `Missing mandatory main path designation for ${id}`)
@@ -101,9 +101,13 @@ function validateMapping(mapping) {
 }
 
 async function readRelative(root, path) {
-  requireValid(isText(path) && !isAbsolute(path) && !path.split(/[\\/]/).includes('..'),
-    'Evidence paths must be relative to the manifest directory')
-  const bytes = await readFile(resolve(root, path))
+  const pathError = 'Evidence paths must be relative to the manifest directory'
+  requireValid(isText(path) && !isAbsolute(path) && !/^[a-zA-Z]:/.test(path) && !path.split(/[\\/]/).includes('..'),
+    pathError)
+  const resolved = resolve(root, path)
+  const fromRoot = relative(root, resolved)
+  requireValid(fromRoot !== '..' && !fromRoot.startsWith('..' + sep) && !isAbsolute(fromRoot), pathError)
+  const bytes = await readFile(resolved)
   requireValid(bytes.length > 0, `Empty evidence file ${path}`)
   return bytes
 }
@@ -342,6 +346,7 @@ export async function validate({ releaseSha, manifestPath, mappingPath = default
 export function markdown(report) {
   const escape = value => String(value).replace(/[\r\n]+/g, ' ').replace(/[\\|`*_<>\[\]#&]/g, '\\$&')
   const { ledger, gates, errors, demo, mandatoryMainPaths, runtimeDefects } = report
+  const showDefectCounts = runtimeDefects && (runtimeDefects.complete || runtimeDefects.openCritical + runtimeDefects.openHigh > 0)
   const lines = [
     `# ${report.sample ? 'SAMPLE · ' : ''}BM04 acceptance evidence`, '',
     ...(report.sample ? ['Synthetic example for validator testing. Keep this report out of release evidence.', ''] : []),
@@ -351,9 +356,9 @@ export function markdown(report) {
     `- Executed pass rate: ${report.passRatePercent === null ? 'unavailable' : report.passRatePercent.toFixed(2) + '%'}; minimum 95%.`,
     `- Mandatory main paths: ${mandatoryMainPaths.passed}/${mandatoryMainPaths.total} verified.`,
     `- Staging demos: ${demo.main}/6 main and ${demo.exception}/6 exception verified.`,
-    `- Runtime defects: ${report.runtimeDefectStatus}${runtimeDefects?.complete
+    `- Runtime defects: ${report.runtimeDefectStatus}${showDefectCounts
       ? ` (${runtimeDefects.openCritical} open Critical, ${runtimeDefects.openHigh} open High)`
-      : ' (complete release-SHA disposition required)'}.`, '',
+      : ''}${runtimeDefects?.complete ? '' : ' (complete release-SHA disposition required)'}.`, '',
     '## Gate checks', '',
     ...Object.entries(gates).map(([gate, passed]) => `- ${gate} — ${passed ? 'met' : 'open'}`), '',
     '## Open evidence by owner and workflow', '',

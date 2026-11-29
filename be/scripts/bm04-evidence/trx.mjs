@@ -13,6 +13,7 @@ function decode(value) {
 }
 
 function readXml(xml) {
+  if (xml.startsWith('\uFEFF')) xml = xml.slice(1)
   // Read the unprefixed XML emitted by VSTest. No DTDs, external entities or XML recovery.
   const token = /<!--[^]*?-->|<!\[CDATA\[[^]*?\]\]>|<\?xml\s[^]*?\?>|<\/?[\w:.-]+(?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+/gy
   const document = { children: [] }
@@ -87,8 +88,9 @@ export function readTrx(xml) {
     methods.set(id, `${className}.${name}`)
   }
   const summary = one(run, 'ResultSummary')
+  const summaryOutcome = summary.attrs.outcome
   const { attrs: counters } = one(summary, 'Counters')
-  if (!['Completed', 'Passed', 'Failed'].includes(summary.attrs.outcome)) {
+  if (!['Completed', 'Passed', 'Failed'].includes(summaryOutcome)) {
     throw new Error('TRX run did not complete')
   }
 
@@ -104,7 +106,8 @@ export function readTrx(xml) {
     counts[counter]++
     return { identity, status }
   })
-  const expected = { total: results.length, executed: counts.passed + counts.failed, ...counts }
+  const executed = counts.passed + counts.failed + counts.error + counts.timeout + counts.aborted + counts.inconclusive
+  const expected = { total: results.length, executed, ...counts }
   for (const [key, count] of Object.entries(expected)) {
     const counter = counters[key] ?? (['total', 'executed', 'passed', 'failed'].includes(key) ? '' : '0')
     // VSTest 17.8 leaves notExecuted at zero even when it emits NotExecuted rows.
@@ -113,8 +116,10 @@ export function readTrx(xml) {
       throw new Error(`TRX counter ${key} does not match result rows`)
     }
   }
-  if (summary.attrs.outcome !== 'Failed' && results.some(result => result.status === 'FAILED')) {
-    throw new Error('TRX summary outcome contradicts failed result rows')
+  if ((summaryOutcome === 'Failed' && !results.some(({ status }) => status === 'FAILED' || status === 'BLOCKED')) ||
+      (summaryOutcome === 'Passed' && results.some(({ status }) => status !== 'PASSED')) ||
+      (summaryOutcome === 'Completed' && results.some(({ status }) => status === 'FAILED'))) {
+    throw new Error('TRX summary outcome contradicts result rows')
   }
   return results
 }
