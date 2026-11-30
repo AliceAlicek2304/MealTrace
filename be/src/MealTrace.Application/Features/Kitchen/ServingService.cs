@@ -84,7 +84,7 @@ public sealed class ServingService(
         var plannedRecipeIds = request.Dishes.Select(d => d.PlannedRecipeVersionId).Distinct().ToArray();
         await ValidateMenuVersionAsync(request.MenuVersionId, request.MealDayId, plannedRecipeIds, ct);
 
-        await ValidateMasterDataAsync(request.Dishes, ct);
+        await ValidateMasterDataAsync(request.MealDayId, request.Dishes, ct);
 
         if (await _repository.FindServingByClassAndMealDayAsync(request.MealDayId, request.ClassId, ct) is not null)
         {
@@ -243,7 +243,7 @@ public sealed class ServingService(
 
         await ValidateMenuVersionAsync(latestVersion.MenuVersionId, serving.MealDayId, request.Dishes.Select(d => d.PlannedRecipeVersionId).Distinct().ToArray(), ct);
 
-        await ValidateMasterDataAsync(request.Dishes, ct);
+        await ValidateMasterDataAsync(serving.MealDayId, request.Dishes, ct);
 
         var newVersionNumber = latestVersion.Version + 1;
         var newVersionId = Guid.NewGuid();
@@ -304,7 +304,7 @@ public sealed class ServingService(
             .ToList();
     }
 
-    private async Task ValidateMasterDataAsync(List<ServedDishInput> dishes, CancellationToken ct)
+    private async Task ValidateMasterDataAsync(Guid mealDayId, List<ServedDishInput> dishes, CancellationToken ct)
     {
         var recipeVersionIds = dishes
             .SelectMany(d => new[] { d.PlannedRecipeVersionId, d.ActualRecipeVersionId })
@@ -332,21 +332,23 @@ public sealed class ServingService(
             throw new KitchenException(400, "INGREDIENT_NOT_FOUND", "Nguyên liệu hoặc phiên bản dinh dưỡng không hợp lệ.");
         }
 
-        var allocationPairs = ingredients
-            .SelectMany(i => (i.Allocations ?? []).Select(a => (i.IngredientId, a.SourceEntryVersionId)))
+        var allocations = ingredients
+            .SelectMany(i => (i.Allocations ?? []).Select(a => (i.IngredientId, a.SourceEntryVersionId, a.Unit)))
             .Distinct()
             .ToArray();
-        if (allocationPairs.Length > 0)
+        if (allocations.Length > 0)
         {
-            var sourceStatus = await _repository.ValidateSourceAllocationsAsync(allocationPairs, ct);
-            if (sourceStatus == ServingSourceValidationStatus.SourceEntryVersionNotFound)
+            var sourceStatus = await _repository.ValidateSourceAllocationsAsync(mealDayId, allocations, ct);
+            switch (sourceStatus)
             {
-                throw new KitchenException(400, "SOURCE_ENTRY_VERSION_NOT_FOUND", "Phiếu nguồn nguyên liệu không tồn tại.");
-            }
-
-            if (sourceStatus == ServingSourceValidationStatus.IngredientMismatch)
-            {
-                throw new KitchenException(400, "SOURCE_INGREDIENT_MISMATCH", "Phiếu nguồn nguyên liệu không thuộc nguyên liệu đã khai báo.");
+                case ServingSourceValidationStatus.SourceEntryVersionNotFound:
+                    throw new KitchenException(400, "SOURCE_ENTRY_VERSION_NOT_FOUND", "Phiếu nguồn nguyên liệu không tồn tại.");
+                case ServingSourceValidationStatus.IngredientMismatch:
+                    throw new KitchenException(400, "SOURCE_INGREDIENT_MISMATCH", "Phiếu nguồn nguyên liệu không thuộc nguyên liệu đã khai báo.");
+                case ServingSourceValidationStatus.FutureReferenceDate:
+                    throw new KitchenException(400, "SOURCE_REFERENCE_DATE_IN_FUTURE", "Ngày tham chiếu của phiếu nguồn nguyên liệu không được lớn hơn ngày phục vụ.");
+                case ServingSourceValidationStatus.UnitMismatch:
+                    throw new KitchenException(400, "SOURCE_UNIT_MISMATCH", "Đơn vị của phiếu nguồn nguyên liệu không tương thích với đơn vị phân bổ hoặc đơn vị nguyên liệu.");
             }
         }
     }
@@ -603,7 +605,10 @@ public sealed class ServingService(
         public Task<ServingMenuValidationStatus> ValidateMenuVersionAsync(Guid menuVersionId, Guid mealDayId, Guid[] plannedRecipeVersionIds, CancellationToken ct = default)
             => Task.FromResult(ServingMenuValidationStatus.Valid);
 
-        public Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync((Guid IngredientId, Guid SourceEntryVersionId)[] pairs, CancellationToken ct = default)
+        public Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync(
+            Guid mealDayId,
+            (Guid IngredientId, Guid SourceEntryVersionId, string Unit)[] allocations,
+            CancellationToken ct = default)
             => Task.FromResult(ServingSourceValidationStatus.Valid);
 
         public void AddServing(Serving serving)

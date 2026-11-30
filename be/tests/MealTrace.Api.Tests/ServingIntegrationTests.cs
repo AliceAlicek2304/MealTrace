@@ -929,4 +929,411 @@ public sealed class ServingIntegrationTests
         Assert.Equal(1, room.GetProperty("count").GetInt32());
         Assert.Equal(studentId, Assert.Single(room.GetProperty("studentIds").EnumerateArray()).GetGuid());
     }
+
+    // ---- Scenario 5: Source ReferenceDate & Unit group validation (v1 & v2) ----
+
+    [Fact]
+    public Task SourceReferenceDateAndUnitValidation_EnforcedOnV1AndV2_Sqlite() =>
+        RunSourceReferenceDateAndUnitValidationAsync(postgres: false);
+
+    [PostgresFact]
+    public Task SourceReferenceDateAndUnitValidation_EnforcedOnV1AndV2_Postgres() =>
+        RunSourceReferenceDateAndUnitValidationAsync(postgres: true);
+
+    private static async Task RunSourceReferenceDateAndUnitValidationAsync(bool postgres)
+    {
+        using var h = await CreateSettledHarnessAsync(postgres);
+
+        Guid futureSourceVersionId;
+        Guid mlSourceVersionId;
+        Guid gSourceVersionId;
+        using (var scope = h.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var mealDay = await db.MealDays.AsNoTracking().SingleAsync(m => m.Id == h.Seed.DayId);
+            var supplierRevId = await db.SupplierRevisions.AsNoTracking().Select(s => s.Id).FirstAsync();
+            var now = DateTimeOffset.UtcNow;
+
+            var futureEntry = new IngredientSourceEntry { IngredientId = h.IngredientId, CreatedAt = now };
+            var futureVer = new IngredientSourceEntryVersion
+            {
+                SourceEntryId = futureEntry.Id,
+                Version = 1,
+                SupplierRevisionId = supplierRevId,
+                ReferenceDate = mealDay.Date.AddDays(1),
+                Quantity = 50000m,
+                Unit = "g",
+                DeliveryRef = "PNK-FUTURE-001",
+                RecordedAt = now
+            };
+
+            var mlEntry = new IngredientSourceEntry { IngredientId = h.IngredientId, CreatedAt = now };
+            var mlVer = new IngredientSourceEntryVersion
+            {
+                SourceEntryId = mlEntry.Id,
+                Version = 1,
+                SupplierRevisionId = supplierRevId,
+                ReferenceDate = mealDay.Date,
+                Quantity = 50000m,
+                Unit = "ml",
+                DeliveryRef = "PNK-ML-001",
+                RecordedAt = now
+            };
+
+            var gEntry = new IngredientSourceEntry { IngredientId = h.IngredientId, CreatedAt = now };
+            var gVer = new IngredientSourceEntryVersion
+            {
+                SourceEntryId = gEntry.Id,
+                Version = 1,
+                SupplierRevisionId = supplierRevId,
+                ReferenceDate = mealDay.Date,
+                Quantity = 50000m,
+                Unit = "g",
+                DeliveryRef = "PNK-G-001",
+                RecordedAt = now
+            };
+
+            db.IngredientSourceEntries.AddRange(futureEntry, mlEntry, gEntry);
+            db.IngredientSourceEntryVersions.AddRange(futureVer, mlVer, gVer);
+            await db.SaveChangesAsync();
+
+            futureSourceVersionId = futureVer.Id;
+            mlSourceVersionId = mlVer.Id;
+            gSourceVersionId = gVer.Id;
+        }
+
+        static async Task AssertBadRequestCodeAsync(HttpResponseMessage response, string expectedCode)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(expectedCode, body.GetProperty("code").GetString());
+        }
+
+        // v1 negative: future ReferenceDate -> 400 SOURCE_REFERENCE_DATE_IN_FUTURE
+        await AssertBadRequestCodeAsync(
+            await h.Client.PostAsJsonAsync("/api/kitchen/servings",
+                BuildSplitServingRequest(h, Guid.NewGuid(), futureSourceVersionId, h.Source2VersionId)),
+            "SOURCE_REFERENCE_DATE_IN_FUTURE");
+
+        // v1 negative: ml source with g allocation against g ingredient -> 400 SOURCE_UNIT_MISMATCH
+        await AssertBadRequestCodeAsync(
+            await h.Client.PostAsJsonAsync("/api/kitchen/servings",
+                BuildSplitServingRequest(h, Guid.NewGuid(), mlSourceVersionId, h.Source2VersionId)),
+            "SOURCE_UNIT_MISMATCH");
+
+        // v1 negative: l allocation against g ingredientUse -> 400 UNIT_MISMATCH
+        var lAllocReq = BuildSplitServingRequest(h, Guid.NewGuid(), mlSourceVersionId, h.Source2VersionId);
+        lAllocReq = lAllocReq with
+        {
+            Dishes =
+            [
+                lAllocReq.Dishes[0] with
+                {
+                    Ingredients =
+                    [
+                        lAllocReq.Dishes[0].Ingredients[0] with
+                        {
+                            Allocations =
+                            [
+                                new SourceAllocationInput(mlSourceVersionId, 0.6m, "l"),
+                                new SourceAllocationInput(h.Source2VersionId, 400m, "g")
+                            ]
+                        }
+                    ]
+                }
+            ]
+        };
+        await AssertBadRequestCodeAsync(
+            await h.Client.PostAsJsonAsync("/api/kitchen/servings", lAllocReq),
+            "UNIT_MISMATCH");
+
+        // v1 positive: same-group kg allocation + g allocation against g source and g ingredient succeeds -> 201 Created
+        var v1KgReq = BuildSplitServingRequest(h, Guid.NewGuid(), gSourceVersionId, h.Source2VersionId);
+        v1KgReq = v1KgReq with
+        {
+            Dishes =
+            [
+                v1KgReq.Dishes[0] with
+                {
+                    Ingredients =
+                    [
+                        v1KgReq.Dishes[0].Ingredients[0] with
+                        {
+                            Allocations =
+                            [
+                                new SourceAllocationInput(gSourceVersionId, 0.6m, "kg"),
+                                new SourceAllocationInput(h.Source2VersionId, 400m, "g")
+                            ]
+                        }
+                    ]
+                }
+            ]
+        };
+        var v1KgRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings", v1KgReq);
+        Assert.Equal(HttpStatusCode.Created, v1KgRes.StatusCode);
+        var v1 = (await v1KgRes.Content.ReadFromJsonAsync<ServingResponse>())!;
+
+        // v2 negative: future ReferenceDate -> 400 SOURCE_REFERENCE_DATE_IN_FUTURE
+        var v2FutureReq = new CreateServingVersionRequest(
+            ExpectedVersion: 1,
+            Reason: "Test future source on v2",
+            Dishes:
+            [
+                new ServedDishInput(
+                    PlannedRecipeVersionId: h.RecipeVersionId,
+                    ActualRecipeVersionId: h.AltRecipeVersionId,
+                    ServedPortions: 1,
+                    SubstitutionReason: "Đổi món",
+                    Ingredients:
+                    [
+                        new IngredientUseInput(
+                            IngredientId: h.IngredientId,
+                            NutrientVersionId: h.IngredientVersionId,
+                            Quantity: 850m,
+                            Unit: "g",
+                            WeightBasis: "gross",
+                            Allocations: [new SourceAllocationInput(futureSourceVersionId, 850m, "g")],
+                            SourceGap: null)
+                    ])
+            ]);
+        await AssertBadRequestCodeAsync(
+            await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", v2FutureReq),
+            "SOURCE_REFERENCE_DATE_IN_FUTURE");
+
+        // v2 negative: ml source with ml allocation + ml ingredientUse against g ingredient -> 400 SOURCE_UNIT_MISMATCH
+        var v2MlReq = new CreateServingVersionRequest(
+            ExpectedVersion: 1,
+            Reason: "Test unit mismatch on v2",
+            Dishes:
+            [
+                new ServedDishInput(
+                    PlannedRecipeVersionId: h.RecipeVersionId,
+                    ActualRecipeVersionId: h.AltRecipeVersionId,
+                    ServedPortions: 1,
+                    SubstitutionReason: "Đổi món",
+                    Ingredients:
+                    [
+                        new IngredientUseInput(
+                            IngredientId: h.IngredientId,
+                            NutrientVersionId: h.IngredientVersionId,
+                            Quantity: 850m,
+                            Unit: "ml",
+                            WeightBasis: "gross",
+                            Allocations: [new SourceAllocationInput(mlSourceVersionId, 850m, "ml")],
+                            SourceGap: null)
+                    ])
+            ]);
+        await AssertBadRequestCodeAsync(
+            await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", v2MlReq),
+            "SOURCE_UNIT_MISMATCH");
+
+        // v2 positive: same-group kg allocation + g allocation against g source and g ingredient succeeds -> 201 Created
+        var v2KgReq = new CreateServingVersionRequest(
+            ExpectedVersion: 1,
+            Reason: "Test kg and g allocations against g source on v2",
+            Dishes:
+            [
+                new ServedDishInput(
+                    PlannedRecipeVersionId: h.RecipeVersionId,
+                    ActualRecipeVersionId: h.AltRecipeVersionId,
+                    ServedPortions: 1,
+                    SubstitutionReason: "Đổi món",
+                    Ingredients:
+                    [
+                        new IngredientUseInput(
+                            IngredientId: h.IngredientId,
+                            NutrientVersionId: h.IngredientVersionId,
+                            Quantity: 1000m,
+                            Unit: "g",
+                            WeightBasis: "gross",
+                            Allocations:
+                            [
+                                new SourceAllocationInput(gSourceVersionId, 0.6m, "kg"),
+                                new SourceAllocationInput(h.Source2VersionId, 400m, "g")
+                            ],
+                            SourceGap: null)
+                    ])
+            ]);
+        var v2KgRes = await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", v2KgReq);
+        Assert.Equal(HttpStatusCode.Created, v2KgRes.StatusCode);
+    }
+
+    // ---- Scenario 6: Stale settlement/token v2 correction still validates dishes/sources and preserves v1 settlement/token ----
+
+    [Fact]
+    public Task StaleSettlementCorrectionV2_StillValidatesAndPreservesV1Settlement_Sqlite() =>
+        RunStaleSettlementCorrectionV2Async(postgres: false);
+
+    [PostgresFact]
+    public Task StaleSettlementCorrectionV2_StillValidatesAndPreservesV1Settlement_Postgres() =>
+        RunStaleSettlementCorrectionV2Async(postgres: true);
+
+    private static async Task RunStaleSettlementCorrectionV2Async(bool postgres)
+    {
+        using var h = await CreateSettledHarnessAsync(postgres);
+
+        var v1Res = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
+            BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId));
+        Assert.Equal(HttpStatusCode.Created, v1Res.StatusCode);
+        var v1 = (await v1Res.Content.ReadFromJsonAsync<ServingResponse>())!;
+
+        Guid futureSourceVersionId;
+        using (var scope = h.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var mealDay = await db.MealDays.AsNoTracking().SingleAsync(m => m.Id == h.Seed.DayId);
+            var supplierRevId = await db.SupplierRevisions.AsNoTracking().Select(s => s.Id).FirstAsync();
+            var now = DateTimeOffset.UtcNow;
+
+            var futureEntry = new IngredientSourceEntry { IngredientId = h.IngredientId, CreatedAt = now };
+            var futureVer = new IngredientSourceEntryVersion
+            {
+                SourceEntryId = futureEntry.Id,
+                Version = 1,
+                SupplierRevisionId = supplierRevId,
+                ReferenceDate = mealDay.Date.AddDays(1),
+                Quantity = 50000m,
+                Unit = "g",
+                DeliveryRef = "PNK-FUTURE-STALE",
+                RecordedAt = now
+            };
+            db.IngredientSourceEntries.Add(futureEntry);
+            db.IngredientSourceEntryVersions.Add(futureVer);
+            await db.SaveChangesAsync();
+            futureSourceVersionId = futureVer.Id;
+        }
+
+        // Advance PortionSettlement and SnapshotToken to v2 via amendment + admin approval
+        await Authorize(h.Client, h.Seed.TeacherEmail, h.Seed.Password);
+        var submitRes = await h.Client.PostAsJsonAsync($"/api/meal-days/{h.Seed.DayId}/amendments", new
+        {
+            classId = h.Seed.ClassId,
+            studentId = h.Seed.AbsentId,
+            baseSettlementId = h.SettlementId,
+            willEat = true,
+            reason = "Bổ sung suất sau khi bếp đã ghi nhận v1"
+        });
+        var amendmentId = await EventId(submitRes);
+
+        await Authorize(h.Client, h.Seed.AdminEmail, h.Seed.Password);
+        var reviewRes = await h.Client.PostAsJsonAsync($"/api/meal-days/{h.Seed.DayId}/amendments/{amendmentId}/review", new
+        {
+            approve = true,
+            reason = "Duyệt bổ sung suất ăn"
+        });
+        reviewRes.EnsureSuccessStatusCode();
+
+        await Authorize(h.Client, h.KitchenEmail, h.Seed.Password);
+        var diffV2 = await h.Client.GetFromJsonAsync<JsonElement>($"/api/kitchen/settlements/{h.Seed.DayId}/diff");
+        var tokenV2 = diffV2.GetProperty("snapshotToken").GetString()!;
+        Assert.NotEqual(h.SnapshotToken, tokenV2);
+
+        // Even though v1's settlement/token are now stale, v2 correction STILL validates new dishes/sources
+        var invalidSourceV2Req = new CreateServingVersionRequest(
+            ExpectedVersion: 1,
+            Reason: "Thử sửa v2 với phiếu nguồn tương lai",
+            Dishes:
+            [
+                new ServedDishInput(
+                    PlannedRecipeVersionId: h.RecipeVersionId,
+                    ActualRecipeVersionId: h.AltRecipeVersionId,
+                    ServedPortions: 1,
+                    SubstitutionReason: "Đổi món",
+                    Ingredients:
+                    [
+                        new IngredientUseInput(
+                            IngredientId: h.IngredientId,
+                            NutrientVersionId: h.IngredientVersionId,
+                            Quantity: 850m,
+                            Unit: "g",
+                            WeightBasis: "gross",
+                            Allocations: [new SourceAllocationInput(futureSourceVersionId, 850m, "g")],
+                            SourceGap: null)
+                    ])
+            ]);
+        var invalidSourceRes = await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", invalidSourceV2Req);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidSourceRes.StatusCode);
+
+        var invalidDishV2Req = new CreateServingVersionRequest(
+            ExpectedVersion: 1,
+            Reason: "Thử sửa v2 với món dự kiến sai thực đơn",
+            Dishes:
+            [
+                new ServedDishInput(
+                    PlannedRecipeVersionId: h.AltRecipeVersionId,
+                    ActualRecipeVersionId: h.AltRecipeVersionId,
+                    ServedPortions: 1,
+                    SubstitutionReason: null,
+                    Ingredients: [])
+            ]);
+        var invalidDishRes = await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", invalidDishV2Req);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidDishRes.StatusCode);
+
+        // Valid v2 correction succeeds even with stale v1 settlement/token
+        var validV2Req = new CreateServingVersionRequest(
+            ExpectedVersion: 1,
+            Reason: "Điều chỉnh khẩu phần sau khi settlement đã lên v2",
+            Dishes:
+            [
+                new ServedDishInput(
+                    PlannedRecipeVersionId: h.RecipeVersionId,
+                    ActualRecipeVersionId: h.AltRecipeVersionId,
+                    ServedPortions: 1,
+                    SubstitutionReason: "Đổi sang thịt rim mặn ngọt",
+                    Ingredients:
+                    [
+                        new IngredientUseInput(
+                            IngredientId: h.IngredientId,
+                            NutrientVersionId: h.IngredientVersionId,
+                            Quantity: 850m,
+                            Unit: "g",
+                            WeightBasis: "gross",
+                            Allocations: [new SourceAllocationInput(h.Source3VersionId, 850m, "g")],
+                            SourceGap: null)
+                    ])
+            ]);
+        var v2Res = await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", validV2Req);
+        Assert.Equal(HttpStatusCode.Created, v2Res.StatusCode);
+        var v2 = (await v2Res.Content.ReadFromJsonAsync<ServingResponse>())!;
+        Assert.Equal(2, v2.Version);
+        Assert.Equal(v1.VersionId, v2.PriorVersionId);
+
+        await RunWithReadDbAsync(h, postgres, async db =>
+        {
+            var versions = await db.ServingVersions.AsNoTracking()
+                .Include(v => v.Dishes)
+                    .ThenInclude(d => d.IngredientUses)
+                        .ThenInclude(u => u.Allocations)
+                .Where(v => v.ServingId == v1.Id)
+                .OrderBy(v => v.Version)
+                .ToListAsync();
+
+            Assert.Equal(2, versions.Count);
+
+            var persistedV1 = versions[0];
+            Assert.Equal(1, persistedV1.Version);
+            Assert.Equal(h.SettlementId, persistedV1.SettlementId);
+            Assert.Equal(h.SnapshotToken, persistedV1.SnapshotToken);
+            var v1Dish = Assert.Single(persistedV1.Dishes);
+            Assert.Equal(h.RecipeVersionId, v1Dish.ActualRecipeVersionId);
+            var v1Ing = Assert.Single(v1Dish.IngredientUses);
+            Assert.Equal(1000m, v1Ing.Quantity);
+            Assert.Equal(2, v1Ing.Allocations.Count);
+            Assert.Contains(v1Ing.Allocations, a => a.SourceEntryVersionId == h.Source1VersionId && a.Quantity == 600m);
+            Assert.Contains(v1Ing.Allocations, a => a.SourceEntryVersionId == h.Source2VersionId && a.Quantity == 400m);
+
+            var persistedV2 = versions[1];
+            Assert.Equal(2, persistedV2.Version);
+            Assert.Equal(persistedV1.Id, persistedV2.PriorVersionId);
+            Assert.Equal(h.SettlementId, persistedV2.SettlementId);
+            Assert.Equal(h.SnapshotToken, persistedV2.SnapshotToken);
+            var v2Dish = Assert.Single(persistedV2.Dishes);
+            Assert.Equal(h.AltRecipeVersionId, v2Dish.ActualRecipeVersionId);
+            var v2Ing = Assert.Single(v2Dish.IngredientUses);
+            Assert.Equal(850m, v2Ing.Quantity);
+            var v2Alloc = Assert.Single(v2Ing.Allocations);
+            Assert.Equal(h.Source3VersionId, v2Alloc.SourceEntryVersionId);
+            Assert.Equal(850m, v2Alloc.Quantity);
+        });
+    }
 }

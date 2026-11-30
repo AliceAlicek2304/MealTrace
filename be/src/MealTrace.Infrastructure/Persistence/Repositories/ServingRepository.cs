@@ -228,44 +228,88 @@ internal sealed class ServingRepository(MealTraceDbContext db) : IServingReposit
         });
     }
 
-    public async Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync((Guid IngredientId, Guid SourceEntryVersionId)[] pairs, CancellationToken ct = default)
+    public async Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync(
+        Guid mealDayId,
+        (Guid IngredientId, Guid SourceEntryVersionId, string Unit)[] allocations,
+        CancellationToken ct = default)
     {
         return await PersistenceErrors.ExecuteAsync(async () =>
         {
-            var distinctPairs = pairs.Distinct().ToArray();
-            if (distinctPairs.Length == 0)
+            var distinctAllocations = allocations.Distinct().ToArray();
+            if (distinctAllocations.Length == 0)
             {
                 return ServingSourceValidationStatus.Valid;
             }
 
-            if (distinctPairs.Any(p => p.SourceEntryVersionId == Guid.Empty))
+            if (distinctAllocations.Any(a => a.SourceEntryVersionId == Guid.Empty))
             {
                 return ServingSourceValidationStatus.SourceEntryVersionNotFound;
             }
 
-            var versionIds = distinctPairs.Select(p => p.SourceEntryVersionId).Distinct().ToArray();
-            var owners = await (
+            var mealDayDate = await db.MealDays.AsNoTracking()
+                .Where(m => m.Id == mealDayId)
+                .Select(m => (DateOnly?)m.Date)
+                .FirstOrDefaultAsync(ct);
+
+            var versionIds = distinctAllocations.Select(a => a.SourceEntryVersionId).Distinct().ToArray();
+            var sources = await (
                 from v in db.IngredientSourceEntryVersions.AsNoTracking()
                 join e in db.IngredientSourceEntries.AsNoTracking() on v.SourceEntryId equals e.Id
+                join i in db.Ingredients.AsNoTracking() on e.IngredientId equals i.Id
                 where versionIds.Contains(v.Id)
-                select new { v.Id, e.IngredientId }
-            ).ToDictionaryAsync(x => x.Id, x => x.IngredientId, ct);
+                select new
+                {
+                    v.Id,
+                    e.IngredientId,
+                    v.ReferenceDate,
+                    SourceUnit = v.Unit,
+                    IngredientUnit = i.Unit
+                }
+            ).ToDictionaryAsync(x => x.Id, ct);
 
-            foreach (var pair in distinctPairs)
+            foreach (var allocation in distinctAllocations)
             {
-                if (!owners.TryGetValue(pair.SourceEntryVersionId, out var actualIngredientId))
+                if (!sources.TryGetValue(allocation.SourceEntryVersionId, out var source))
                 {
                     return ServingSourceValidationStatus.SourceEntryVersionNotFound;
                 }
 
-                if (actualIngredientId != pair.IngredientId)
+                if (source.IngredientId != allocation.IngredientId)
                 {
                     return ServingSourceValidationStatus.IngredientMismatch;
+                }
+
+                if (mealDayDate.HasValue && source.ReferenceDate > mealDayDate.Value)
+                {
+                    return ServingSourceValidationStatus.FutureReferenceDate;
+                }
+
+                var sourceGroup = NormalizeUnitGroup(source.SourceUnit);
+                var allocGroup = NormalizeUnitGroup(allocation.Unit);
+                var ingredientGroup = NormalizeUnitGroup(source.IngredientUnit);
+                if (string.IsNullOrEmpty(sourceGroup)
+                    || string.IsNullOrEmpty(allocGroup)
+                    || string.IsNullOrEmpty(ingredientGroup)
+                    || !string.Equals(sourceGroup, allocGroup, StringComparison.Ordinal)
+                    || !string.Equals(sourceGroup, ingredientGroup, StringComparison.Ordinal))
+                {
+                    return ServingSourceValidationStatus.UnitMismatch;
                 }
             }
 
             return ServingSourceValidationStatus.Valid;
         });
+    }
+
+    private static string NormalizeUnitGroup(string? unit)
+    {
+        var normalized = (unit ?? string.Empty).Trim().ToLowerInvariant();
+        return normalized switch
+        {
+            "kg" or "g" => "g",
+            "l" or "ml" => "ml",
+            _ => normalized
+        };
     }
 
     public void AddServing(Serving serving) => db.Servings.Add(serving);
