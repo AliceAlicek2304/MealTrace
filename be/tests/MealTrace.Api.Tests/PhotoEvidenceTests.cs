@@ -730,6 +730,8 @@ public sealed class PhotoEvidenceTests
         Guid ingredientId;
         Guid ingredientVersionId;
         Guid recipeVersionId;
+        Guid menuVersionId;
+        Guid sourceEntryVersionId;
         Guid parentId;
         Guid inspectorId;
         const string inspectorEmail = "inspector@test.local";
@@ -789,11 +791,73 @@ public sealed class PhotoEvidenceTests
             db.IngredientVersions.Add(ingVer);
             db.Recipes.Add(recipe);
             db.RecipeVersions.Add(recipeVer);
+
+            var supplier = new Supplier { CreatedAt = clock.GetUtcNow().ToUniversalTime() };
+            var supplierRev = new SupplierRevision
+            {
+                SupplierId = supplier.Id,
+                Version = 1,
+                Name = "HTX Lương Thực Sạch An Tâm",
+                Contact = "0901234567",
+                RecordedAt = clock.GetUtcNow().ToUniversalTime()
+            };
+            var sourceEntry = new IngredientSourceEntry
+            {
+                IngredientId = ingredient.Id,
+                CreatedAt = clock.GetUtcNow().ToUniversalTime()
+            };
+            var refDate = DateOnly.FromDateTime(seed.Cutoff.UtcDateTime);
+            var sourceVer = new IngredientSourceEntryVersion
+            {
+                SourceEntryId = sourceEntry.Id,
+                Version = 1,
+                SupplierRevisionId = supplierRev.Id,
+                ReferenceDate = refDate,
+                Quantity = 50000m,
+                Unit = "g",
+                DeliveryRef = "PNK-PHOTO-001",
+                RecordedAt = clock.GetUtcNow().ToUniversalTime()
+            };
+
+            var menu = new Menu
+            {
+                MealDayId = seed.DayId,
+                CreatedAt = clock.GetUtcNow().ToUniversalTime()
+            };
+            var menuVer = new MenuVersion
+            {
+                MenuId = menu.Id,
+                Version = 1,
+                RecordedAt = clock.GetUtcNow().ToUniversalTime()
+            };
+            var menuItem = new MenuItem
+            {
+                MenuVersionId = menuVer.Id,
+                RecipeVersionId = recipeVer.Id,
+                PlannedPortions = 30,
+                SortOrder = 1
+            };
+
+            db.Suppliers.Add(supplier);
+            db.SupplierRevisions.Add(supplierRev);
+            db.IngredientSourceEntries.Add(sourceEntry);
+            db.IngredientSourceEntryVersions.Add(sourceVer);
+            db.Menus.Add(menu);
+            db.MenuVersions.Add(menuVer);
+            db.MenuItems.Add(menuItem);
+            db.MenuTransitions.AddRange(
+                new MenuTransition { MenuVersionId = menuVer.Id, Sequence = 1, State = "draft", At = clock.GetUtcNow().ToUniversalTime() },
+                new MenuTransition { MenuVersionId = menuVer.Id, Sequence = 2, State = "submitted", At = clock.GetUtcNow().ToUniversalTime() },
+                new MenuTransition { MenuVersionId = menuVer.Id, Sequence = 3, State = "approved", At = clock.GetUtcNow().ToUniversalTime() },
+                new MenuTransition { MenuVersionId = menuVer.Id, Sequence = 4, State = "published", At = clock.GetUtcNow().ToUniversalTime() });
+
             await db.SaveChangesAsync();
 
             ingredientId = ingredient.Id;
             ingredientVersionId = ingVer.Id;
             recipeVersionId = recipeVer.Id;
+            menuVersionId = menuVer.Id;
+            sourceEntryVersionId = sourceVer.Id;
         }
 
         await Authorize(client, seed.AdminEmail, seed.Password);
@@ -827,7 +891,7 @@ public sealed class PhotoEvidenceTests
             ClientRequestId: Guid.NewGuid(),
             MealDayId: seed.DayId,
             ClassId: seed.ClassId,
-            MenuVersionId: Guid.NewGuid(),
+            MenuVersionId: menuVersionId,
             SettlementId: settlementId,
             SnapshotToken: snapshotToken,
             Dishes:
@@ -845,7 +909,7 @@ public sealed class PhotoEvidenceTests
                             Quantity: 100m,
                             Unit: "g",
                             WeightBasis: "gross",
-                            Allocations: [new SourceAllocationInput(Guid.NewGuid(), 100m, "g")],
+                            Allocations: [new SourceAllocationInput(sourceEntryVersionId, 100m, "g")],
                             SourceGap: null)
                     ])
             ]);

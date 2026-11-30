@@ -178,6 +178,96 @@ internal sealed class ServingRepository(MealTraceDbContext db) : IServingReposit
         });
     }
 
+    public async Task<ServingMenuValidationStatus> ValidateMenuVersionAsync(Guid menuVersionId, Guid mealDayId, Guid[] plannedRecipeVersionIds, CancellationToken ct = default)
+    {
+        return await PersistenceErrors.ExecuteAsync(async () =>
+        {
+            var menu = await (
+                from mv in db.MenuVersions.AsNoTracking()
+                join m in db.Menus.AsNoTracking() on mv.MenuId equals m.Id
+                where mv.Id == menuVersionId
+                select new { m.MealDayId }
+            ).SingleOrDefaultAsync(ct);
+
+            if (menu is null)
+            {
+                return ServingMenuValidationStatus.MenuVersionNotFound;
+            }
+
+            if (menu.MealDayId != mealDayId)
+            {
+                return ServingMenuValidationStatus.MealDayMismatch;
+            }
+
+            var latestState = await db.MenuTransitions.AsNoTracking()
+                .Where(t => t.MenuVersionId == menuVersionId)
+                .OrderByDescending(t => t.Sequence)
+                .Select(t => t.State)
+                .FirstOrDefaultAsync(ct);
+
+            if (!string.Equals(latestState, "published", StringComparison.Ordinal))
+            {
+                return ServingMenuValidationStatus.NotPublished;
+            }
+
+            var distinctPlanned = plannedRecipeVersionIds.Distinct().ToArray();
+            if (distinctPlanned.Length > 0)
+            {
+                var menuRecipeIds = await db.MenuItems.AsNoTracking()
+                    .Where(mi => mi.MenuVersionId == menuVersionId)
+                    .Select(mi => mi.RecipeVersionId)
+                    .ToListAsync(ct);
+                var menuRecipeSet = menuRecipeIds.ToHashSet();
+                if (distinctPlanned.Any(id => !menuRecipeSet.Contains(id)))
+                {
+                    return ServingMenuValidationStatus.PlannedDishMismatch;
+                }
+            }
+
+            return ServingMenuValidationStatus.Valid;
+        });
+    }
+
+    public async Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync((Guid IngredientId, Guid SourceEntryVersionId)[] pairs, CancellationToken ct = default)
+    {
+        return await PersistenceErrors.ExecuteAsync(async () =>
+        {
+            var distinctPairs = pairs.Distinct().ToArray();
+            if (distinctPairs.Length == 0)
+            {
+                return ServingSourceValidationStatus.Valid;
+            }
+
+            if (distinctPairs.Any(p => p.SourceEntryVersionId == Guid.Empty))
+            {
+                return ServingSourceValidationStatus.SourceEntryVersionNotFound;
+            }
+
+            var versionIds = distinctPairs.Select(p => p.SourceEntryVersionId).Distinct().ToArray();
+            var owners = await (
+                from v in db.IngredientSourceEntryVersions.AsNoTracking()
+                join e in db.IngredientSourceEntries.AsNoTracking() on v.SourceEntryId equals e.Id
+                where versionIds.Contains(v.Id)
+                select new { v.Id, e.IngredientId }
+            ).ToDictionaryAsync(x => x.Id, x => x.IngredientId, ct);
+
+            foreach (var pair in distinctPairs)
+            {
+                if (!owners.TryGetValue(pair.SourceEntryVersionId, out var actualIngredientId))
+                {
+                    return ServingSourceValidationStatus.SourceEntryVersionNotFound;
+                }
+
+                if (actualIngredientId != pair.IngredientId)
+                {
+                    return ServingSourceValidationStatus.IngredientMismatch;
+                }
+            }
+
+            return ServingSourceValidationStatus.Valid;
+        });
+    }
+
     public void AddServing(Serving serving) => db.Servings.Add(serving);
 
     public void AddServingVersion(ServingVersion version) => db.ServingVersions.Add(version);

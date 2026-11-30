@@ -35,7 +35,14 @@ public sealed class ServingIntegrationTests
         Guid IngredientId,
         Guid IngredientVersionId,
         Guid RecipeVersionId,
-        Guid AltRecipeVersionId) : IDisposable
+        Guid AltRecipeVersionId,
+        Guid PublishedMenuVersionId,
+        Guid DraftMenuVersionId,
+        Guid OtherMealDayMenuVersionId,
+        Guid Source1VersionId,
+        Guid Source2VersionId,
+        Guid Source3VersionId,
+        Guid OtherIngredientSourceVersionId) : IDisposable
     {
         public void Dispose()
         {
@@ -55,9 +62,17 @@ public sealed class ServingIntegrationTests
         Guid ingredientVersionId;
         Guid recipeVersionId;
         Guid altRecipeVersionId;
+        Guid publishedMenuVersionId;
+        Guid draftMenuVersionId;
+        Guid otherMealDayMenuVersionId;
+        Guid source1VersionId;
+        Guid source2VersionId;
+        Guid source3VersionId;
+        Guid otherIngredientSourceVersionId;
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var now = clock.GetUtcNow().ToUniversalTime();
             var ingredient = new Ingredient { Name = "Thịt nạc thăn", Unit = "g" };
             var ingVersion = new IngredientVersion
             {
@@ -69,16 +84,17 @@ public sealed class ServingIntegrationTests
                 CarbGPer100G = 0m,
                 PricePerKg = 140000m,
                 EdibleFraction = 1m,
-                EffectiveFrom = clock.GetUtcNow().AddDays(-1).ToUniversalTime(),
-                RecordedAt = clock.GetUtcNow().ToUniversalTime(),
+                EffectiveFrom = now.AddDays(-1),
+                RecordedAt = now,
                 Source = "VDD 2007"
             };
+            var otherIngredient = new Ingredient { Name = "Gạo tẻ", Unit = "g" };
             var recipe = new Recipe { Name = "Thịt kho tàu" };
             var recipeVer = new RecipeVersion
             {
                 Recipe = recipe,
                 Version = 1,
-                RecordedAt = clock.GetUtcNow().ToUniversalTime(),
+                RecordedAt = now,
                 ServingBasis = 1,
                 RoundingKcalDecimals = 0,
                 RoundingMacroDecimals = 1
@@ -88,22 +104,123 @@ public sealed class ServingIntegrationTests
             {
                 Recipe = altRecipe,
                 Version = 1,
-                RecordedAt = clock.GetUtcNow().ToUniversalTime(),
+                RecordedAt = now,
                 ServingBasis = 1,
                 RoundingKcalDecimals = 0,
                 RoundingMacroDecimals = 1
             };
 
-            db.Ingredients.Add(ingredient);
+            var supplier = new Supplier { CreatedAt = now };
+            var supplierRev = new SupplierRevision
+            {
+                SupplierId = supplier.Id,
+                Version = 1,
+                Name = "Công ty Thực phẩm An Toàn",
+                Contact = "0909123456",
+                RecordedAt = now
+            };
+
+            var refDate = DateOnly.FromDateTime(seed.Cutoff.UtcDateTime);
+            var sourceEntry1 = new IngredientSourceEntry { IngredientId = ingredient.Id, CreatedAt = now };
+            var sourceVer1 = new IngredientSourceEntryVersion
+            {
+                SourceEntryId = sourceEntry1.Id,
+                Version = 1,
+                SupplierRevisionId = supplierRev.Id,
+                ReferenceDate = refDate,
+                Quantity = 50000m,
+                Unit = "g",
+                DeliveryRef = "PNK-001",
+                RecordedAt = now
+            };
+            var sourceEntry2 = new IngredientSourceEntry { IngredientId = ingredient.Id, CreatedAt = now };
+            var sourceVer2 = new IngredientSourceEntryVersion
+            {
+                SourceEntryId = sourceEntry2.Id,
+                Version = 1,
+                SupplierRevisionId = supplierRev.Id,
+                ReferenceDate = refDate,
+                Quantity = 50000m,
+                Unit = "g",
+                DeliveryRef = "PNK-002",
+                RecordedAt = now
+            };
+            var sourceEntry3 = new IngredientSourceEntry { IngredientId = ingredient.Id, CreatedAt = now };
+            var sourceVer3 = new IngredientSourceEntryVersion
+            {
+                SourceEntryId = sourceEntry3.Id,
+                Version = 1,
+                SupplierRevisionId = supplierRev.Id,
+                ReferenceDate = refDate,
+                Quantity = 50000m,
+                Unit = "g",
+                DeliveryRef = "PNK-003",
+                RecordedAt = now
+            };
+            var otherSourceEntry = new IngredientSourceEntry { IngredientId = otherIngredient.Id, CreatedAt = now };
+            var otherSourceVer = new IngredientSourceEntryVersion
+            {
+                SourceEntryId = otherSourceEntry.Id,
+                Version = 1,
+                SupplierRevisionId = supplierRev.Id,
+                ReferenceDate = refDate,
+                Quantity = 50000m,
+                Unit = "g",
+                DeliveryRef = "PNK-GAO-001",
+                RecordedAt = now
+            };
+
+            var menu = new Menu { MealDayId = seed.DayId, CreatedAt = now };
+            var publishedMenuVer = new MenuVersion { MenuId = menu.Id, Version = 1, RecordedAt = now };
+            var draftMenuVer = new MenuVersion { MenuId = menu.Id, Version = 2, PriorVersionId = publishedMenuVer.Id, RecordedAt = now };
+
+            var otherDate = refDate.AddDays(1);
+            var otherMealDay = new MealDay
+            {
+                Date = otherDate,
+                SchoolYear = "2026-2027",
+                MealType = "Lunch",
+                CutoffAt = SchoolTime.Cutoff(otherDate, "Lunch")
+            };
+            var otherMenu = new Menu { MealDayId = otherMealDay.Id, CreatedAt = now };
+            var otherMenuVer = new MenuVersion { MenuId = otherMenu.Id, Version = 1, RecordedAt = now };
+
+            db.Ingredients.AddRange(ingredient, otherIngredient);
             db.IngredientVersions.Add(ingVersion);
             db.Recipes.AddRange(recipe, altRecipe);
             db.RecipeVersions.AddRange(recipeVer, altRecipeVer);
+            db.Suppliers.Add(supplier);
+            db.SupplierRevisions.Add(supplierRev);
+            db.IngredientSourceEntries.AddRange(sourceEntry1, sourceEntry2, sourceEntry3, otherSourceEntry);
+            db.IngredientSourceEntryVersions.AddRange(sourceVer1, sourceVer2, sourceVer3, otherSourceVer);
+            db.MealDays.Add(otherMealDay);
+            db.Menus.AddRange(menu, otherMenu);
+            db.MenuVersions.AddRange(publishedMenuVer, draftMenuVer, otherMenuVer);
+            db.MenuItems.AddRange(
+                new MenuItem { MenuVersionId = publishedMenuVer.Id, RecipeVersionId = recipeVer.Id, PlannedPortions = 30, SortOrder = 1 },
+                new MenuItem { MenuVersionId = draftMenuVer.Id, RecipeVersionId = recipeVer.Id, PlannedPortions = 30, SortOrder = 1 },
+                new MenuItem { MenuVersionId = otherMenuVer.Id, RecipeVersionId = recipeVer.Id, PlannedPortions = 30, SortOrder = 1 });
+            db.MenuTransitions.AddRange(
+                new MenuTransition { MenuVersionId = publishedMenuVer.Id, Sequence = 1, State = "draft", At = now },
+                new MenuTransition { MenuVersionId = publishedMenuVer.Id, Sequence = 2, State = "submitted", At = now },
+                new MenuTransition { MenuVersionId = publishedMenuVer.Id, Sequence = 3, State = "approved", At = now },
+                new MenuTransition { MenuVersionId = publishedMenuVer.Id, Sequence = 4, State = "published", At = now },
+                new MenuTransition { MenuVersionId = draftMenuVer.Id, Sequence = 1, State = "draft", At = now },
+                new MenuTransition { MenuVersionId = otherMenuVer.Id, Sequence = 1, State = "draft", At = now },
+                new MenuTransition { MenuVersionId = otherMenuVer.Id, Sequence = 2, State = "published", At = now });
             await db.SaveChangesAsync();
 
             ingredientId = ingredient.Id;
             ingredientVersionId = ingVersion.Id;
             recipeVersionId = recipeVer.Id;
             altRecipeVersionId = altRecipeVer.Id;
+            publishedMenuVersionId = publishedMenuVer.Id;
+            draftMenuVersionId = draftMenuVer.Id;
+            otherMealDayMenuVersionId = otherMenuVer.Id;
+            source1VersionId = sourceVer1.Id;
+            source2VersionId = sourceVer2.Id;
+            source3VersionId = sourceVer3.Id;
+            otherIngredientSourceVersionId = otherSourceVer.Id;
         }
 
         await Authorize(client, seed.AdminEmail, seed.Password);
@@ -151,7 +268,14 @@ public sealed class ServingIntegrationTests
             ingredientId,
             ingredientVersionId,
             recipeVersionId,
-            altRecipeVersionId);
+            altRecipeVersionId,
+            publishedMenuVersionId,
+            draftMenuVersionId,
+            otherMealDayMenuVersionId,
+            source1VersionId,
+            source2VersionId,
+            source3VersionId,
+            otherIngredientSourceVersionId);
     }
 
     private static CreateServingRequest BuildSplitServingRequest(
@@ -163,12 +287,13 @@ public sealed class ServingIntegrationTests
         Guid? settlementId = null,
         string? snapshotToken = null,
         Guid? recipeVersionId = null,
-        int servedPortions = 1) =>
+        int servedPortions = 1,
+        Guid? menuVersionId = null) =>
         new(
             ClientRequestId: clientRequestId,
             MealDayId: h.Seed.DayId,
             ClassId: classId ?? h.Seed.ClassId,
-            MenuVersionId: Guid.NewGuid(),
+            MenuVersionId: menuVersionId ?? h.PublishedMenuVersionId,
             SettlementId: settlementId ?? h.SettlementId,
             SnapshotToken: snapshotToken ?? h.SnapshotToken,
             Dishes:
@@ -227,8 +352,8 @@ public sealed class ServingIntegrationTests
     private static async Task RunSplitAllocationsAsync(bool postgres)
     {
         using var h = await CreateSettledHarnessAsync(postgres);
-        var source1 = Guid.NewGuid();
-        var source2 = Guid.NewGuid();
+        var source1 = h.Source1VersionId;
+        var source2 = h.Source2VersionId;
         var request = BuildSplitServingRequest(h, Guid.NewGuid(), source1, source2);
 
         var postRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings", request);
@@ -281,9 +406,9 @@ public sealed class ServingIntegrationTests
     private static async Task RunCorrectionPreservesV1Async(bool postgres)
     {
         using var h = await CreateSettledHarnessAsync(postgres);
-        var source1 = Guid.NewGuid();
-        var source2 = Guid.NewGuid();
-        var source3 = Guid.NewGuid();
+        var source1 = h.Source1VersionId;
+        var source2 = h.Source2VersionId;
+        var source3 = h.Source3VersionId;
 
         var v1Res = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
             BuildSplitServingRequest(h, Guid.NewGuid(), source1, source2));
@@ -374,8 +499,51 @@ public sealed class ServingIntegrationTests
     {
         using var h = await CreateSettledHarnessAsync(postgres);
         var clientReqId = Guid.NewGuid();
-        var source1 = Guid.NewGuid();
-        var source2 = Guid.NewGuid();
+        var source1 = h.Source1VersionId;
+        var source2 = h.Source2VersionId;
+
+        static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode expectedStatus, string expectedCode)
+        {
+            Assert.Equal(expectedStatus, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(expectedCode, body.GetProperty("code").GetString());
+        }
+
+        await AssertProblemAsync(
+            await h.Client.PostAsJsonAsync("/api/kitchen/servings",
+                BuildSplitServingRequest(h, Guid.NewGuid(), source1, source2, menuVersionId: Guid.NewGuid())),
+            HttpStatusCode.BadRequest,
+            "MENU_VERSION_NOT_FOUND");
+
+        await AssertProblemAsync(
+            await h.Client.PostAsJsonAsync("/api/kitchen/servings",
+                BuildSplitServingRequest(h, Guid.NewGuid(), source1, source2, menuVersionId: h.DraftMenuVersionId)),
+            HttpStatusCode.Conflict,
+            "MENU_NOT_PUBLISHED");
+
+        await AssertProblemAsync(
+            await h.Client.PostAsJsonAsync("/api/kitchen/servings",
+                BuildSplitServingRequest(h, Guid.NewGuid(), source1, source2, menuVersionId: h.OtherMealDayMenuVersionId)),
+            HttpStatusCode.BadRequest,
+            "MENU_MEALDAY_MISMATCH");
+
+        await AssertProblemAsync(
+            await h.Client.PostAsJsonAsync("/api/kitchen/servings",
+                BuildSplitServingRequest(h, Guid.NewGuid(), source1, source2, recipeVersionId: h.AltRecipeVersionId)),
+            HttpStatusCode.BadRequest,
+            "PLANNED_DISH_MISMATCH");
+
+        await AssertProblemAsync(
+            await h.Client.PostAsJsonAsync("/api/kitchen/servings",
+                BuildSplitServingRequest(h, Guid.NewGuid(), Guid.NewGuid(), source2)),
+            HttpStatusCode.BadRequest,
+            "SOURCE_ENTRY_VERSION_NOT_FOUND");
+
+        await AssertProblemAsync(
+            await h.Client.PostAsJsonAsync("/api/kitchen/servings",
+                BuildSplitServingRequest(h, Guid.NewGuid(), h.OtherIngredientSourceVersionId, source2)),
+            HttpStatusCode.BadRequest,
+            "SOURCE_INGREDIENT_MISMATCH");
 
         var badTokenRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
             BuildSplitServingRequest(h, Guid.NewGuid(), source1, source2, snapshotToken: new string('f', 64)));
@@ -459,8 +627,8 @@ public sealed class ServingIntegrationTests
         var foreignReq = BuildSplitServingRequest(
             h,
             foreignClientReqId,
-            Guid.NewGuid(),
-            Guid.NewGuid(),
+            h.Source1VersionId,
+            h.Source2VersionId,
             classId: h.Seed.ForeignClassId,
             settlementId: h.ForeignSettlementId);
         var servingRace = await Task.WhenAll(
@@ -486,7 +654,7 @@ public sealed class ServingIntegrationTests
     public async Task ServingEndpoints_EnforceStrictRbac()
     {
         using var h = await CreateSettledHarnessAsync(postgres: false);
-        var createReq = BuildSplitServingRequest(h, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var createReq = BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId);
         var createdRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings", createReq);
         Assert.Equal(HttpStatusCode.Created, createdRes.StatusCode);
         var created = (await createdRes.Content.ReadFromJsonAsync<ServingResponse>())!;
@@ -495,8 +663,8 @@ public sealed class ServingIntegrationTests
         var foreignReq = BuildSplitServingRequest(
             h,
             Guid.NewGuid(),
-            Guid.NewGuid(),
-            Guid.NewGuid(),
+            h.Source1VersionId,
+            h.Source2VersionId,
             classId: h.Seed.ForeignClassId,
             settlementId: h.ForeignSettlementId);
 
@@ -591,13 +759,13 @@ public sealed class ServingIntegrationTests
 
         // Old settlement_v1 + old token_v1 -> 409 Conflict
         var staleBothRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
-            BuildSplitServingRequest(h, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId,
                 settlementId: h.SettlementId, snapshotToken: h.SnapshotToken));
         Assert.Equal(HttpStatusCode.Conflict, staleBothRes.StatusCode);
 
         // New settlement_v2 + old acknowledged token_v1 -> 409 Conflict
         var staleTokenRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
-            BuildSplitServingRequest(h, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId,
                 settlementId: settlementV2Id, snapshotToken: h.SnapshotToken));
         Assert.Equal(HttpStatusCode.Conflict, staleTokenRes.StatusCode);
 
@@ -607,7 +775,7 @@ public sealed class ServingIntegrationTests
 
         // Fresh token_v2 before acknowledge -> 400 BadRequest
         var unackedRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
-            BuildSplitServingRequest(h, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId,
                 settlementId: settlementV2Id, snapshotToken: tokenV2));
         Assert.Equal(HttpStatusCode.BadRequest, unackedRes.StatusCode);
 
@@ -621,13 +789,13 @@ public sealed class ServingIntegrationTests
 
         // Old settlement_v1 + fresh token_v2 -> 409 Conflict
         var staleSettlementRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
-            BuildSplitServingRequest(h, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId,
                 settlementId: h.SettlementId, snapshotToken: tokenV2));
         Assert.Equal(HttpStatusCode.Conflict, staleSettlementRes.StatusCode);
 
         // Fresh settlement_v2 + fresh acknowledged token_v2 -> 201 Created
         var freshRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
-            BuildSplitServingRequest(h, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId,
                 settlementId: settlementV2Id, snapshotToken: tokenV2));
         Assert.Equal(HttpStatusCode.Created, freshRes.StatusCode);
     }

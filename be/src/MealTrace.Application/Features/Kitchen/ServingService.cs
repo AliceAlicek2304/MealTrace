@@ -81,10 +81,22 @@ public sealed class ServingService(
             throw new KitchenException(400, "INVALID_SETTLEMENT_SNAPSHOT", "Bản chốt suất ăn hoặc SnapshotToken không khớp với phiên ăn và lớp học.");
         }
 
+        var plannedRecipeIds = request.Dishes.Select(d => d.PlannedRecipeVersionId).Distinct().ToArray();
+        await ValidateMenuVersionAsync(request.MenuVersionId, request.MealDayId, plannedRecipeIds, ct);
+
         await ValidateMasterDataAsync(request.Dishes, ct);
 
         if (await _repository.FindServingByClassAndMealDayAsync(request.MealDayId, request.ClassId, ct) is not null)
         {
+            if (request.ClientRequestId.HasValue)
+            {
+                var existing = await _repository.FindVersionByClientRequestIdAsync(request.ClientRequestId.Value, ct);
+                if (existing is not null && string.Equals(existing.RequestPayloadHash, payloadHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new ServingWriteResult(ToServingResponse(existing), IsReplay: true);
+                }
+            }
+
             throw new KitchenException(409, "SERVING_CONFLICT", "Lớp học trong phiên ăn này đã được ghi nhận suất ăn.");
         }
 
@@ -229,6 +241,8 @@ public sealed class ServingService(
             throw new KitchenException(409, "VERSION_CONFLICT", "Dữ liệu đã có phiên bản mới hơn.");
         }
 
+        await ValidateMenuVersionAsync(latestVersion.MenuVersionId, serving.MealDayId, request.Dishes.Select(d => d.PlannedRecipeVersionId).Distinct().ToArray(), ct);
+
         await ValidateMasterDataAsync(request.Dishes, ct);
 
         var newVersionNumber = latestVersion.Version + 1;
@@ -316,6 +330,40 @@ public sealed class ServingService(
         if (!await _repository.IngredientsExistAsync(ingredientIds, nutrientPairs, ct))
         {
             throw new KitchenException(400, "INGREDIENT_NOT_FOUND", "Nguyên liệu hoặc phiên bản dinh dưỡng không hợp lệ.");
+        }
+
+        var allocationPairs = ingredients
+            .SelectMany(i => (i.Allocations ?? []).Select(a => (i.IngredientId, a.SourceEntryVersionId)))
+            .Distinct()
+            .ToArray();
+        if (allocationPairs.Length > 0)
+        {
+            var sourceStatus = await _repository.ValidateSourceAllocationsAsync(allocationPairs, ct);
+            if (sourceStatus == ServingSourceValidationStatus.SourceEntryVersionNotFound)
+            {
+                throw new KitchenException(400, "SOURCE_ENTRY_VERSION_NOT_FOUND", "Phiếu nguồn nguyên liệu không tồn tại.");
+            }
+
+            if (sourceStatus == ServingSourceValidationStatus.IngredientMismatch)
+            {
+                throw new KitchenException(400, "SOURCE_INGREDIENT_MISMATCH", "Phiếu nguồn nguyên liệu không thuộc nguyên liệu đã khai báo.");
+            }
+        }
+    }
+
+    private async Task ValidateMenuVersionAsync(Guid menuVersionId, Guid mealDayId, Guid[] plannedRecipeIds, CancellationToken ct)
+    {
+        var menuStatus = await _repository.ValidateMenuVersionAsync(menuVersionId, mealDayId, plannedRecipeIds, ct);
+        switch (menuStatus)
+        {
+            case ServingMenuValidationStatus.MenuVersionNotFound:
+                throw new KitchenException(400, "MENU_VERSION_NOT_FOUND", "Không tìm thấy phiên bản thực đơn.");
+            case ServingMenuValidationStatus.MealDayMismatch:
+                throw new KitchenException(400, "MENU_MEALDAY_MISMATCH", "Phiên bản thực đơn không thuộc phiên ăn này.");
+            case ServingMenuValidationStatus.NotPublished:
+                throw new KitchenException(409, "MENU_NOT_PUBLISHED", "Phiên bản thực đơn chưa được công bố.");
+            case ServingMenuValidationStatus.PlannedDishMismatch:
+                throw new KitchenException(400, "PLANNED_DISH_MISMATCH", "Món ăn dự kiến không khớp với thực đơn đã công bố.");
         }
     }
 
@@ -551,6 +599,12 @@ public sealed class ServingService(
         public Task<bool> RecipesExistAsync(Guid[] recipeVersionIds, CancellationToken ct = default) => Task.FromResult(true);
 
         public Task<bool> IngredientsExistAsync(Guid[] ingredientIds, (Guid IngredientId, Guid NutrientVersionId)[] nutrientPairs, CancellationToken ct = default) => Task.FromResult(true);
+
+        public Task<ServingMenuValidationStatus> ValidateMenuVersionAsync(Guid menuVersionId, Guid mealDayId, Guid[] plannedRecipeVersionIds, CancellationToken ct = default)
+            => Task.FromResult(ServingMenuValidationStatus.Valid);
+
+        public Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync((Guid IngredientId, Guid SourceEntryVersionId)[] pairs, CancellationToken ct = default)
+            => Task.FromResult(ServingSourceValidationStatus.Valid);
 
         public void AddServing(Serving serving)
         {
