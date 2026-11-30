@@ -47,6 +47,8 @@ public static class DependencyInjection
         services.AddScoped<IAuditSource, Persistence.Audit.AmendmentResolutionAuditSource>();
         services.AddScoped<IAuditSource, Persistence.Audit.SettlementAuditSource>();
         services.AddScoped<IAuditSource, Persistence.Audit.SettlementAcknowledgementAuditSource>();
+        services.AddScoped<IAuditSource, Persistence.Audit.IngredientVersionAuditSource>();
+        services.AddScoped<IAuditSource, Persistence.Audit.RecipeVersionAuditSource>();
         services.AddScoped<IAuditSource>(sp => new Persistence.Audit.ParentLinkAuditSource(sp.GetRequiredService<MealTraceDbContext>()));
         services.AddScoped<IAuditSource>(sp => new Persistence.Audit.ParentLinkAuditSource(sp.GetRequiredService<MealTraceDbContext>(), "review"));
         services.AddScoped<IAuditSource>(sp => new Persistence.Audit.ParentLinkAuditSource(sp.GetRequiredService<MealTraceDbContext>(), "revoke"));
@@ -87,6 +89,9 @@ public static class DependencyInjection
         services.AddScoped<IIngredientRepository, IngredientRepository>();
         services.AddScoped<IRecipeRepository, RecipeRepository>();
         services.AddScoped<INutritionRepository, NutritionRepository>();
+        services.AddScoped<ISourceRepository, SourceRepository>();
+        services.AddScoped<IMenuRepository, MenuRepository>();
+        services.AddScoped<IIngredientEstimateRepository, IngredientEstimateRepository>();
         services.AddScoped<IKitchenSettlementRepository, KitchenSettlementRepository>();
         services.AddScoped<IServingRepository, ServingRepository>();
         return services;
