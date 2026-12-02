@@ -542,7 +542,9 @@ test('writes machine-readable and Markdown GO reports only for a complete synthe
   const mappingPath = join(operator, 'reviewed-mapping.json')
   await rename(options.mappingPath, mappingPath)
   const result = spawnSync(process.execPath, [cli, '--sha', releaseSha, '--sample',
-    '--manifest', options.manifestPath, '--mapping', mappingPath, '--out', output], { cwd: ws.path('.'), encoding: 'utf8' })
+    '--manifest', options.manifestPath, '--mapping', mappingPath, '--out', output], {
+    cwd: ws.path('.'), encoding: 'utf8', env: { ...process.env, MEALTRACE_BM04_MAPPING: mappingPath },
+  })
   assert.equal(result.status, 0, result.stderr)
   const report = JSON.parse(await readFile(join(output, 'SAMPLE-bm04.json'), 'utf8'))
   assert.equal(report.sample, true)
@@ -563,4 +565,12 @@ test('CLI keeps its report destination within the working directory', async t =>
     '--out', separate.path('result')], { cwd: ws.path('.'), encoding: 'utf8' })
   assert.equal(result.status, 2)
   assert.match(result.stderr, /inside the working directory/)
+})
+
+test('the CLI only accepts input files selected by the operator', async t => {
+  const ws = await workspace(t)
+  const result = spawnSync(process.execPath, [cli, '--sha', releaseSha, '--manifest', 'other.json',
+    '--out', 'report'], { cwd: ws.path('.'), encoding: 'utf8', env: { ...process.env, MEALTRACE_BM04_MANIFEST: 'manifest.json' } })
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /operator-configured MEALTRACE_BM04_MANIFEST/)
 })

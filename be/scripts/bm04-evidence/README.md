@@ -4,13 +4,12 @@ Run from the repository root with Node.js 24.
 
 ```sh
 node --test be/scripts/bm04-evidence/validate.test.mjs
-node be/scripts/bm04-evidence/validate.mjs \
+MEALTRACE_BM04_MANIFEST=be/artifacts/evidence/manifest.json node be/scripts/bm04-evidence/validate.mjs \
   --sha "$(git rev-parse HEAD)" \
-  --manifest be/artifacts/evidence/manifest.json \
   --out be/artifacts/mealtrace-bm04
 ```
 
-Use `--sha` with the full commit actually being reviewed. Omit `--manifest` to audit the inventory and list open evidence. Use `--mapping` to supply the workflow owners' reviewed case-to-test mappings. Exit codes are `0` for GO, `1` for a valid NO-GO report and `2` for invalid input. Evidence errors appear in both reports. Invalid arguments or mappings produce a diagnostic before report generation.
+Use `--sha` with the full commit actually being reviewed. Set `MEALTRACE_BM04_MANIFEST` and, when needed, `MEALTRACE_BM04_MAPPING` in the operator's shell to select files in the workspace. The flags `--manifest manifest.json` and `--mapping mapping.json` select those standard filenames. When an override is set, the matching flag is optional. Leave the manifest unset to audit the inventory and list open evidence. Exit codes are `0` for GO, `1` for a valid NO-GO report and `2` for invalid input. Evidence errors appear in both reports. Invalid arguments or mappings produce a diagnostic before report generation.
 
 Run the validator from a directory you control. `--manifest`, `--mapping` and `--out` accept relative or absolute paths within that working directory. If the evidence is stored elsewhere, run the script by its absolute path from the directory containing the evidence and report destination. The validator uses fixed report filenames, and output directories must be ordinary directories within the workspace.
 
@@ -80,9 +79,8 @@ Optional count claims on the manifest are checked against the result rows. Suppo
 ## Run the synthetic example
 
 ```sh
-node be/scripts/bm04-evidence/validate.mjs \
+MEALTRACE_BM04_MANIFEST=be/scripts/bm04-evidence/fixtures/SAMPLE-manifest.json node be/scripts/bm04-evidence/validate.mjs \
   --sha 1111111111111111111111111111111111111111 --sample \
-  --manifest be/scripts/bm04-evidence/fixtures/SAMPLE-manifest.json \
   --out be/artifacts/mealtrace-bm04-sample
 ```
 

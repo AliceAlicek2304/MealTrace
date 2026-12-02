@@ -485,8 +485,20 @@ async function main() {
   requireValid(isText(values.out), 'Specify an output directory with --out')
   const root = await realpath(process.cwd())
   const file = path => findWorkspacePath(root, workspaceParts(root, path), 'BM04 files must stay inside the working directory')
-  const manifestPath = values.manifest && await file(values.manifest)
-  const mappingPath = values.mapping && await file(values.mapping)
+  // The operator's environment authorizes custom files. CLI arguments may
+  // select the approved file without granting access to a different one.
+  const configuredManifest = process.env.MEALTRACE_BM04_MANIFEST
+  const configuredMapping = process.env.MEALTRACE_BM04_MAPPING
+  const approvedManifest = resolve(root, configuredManifest ?? 'manifest.json')
+  const approvedMapping = resolve(root, configuredMapping ?? 'mapping.json')
+  if (values.manifest && resolve(root, values.manifest) !== approvedManifest) {
+    throw new Error('Manifest must match manifest.json or the operator-configured MEALTRACE_BM04_MANIFEST')
+  }
+  if (values.mapping && resolve(root, values.mapping) !== approvedMapping) {
+    throw new Error('Mapping must match mapping.json or the operator-configured MEALTRACE_BM04_MAPPING')
+  }
+  const manifestPath = values.manifest || configuredManifest ? await file(approvedManifest) : undefined
+  const mappingPath = values.mapping || configuredMapping ? await file(approvedMapping) : undefined
   const out = workspaceParts(root, values.out)
   const report = await validate({ releaseSha: values.sha, manifestPath, mappingPath, sample: values.sample })
   const output = await prepareOutput(root, out)
