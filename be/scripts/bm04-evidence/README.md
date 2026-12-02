@@ -6,13 +6,13 @@ Run from the repository root with Node.js 24.
 node --test be/scripts/bm04-evidence/validate.test.mjs
 node be/scripts/bm04-evidence/validate.mjs \
   --sha "$(git rev-parse HEAD)" \
-  --manifest /path/to/evidence/manifest.json \
-  --out /tmp/mealtrace-bm04
+  --manifest be/artifacts/evidence/manifest.json \
+  --out be/artifacts/mealtrace-bm04
 ```
 
 Use `--sha` with the full commit actually being reviewed. Omit `--manifest` to audit the inventory and list open evidence. Use `--mapping` to supply the workflow owners' reviewed case-to-test mappings. Exit codes are `0` for GO, `1` for a valid NO-GO report and `2` for invalid input. Evidence errors appear in both reports. Invalid arguments or mappings produce a diagnostic before report generation.
 
-Choose `--manifest`, `--mapping` and `--out` as trusted operator paths. Absolute paths are supported. Use an output directory whose contents and parent directories you control. The validator writes fixed report filenames under that directory.
+Run the validator from a directory you control. `--manifest`, `--mapping` and `--out` accept relative or absolute paths within that working directory. If the evidence is stored elsewhere, run the script by its absolute path from the directory containing the evidence and report destination. The validator uses fixed report filenames, and output directories must be ordinary directories within the workspace.
 
 ## Ledger
 
@@ -83,7 +83,7 @@ Optional count claims on the manifest are checked against the result rows. Suppo
 node be/scripts/bm04-evidence/validate.mjs \
   --sha 1111111111111111111111111111111111111111 --sample \
   --manifest be/scripts/bm04-evidence/fixtures/SAMPLE-manifest.json \
-  --out /tmp/mealtrace-bm04-sample
+  --out be/artifacts/mealtrace-bm04-sample
 ```
 
 This returns `1` and writes `SAMPLE-bm04.json` and `SAMPLE-bm04.md`. Only the synthetic example uses `--sample`.

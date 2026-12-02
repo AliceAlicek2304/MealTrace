@@ -128,7 +128,7 @@ test('rejects a custom mapping that designates either physical device case for C
     Object.assign(row, { ci: true, mappingState: 'confirmed', tests: [{ job: 'mobile', identity: `SAMPLE.${id}` }] })
     await ws.write('mapping.json', mapping)
     const result = spawnSync(process.execPath, [cli, '--sha', releaseSha, '--sample',
-      '--mapping', mappingPath, '--out', ws.path('output')], { encoding: 'utf8' })
+      '--mapping', mappingPath, '--out', ws.path('output')], { cwd: ws.path('.'), encoding: 'utf8' })
     assert.equal(result.status, 2, result.stderr)
     assert.match(result.stderr, new RegExp(`Invalid CI designation or evidence source for ${id}`))
   }
@@ -221,7 +221,7 @@ test('TRX parses long attributes and rejects long malformed markup and entities'
   await ws.write('manifest.json', { ...binding, runs: [run] })
   const output = ws.path('output')
   const result = spawnSync(process.execPath, [cli, '--sha', releaseSha, '--sample',
-    '--manifest', ws.path('manifest.json'), '--out', output], { encoding: 'utf8', timeout: 20_000 })
+    '--manifest', ws.path('manifest.json'), '--out', output], { cwd: ws.path('.'), encoding: 'utf8', timeout: 20_000 })
   assert.ifError(result.error)
   assert.equal(result.status, 2, result.stderr)
   const report = JSON.parse(await readFile(join(output, 'SAMPLE-bm04.json'), 'utf8'))
@@ -536,12 +536,13 @@ test('rejects missing and malformed input files and incorrect summary counts', a
 test('writes machine-readable and Markdown GO reports only for a complete synthetic pack', async t => {
   const ws = await workspace(t)
   const { options } = await completeEvidence(ws)
-  const operator = await workspace(t)
-  const output = operator.path('output')
-  const mappingPath = operator.path('reviewed-mapping.json')
+  const operator = ws.path('operator')
+  await mkdir(operator)
+  const output = join(operator, 'output')
+  const mappingPath = join(operator, 'reviewed-mapping.json')
   await rename(options.mappingPath, mappingPath)
   const result = spawnSync(process.execPath, [cli, '--sha', releaseSha, '--sample',
-    '--manifest', options.manifestPath, '--mapping', mappingPath, '--out', output], { encoding: 'utf8' })
+    '--manifest', options.manifestPath, '--mapping', mappingPath, '--out', output], { cwd: ws.path('.'), encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
   const report = JSON.parse(await readFile(join(output, 'SAMPLE-bm04.json'), 'utf8'))
   assert.equal(report.sample, true)
@@ -553,4 +554,13 @@ test('writes machine-readable and Markdown GO reports only for a complete synthe
   assert.match(text, /Open evidence by owner and workflow/)
   assert.match(text, /Functional case and demo results/)
   assert.match(text, /Raw CI runner totals/)
+})
+
+test('CLI keeps its report destination within the working directory', async t => {
+  const ws = await workspace(t)
+  const separate = await workspace(t)
+  const result = spawnSync(process.execPath, [cli, '--sha', releaseSha,
+    '--out', separate.path('result')], { cwd: ws.path('.'), encoding: 'utf8' })
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /inside the working directory/)
 })

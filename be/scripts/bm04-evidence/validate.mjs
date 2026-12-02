@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { mkdir, open, readFile, realpath, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve, sep, win32 } from 'node:path'
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { readTrx } from './trx.mjs'
@@ -105,19 +105,14 @@ async function readRelative(root, path) {
   const pathError = 'Evidence paths must be relative to the manifest directory'
   requireValid(isText(path) && !win32.isAbsolute(path) && !/[<>:"|?*]/.test(path), pathError)
   for (const character of path) requireValid(character.charCodeAt(0) >= 32, pathError)
-  const parts = path.split(/[\\/]/)
+  const parts = path.split(/[\\/]/).filter(Boolean)
   for (const part of parts) {
     if (part === '.') continue
-    // Reject parent segments, Win32 trailing-dot or space aliases, and DOS device names.
-    const stem = part.split('.', 1)[0].trimEnd()
-    requireValid(!/[. ]$/.test(part) &&
-      !/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])$/i.test(stem), pathError)
+    requireValid(isFilePart(part), pathError)
   }
 
   try {
-    const canonical = await realpath(resolve(root, parts.join(sep)))
-    const prefix = root.endsWith(sep) ? root : root + sep
-    requireValid(canonical !== root && canonical.startsWith(prefix), pathError)
+    const canonical = await findWorkspacePath(root, parts, pathError)
     // Read from the same handle inspected below. O_NOFOLLOW also guards the leaf on platforms that support it.
     const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
     const file = await open(canonical, flags)
@@ -137,6 +132,76 @@ async function readRelative(root, path) {
 }
 
 const utf8 = bytes => new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+
+function isWithin(root, path) {
+  const fromRoot = relative(root, path)
+  return fromRoot !== '..' && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot)
+}
+
+function isFilePart(part) {
+  const stem = part.split('.', 1)[0].trimEnd()
+  return !/[\\/<>:"|?*\x00-\x1f]|[. ]$/.test(part) &&
+    !/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])$/i.test(stem)
+}
+
+function workspaceParts(root, path) {
+  const resolved = resolve(root, path)
+  if (!isWithin(root, resolved)) throw new Error('BM04 paths must stay inside the working directory')
+  const parts = relative(root, resolved).split(sep).filter(Boolean)
+  for (const part of parts) {
+    if (!isFilePart(part)) throw new Error('Invalid BM04 path')
+  }
+  return parts
+}
+
+async function findWorkspacePath(root, parts, pathError) {
+  let current = root
+  for (const part of parts) {
+    if (part === '.') continue
+    const match = (await readdir(current, { withFileTypes: true })).find(entry => entry.name === part)
+    if (!match) {
+      const error = new Error('File does not exist')
+      error.code = 'ENOENT'
+      throw error
+    }
+    current = await realpath(join(current, match.name))
+    if (!isWithin(root, current)) throw new Error(pathError)
+  }
+  if (current === root) throw new Error(pathError)
+  return current
+}
+
+async function prepareOutput(root, parts) {
+  let current = root
+  for (const part of parts) {
+    const directory = join(current, basename(part))
+    if (!isWithin(root, directory)) throw new Error('Output must stay inside the working directory')
+    try {
+      await mkdir(directory)
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+    }
+    if (!(await lstat(directory)).isDirectory()) throw new Error('Output must use ordinary directories')
+    current = await realpath(directory)
+    if (!isWithin(root, current)) throw new Error('Output must stay inside the working directory')
+  }
+  return current
+}
+
+async function writeReports(output, report) {
+  const staging = await mkdtemp(join(output, '.bm04-'))
+  const name = report.sample ? 'SAMPLE-bm04' : 'bm04'
+  try {
+    await writeFile(join(staging, `${name}.json`), JSON.stringify(report, null, 2) + '\n', { flag: 'wx' })
+    await writeFile(join(staging, `${name}.md`), markdown(report), { flag: 'wx' })
+    await rename(join(staging, `${name}.json`), join(output, `${name}.json`))
+    await rename(join(staging, `${name}.md`), join(output, `${name}.md`))
+  } finally {
+    await rm(join(staging, `${name}.json`), { force: true })
+    await rm(join(staging, `${name}.md`), { force: true })
+    await rmdir(staging)
+  }
+}
 
 function readJson(bytes, source) {
   try {
@@ -418,12 +483,14 @@ async function main() {
     out: { type: 'string' }, sample: { type: 'boolean', default: false },
   } })
   requireValid(isText(values.out), 'Specify an output directory with --out')
-  const report = await validate({ releaseSha: values.sha, manifestPath: values.manifest,
-    mappingPath: values.mapping, sample: values.sample })
-  await mkdir(values.out, { recursive: true })
-  const name = report.sample ? 'SAMPLE-bm04' : 'bm04'
-  await writeFile(join(values.out, `${name}.json`), JSON.stringify(report, null, 2) + '\n')
-  await writeFile(join(values.out, `${name}.md`), markdown(report))
+  const root = await realpath(process.cwd())
+  const file = path => findWorkspacePath(root, workspaceParts(root, path), 'BM04 files must stay inside the working directory')
+  const manifestPath = values.manifest && await file(values.manifest)
+  const mappingPath = values.mapping && await file(values.mapping)
+  const out = workspaceParts(root, values.out)
+  const report = await validate({ releaseSha: values.sha, manifestPath, mappingPath, sample: values.sample })
+  const output = await prepareOutput(root, out)
+  await writeReports(output, report)
   console.log(`${report.sample ? 'SAMPLE ' : ''}${report.decision} · ${ledgerSummary(report.ledger)} · ${values.out}`)
   return report.errors.length ? 2 : report.decision === 'GO' ? 0 : 1
 }

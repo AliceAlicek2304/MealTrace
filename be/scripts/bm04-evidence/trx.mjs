@@ -1,4 +1,5 @@
-const namespace = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010'
+// The TRX schema identifier is XML text. It does not initiate a network request.
+const teamTestNamespace = /^http:\/\/microsoft\.com\/schemas\/VisualStudio\/TeamTest\/2010$/u
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 const invalidXmlCharacter = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u
 
@@ -145,7 +146,7 @@ const outcomes = new Map([
 
 export function readTrx(xml) {
   const run = readXml(xml)
-  if (run.name !== 'TestRun' || run.attrs.xmlns !== namespace || !run.attrs.id) {
+  if (run.name !== 'TestRun' || !teamTestNamespace.test(run.attrs.xmlns) || !run.attrs.id) {
     throw new Error('Expected a VSTest 2010 TRX TestRun with an ID')
   }
   const methods = new Map()
