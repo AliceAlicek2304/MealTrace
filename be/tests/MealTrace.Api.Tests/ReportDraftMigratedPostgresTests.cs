@@ -3,7 +3,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using MealTrace.Application.Dtos.Kitchen;
 using MealTrace.Application.Features.Reports.Draft;
 using MealTrace.Domain.Entities;
 using MealTrace.Domain.Security;
@@ -348,6 +350,101 @@ public sealed class ReportDraftMigratedPostgresTests
         Assert.Contains(newMeal.GetProperty("issues").EnumerateArray(), x => x.GetProperty("code").GetString() == "STALE_PINNED_SETTLEMENT");
     }
 
+    [PostgresFact]
+    public async Task MigratedPublicServing_HttpV1V2AndPreview()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        Guid settlementB;
+        string token;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var settlements = await db.PortionSettlements.AsNoTracking()
+                .Where(x => x.MealDayId == seed.DayId).ToListAsync();
+            settlementB = Assert.Single(settlements, x => x.ClassId == seed.ClassB).Id;
+            var ids = settlements.Where(x => x.ClassId.HasValue)
+                .GroupBy(x => x.ClassId!.Value).OrderBy(x => x.Key)
+                .Select(x => x.OrderByDescending(s => s.Version).First().Id.ToString("N"));
+            token = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                $"{seed.DayId:N}:{string.Join(":", ids)}")));
+            db.MenuItems.Add(new MenuItem
+            {
+                MenuVersionId = seed.MenuVersionId, RecipeVersionId = seed.PlannedRecipeId
+            });
+            db.MenuTransitions.Add(new MenuTransition
+            {
+                MenuVersionId = seed.MenuVersionId, Sequence = 1, State = "published"
+            });
+            db.SettlementAcknowledgements.Add(new SettlementAcknowledgement
+            {
+                MealDayId = seed.DayId, SnapshotToken = token, AcknowledgedBy = "private-test-kitchen",
+                PortionsCount = settlements.Sum(x => x.Count)
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await Authorize(client, seed.KitchenEmail, seed.Password);
+        var ingredients = new List<IngredientUseInput>
+        {
+            new(seed.IngredientId, null, 1000m, "g", "gross",
+                [new(seed.SourceV1, 600m, "g"), new(seed.Source2, 400m, "g")], null)
+        };
+        var v1Dishes = new List<ServedDishInput>
+        {
+            new(seed.PlannedRecipeId, seed.PlannedRecipeId, 5, null, ingredients)
+        };
+        var v1Response = await client.PostAsJsonAsync("/api/kitchen/servings",
+            new CreateServingRequest(Guid.NewGuid(), seed.DayId, seed.ClassB, seed.MenuVersionId,
+                settlementB, token, v1Dishes));
+        Assert.Equal(HttpStatusCode.Created, v1Response.StatusCode);
+        var v1 = (await v1Response.Content.ReadFromJsonAsync<ServingResponse>())!;
+        Assert.Equal(1, v1.Version);
+
+        var v2Dishes = new List<ServedDishInput>
+        {
+            new(seed.PlannedRecipeId, seed.ActualRecipeId, 5, "Substitution", ingredients)
+        };
+        var v2Response = await client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions",
+            new CreateServingVersionRequest(1, "Corrected dish", v2Dishes));
+        Assert.Equal(HttpStatusCode.Created, v2Response.StatusCode);
+        var v2 = (await v2Response.Content.ReadFromJsonAsync<ServingResponse>())!;
+        Assert.Equal(2, v2.Version);
+        Assert.Equal(v1.VersionId, v2.PriorVersionId);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", db.Database.ProviderName);
+            Assert.Equal(25, (await db.Database.GetAppliedMigrationsAsync()).Count());
+            var versions = await db.ServingVersions.AsNoTracking()
+                .Where(x => x.ServingId == v1.Id).OrderBy(x => x.Version).ToListAsync();
+            Assert.Equal(2, versions.Count);
+            Assert.All(versions, x =>
+            {
+                Assert.Equal(settlementB, x.SettlementId);
+                Assert.Equal(token, x.SnapshotToken);
+            });
+        }
+
+        await Authorize(client, seed.Email, seed.Password);
+        var mealType = await GetMealType(factory, seed.DayId);
+        var preview = await client.PostAsJsonAsync("/api/report-drafts/preview",
+            new ReportDraftRequest(Day, Day, [seed.ClassB], [mealType]));
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        var body = await preview.Content.ReadFromJsonAsync<JsonElement>();
+        var meal = Assert.Single(body.GetProperty("meals").EnumerateArray());
+        Assert.Equal(seed.ClassB, meal.GetProperty("classId").GetGuid());
+        Assert.Equal(settlementB, meal.GetProperty("pinnedSettlement").GetProperty("id").GetGuid());
+        Assert.Equal(2, meal.GetProperty("serving").GetProperty("version").GetInt32());
+        var dish = Assert.Single(meal.GetProperty("serving").GetProperty("dishes").EnumerateArray());
+        Assert.Equal(seed.PlannedRecipeId, dish.GetProperty("plannedRecipeVersionId").GetGuid());
+        Assert.Equal(seed.ActualRecipeId, dish.GetProperty("actualRecipeVersionId").GetGuid());
+        var use = Assert.Single(dish.GetProperty("ingredientUses").EnumerateArray());
+        Assert.Equal(2, use.GetProperty("allocations").GetArrayLength());
+        Assert.Equal("UNCALCULATED", use.GetProperty("nutritionStatus").GetString());
+    }
     private static async Task<string> GetMealType(MigratedFactory factory, Guid dayId)
     {
         using var scope = factory.Services.CreateScope();
