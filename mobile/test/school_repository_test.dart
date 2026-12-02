@@ -18,6 +18,13 @@ void main() {
         final repo = SchoolRepositoryImpl(
           MockClient((request) async {
             sent = request;
+            if (operation == SchoolOperation.parentPhotoContent) {
+              return http.Response.bytes(
+                [255, 216, 255],
+                200,
+                headers: {'content-type': 'image/jpeg'},
+              );
+            }
             return http.Response(
               jsonEncode(
                 arrayOperations.contains(operation)
@@ -51,23 +58,33 @@ void main() {
         addTearDown(repo.dispose);
         final result = await repo.execute(
           operation,
-          context: validSchoolValues(),
-          input:
-              operation == SchoolOperation.previewStudentImport ||
-                  operation == SchoolOperation.confirmStudentImport
-              ? {
-                  'fileName': 'test.xlsx',
-                  'fileBytes': <int>[1, 2, 3],
-                  'classId': schoolId,
-                  'startDate': schoolToday(),
-                }
-              : const {'search': 'Nguyễn & An', 'page': 2},
+          context: {
+            ...validSchoolValues(),
+            if (operation == SchoolOperation.parentPhotoContent)
+              'photoId': schoolId,
+          },
+          input: switch (operation) {
+            SchoolOperation.previewStudentImport ||
+            SchoolOperation.confirmStudentImport => {
+              'fileName': 'test.xlsx',
+              'fileBytes': <int>[1, 2, 3],
+              'classId': schoolId,
+              'startDate': schoolToday(),
+            },
+            SchoolOperation.uploadServingPhoto => {
+              'fileBytes': <int>[255, 216, 255],
+              'metadata': {'contentType': 'image/jpeg'},
+            },
+            _ => const {'search': 'Nguyễn & An', 'page': 2},
+          },
         );
         expect(sent!.headers['Authorization'], 'Bearer session-test');
         expect(sent!.url.host, 'example.test');
         expect(sent!.url.path, startsWith('/api/'));
         expect(sent!.url.toString(), isNot(contains('{')));
-        if (operation == SchoolOperation.auditExport ||
+        if (operation == SchoolOperation.parentPhotoContent) {
+          expect(result.bytes, [255, 216, 255]);
+        } else if (operation == SchoolOperation.auditExport ||
             operation == SchoolOperation.estimateCsv) {
           expect(result.summary.text('csv'), isNotEmpty);
         } else {

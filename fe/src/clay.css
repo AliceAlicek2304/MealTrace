@@ -459,6 +459,9 @@ h1 { color: #28374e; }
 .operations-nutrients dd { margin: 2px 0 0; font-weight: 800; overflow-wrap: anywhere; }
 .operations-nutrition-dish { margin-block: 10px; }
 .operations-period { padding-inline: 18px; color: #566477; }
+.private-meal-photo { display: block; max-inline-size: 100%; max-block-size: 65vh; object-fit: contain; }
+.operations-row-actions { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
+.operations-row-actions > .button { flex: 1 1 0; min-inline-size: 0; padding-inline: 8px; white-space: nowrap; }
 @media (max-width: 540px) {
   .operations-filter { padding-inline: 12px; }
   .operations-dish { grid-template-columns: minmax(0, 1fr) auto; }

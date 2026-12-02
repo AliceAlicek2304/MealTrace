@@ -11,6 +11,7 @@ import { ProfilePage } from './features/access/ProfilePage'
 const KitchenWorkspace = lazy(() => import('./features/kitchen/KitchenWorkspace').then(module => ({ default: module.KitchenWorkspace })))
 const KitchenSourcesPage = lazy(() => import('./features/kitchen/KitchenSourcesPage').then(module => ({ default: module.KitchenSourcesPage })))
 const KitchenMenusPage = lazy(() => import('./features/kitchen/KitchenMenusPage').then(module => ({ default: module.KitchenMenusPage })))
+const PhotoReviewPage = lazy(() => import('./features/kitchen/PhotoReviewPage').then(module => ({ default: module.PhotoReviewPage })))
 const ParentMenusPage = lazy(() => import('./features/kitchen/ParentMenusPage').then(module => ({ default: module.ParentMenusPage })))
 const AdminToolsPage = lazy(() => import('./features/access/AdminToolsPage').then(module => ({ default: module.AdminToolsPage })))
 const KitchenSettlementsPage = lazy(() => import('./features/kitchen/KitchenSettlementsPage').then(module => ({ default: module.KitchenSettlementsPage })))
@@ -36,6 +37,7 @@ const pageLabels: Record<NonNullable<ReturnType<typeof usePageNavigation>[0]>, s
   catalog: 'Nguyên liệu & công thức', audit: 'Lịch sử xử lý', kitchen: 'Tiếp nhận suất ăn', links: 'Liên kết trẻ', accounts: 'Quản lý tài khoản', classes: 'Lớp và trẻ', calendar: 'Lịch bữa ăn',
   portions: 'Số suất', absences: 'Báo vắng', meals: 'Theo dõi bữa ăn', profile: 'Thông tin cá nhân',
   sources: 'Nguồn nguyên liệu', menus: 'Thực đơn', 'parent-menus': 'Thực đơn của trẻ',
+  'photo-review': 'Ảnh minh chứng',
 }
 
 export default function App() {
@@ -159,6 +161,7 @@ function AppNavigation({ id, page, isAdmin, canRegisterStudents, canSeePortions,
     { id: 'sources', label: 'Nguồn nguyên liệu', icon: Leaf, visible: isMealStaff },
     { id: 'menus', label: 'Thực đơn', icon: CalendarDays, visible: isMealStaff },
     { id: 'parent-menus', label: 'Thực đơn của trẻ', icon: CalendarDays, visible: isParent },
+    { id: 'photo-review', label: 'Ảnh minh chứng', icon: ClipboardList, visible: isAdmin },
     { id: 'audit', label: 'Lịch sử xử lý', icon: ClipboardList, visible: isAdmin },
     { id: 'links', label: 'Liên kết trẻ', icon: Users, visible: isParent || canRegisterStudents },
     { id: 'profile', label: 'Thông tin cá nhân', icon: UserRound, visible: true },
@@ -184,6 +187,7 @@ function PageContent({ page, user, onPasswordChanged }: Readonly<{
     case 'sources': return <KitchenSourcesPage />
     case 'menus': return <KitchenMenusPage isAdmin={isAdmin} />
     case 'parent-menus': return <ParentMenusPage />
+    case 'photo-review': return <PhotoReviewPage />
     case 'audit': return <AdminToolsPage />
     case 'kitchen': return <KitchenSettlementsPage canAcknowledge={!isAdmin && user.roles.includes('KITCHEN_STAFF')} />
     case 'accounts': return <AccountsPage />

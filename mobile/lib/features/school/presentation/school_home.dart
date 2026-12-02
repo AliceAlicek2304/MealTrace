@@ -4,6 +4,9 @@ import 'kitchen_catalog_page.dart';
 import 'kitchen_sources_page.dart';
 import 'kitchen_menus_page.dart';
 import 'parent_menus_page.dart';
+import 'parent_photos_page.dart';
+import 'kitchen_serving_page.dart';
+import 'photo_sync_controller.dart';
 import 'recipe_page.dart';
 import 'report_lookup_page.dart';
 import 'notification_test_page.dart';
@@ -13,6 +16,7 @@ import 'student_import_page.dart';
 import 'package:flutter/material.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../domain/school_models.dart';
+import '../domain/serving_evidence.dart';
 import 'school_controller.dart';
 import 'school_form_page.dart';
 import 'school_forms.dart';
@@ -31,19 +35,22 @@ class SchoolHome extends StatefulWidget {
     super.key,
     required this.auth,
     required this.repository,
+    this.servingStore,
     this.themeMode = ThemeMode.system,
     this.onThemeModeChanged,
   });
   final AuthController auth;
   final SchoolRepository repository;
+  final ServingDeviceStore Function(String userId)? servingStore;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
   @override
   State<SchoolHome> createState() => _SchoolHomeState();
 }
 
-class _SchoolHomeState extends State<SchoolHome> {
+class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
   late final SchoolController controller;
+  PhotoSyncController? photoSync;
   int tab = 0;
   bool primaryVisited = false;
   List<SchoolSection> get sections {
@@ -68,6 +75,11 @@ class _SchoolHomeState extends State<SchoolHome> {
         operation: SchoolOperation.parentMenus,
         title: 'Thực đơn của trẻ',
         icon: Icons.menu_book_outlined,
+      ),
+      (
+        operation: SchoolOperation.parentPhotos,
+        title: 'Ảnh bữa ăn',
+        icon: Icons.photo_library_outlined,
       ),
       (
         operation: SchoolOperation.parentLinks,
@@ -121,6 +133,12 @@ class _SchoolHomeState extends State<SchoolHome> {
         title: 'Tiếp nhận suất ăn',
         icon: Icons.fact_check_outlined,
       ),
+      if (photoSync != null)
+        (
+          operation: SchoolOperation.createServing,
+          title: 'Ghi nhận phục vụ',
+          icon: Icons.room_service_outlined,
+        ),
       (
         operation: SchoolOperation.meals,
         title: 'Hồ sơ ngày ăn',
@@ -172,10 +190,31 @@ class _SchoolHomeState extends State<SchoolHome> {
       widget.auth.user!.roles,
       widget.auth.invalidateSession,
     );
+    final userId = widget.auth.user!.id;
+    final store = widget.servingStore;
+    if (store != null &&
+        canExecute(SchoolOperation.uploadServingPhoto, controller.roles)) {
+      photoSync = PhotoSyncController(
+        store(userId),
+        controller,
+        () =>
+            widget.auth.status == AuthStatus.signedIn &&
+            widget.auth.user?.id == userId,
+      );
+      WidgetsBinding.instance.addObserver(this);
+      photoSync!.start();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    photoSync?.setForeground(state == AppLifecycleState.resumed);
   }
 
   @override
   void dispose() {
+    if (photoSync != null) WidgetsBinding.instance.removeObserver(this);
+    photoSync?.dispose();
     controller.dispose();
     super.dispose();
   }
@@ -191,6 +230,11 @@ class _SchoolHomeState extends State<SchoolHome> {
           ? KitchenMenusPage(controller: controller)
           : section.operation == SchoolOperation.parentMenus
           ? ParentMenusPage(controller: controller)
+          : section.operation == SchoolOperation.parentPhotos
+          ? ParentPhotosPage(controller: controller)
+          : section.operation == SchoolOperation.createServing &&
+                photoSync != null
+          ? KitchenServingPage(school: controller, sync: photoSync!)
           : section.operation == SchoolOperation.ingredients
           ? KitchenCatalogPage(
               repository: widget.repository,
@@ -306,6 +350,7 @@ class _SchoolHomeState extends State<SchoolHome> {
     SchoolOperation.calendar ||
     SchoolOperation.meals ||
     SchoolOperation.kitchenSettlements => 'Bữa ăn & suất ăn',
+    SchoolOperation.createServing ||
     SchoolOperation.ingredients ||
     SchoolOperation.sourceReceipts ||
     SchoolOperation.menus ||

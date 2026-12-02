@@ -7,6 +7,7 @@ import { schoolToday } from '../../lib/schoolTime'
 import { NutritionValues } from './MenuNutritionView'
 import { DataState, DateFields, dateLabel, mealLabel } from './OperationsControls'
 import { operationsApi as ops, type DateRange, type PublishedMenu } from './operationsApi'
+import { ParentMealPhotos } from './ParentMealPhotos'
 
 function firstWeek(): DateRange {
   const from = schoolToday()
@@ -57,6 +58,7 @@ export function ParentMenusPage() {
             {!menus.data?.items.length && <tr><td colSpan={3}>Chưa có thực đơn đã công bố trong khoảng ngày này.</td></tr>}</tbody>
           </ResponsiveTable></div>
         </DataState>
+        <ParentMealPhotos key={child.studentId} studentId={child.studentId} range={applied} />
       </> : <p className="empty compact">Chưa có trẻ được liên kết. Vào Liên kết trẻ để gửi yêu cầu.</p>}</DataState>
     </div>
     {detail && <Modal title={`${mealLabel(detail.mealType)} · ${dateLabel(detail.date)}`} onClose={() => setDetail(null)}>
