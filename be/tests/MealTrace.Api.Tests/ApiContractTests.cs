@@ -56,6 +56,16 @@ public sealed class ApiContractTests
                         Assert.Equal("binary", response.Value.Content["text/csv"].Schema.Format);
                         continue;
                     }
+                    if (path.Key == "/api/parent/students/{studentId}/photos/{photoId}/content")
+                    {
+                        Assert.True(response.Value.Content.ContainsKey("image/jpeg"));
+                        Assert.True(response.Value.Content.ContainsKey("image/png"));
+                        Assert.Equal("string", response.Value.Content["image/jpeg"].Schema.Type);
+                        Assert.Equal("binary", response.Value.Content["image/jpeg"].Schema.Format);
+                        Assert.Equal("string", response.Value.Content["image/png"].Schema.Type);
+                        Assert.Equal("binary", response.Value.Content["image/png"].Schema.Format);
+                        continue;
+                    }
                     Assert.True(response.Value.Content.ContainsKey("application/json"), $"Missing schema: {operation.Key} {path.Key} ({response.Key})");
                     var schema = response.Value.Content["application/json"].Schema;
                     Assert.True(schema.Reference is not null || schema.Items?.Reference is not null,

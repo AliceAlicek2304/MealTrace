@@ -81,18 +81,30 @@ public sealed class ServingService(
             throw new KitchenException(400, "INVALID_SETTLEMENT_SNAPSHOT", "Bản chốt suất ăn hoặc SnapshotToken không khớp với phiên ăn và lớp học.");
         }
 
-        await ValidateMasterDataAsync(request.Dishes, ct);
+        var plannedRecipeIds = request.Dishes.Select(d => d.PlannedRecipeVersionId).Distinct().ToArray();
+        await ValidateMenuVersionAsync(request.MenuVersionId, request.MealDayId, plannedRecipeIds, ct);
+
+        await ValidateMasterDataAsync(request.MealDayId, request.Dishes, ct);
 
         if (await _repository.FindServingByClassAndMealDayAsync(request.MealDayId, request.ClassId, ct) is not null)
         {
+            if (request.ClientRequestId.HasValue)
+            {
+                var existing = await _repository.FindVersionByClientRequestIdAsync(request.ClientRequestId.Value, ct);
+                if (existing is not null && string.Equals(existing.RequestPayloadHash, payloadHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new ServingWriteResult(ToServingResponse(existing), IsReplay: true);
+                }
+            }
+
             throw new KitchenException(409, "SERVING_CONFLICT", "Lớp học trong phiên ăn này đã được ghi nhận suất ăn.");
         }
 
         var servingId = Guid.NewGuid();
         var versionId = Guid.NewGuid();
         var recordedAt = _clock.GetUtcNow();
-        var staffId = _actor.UserId?.ToString() ?? "system";
-        var hasSourceGap = request.Dishes.Any(d => d.Ingredients.Any(i => i.SourceGap is not null && i.SourceGap.MissingQuantity > 0));
+        var staffId = _actor.UserId?.ToString() ?? throw new KitchenException(401, "ACTOR_NOT_RESOLVED", "Không thể xác định danh tính nhân viên thực hiện.");
+        var hasSourceGap = request.Dishes.Any(d => (d.Ingredients ?? []).Any(i => i.SourceGap is not null && i.SourceGap.MissingQuantity > 0));
 
         var serving = new Serving
         {
@@ -229,13 +241,15 @@ public sealed class ServingService(
             throw new KitchenException(409, "VERSION_CONFLICT", "Dữ liệu đã có phiên bản mới hơn.");
         }
 
-        await ValidateMasterDataAsync(request.Dishes, ct);
+        await ValidateMenuVersionAsync(latestVersion.MenuVersionId, serving.MealDayId, request.Dishes.Select(d => d.PlannedRecipeVersionId).Distinct().ToArray(), ct);
+
+        await ValidateMasterDataAsync(serving.MealDayId, request.Dishes, ct);
 
         var newVersionNumber = latestVersion.Version + 1;
         var newVersionId = Guid.NewGuid();
         var recordedAt = _clock.GetUtcNow();
-        var staffId = _actor.UserId?.ToString() ?? "system";
-        var hasSourceGap = request.Dishes.Any(d => d.Ingredients.Any(i => i.SourceGap is not null && i.SourceGap.MissingQuantity > 0));
+        var staffId = _actor.UserId?.ToString() ?? throw new KitchenException(401, "ACTOR_NOT_RESOLVED", "Không thể xác định danh tính nhân viên thực hiện.");
+        var hasSourceGap = request.Dishes.Any(d => (d.Ingredients ?? []).Any(i => i.SourceGap is not null && i.SourceGap.MissingQuantity > 0));
 
         // Do not attach Serving navigation so v1 and root remain untracked and immutable.
         var newVersion = new ServingVersion
@@ -290,7 +304,7 @@ public sealed class ServingService(
             .ToList();
     }
 
-    private async Task ValidateMasterDataAsync(List<ServedDishInput> dishes, CancellationToken ct)
+    private async Task ValidateMasterDataAsync(Guid mealDayId, List<ServedDishInput> dishes, CancellationToken ct)
     {
         var recipeVersionIds = dishes
             .SelectMany(d => new[] { d.PlannedRecipeVersionId, d.ActualRecipeVersionId })
@@ -316,6 +330,42 @@ public sealed class ServingService(
         if (!await _repository.IngredientsExistAsync(ingredientIds, nutrientPairs, ct))
         {
             throw new KitchenException(400, "INGREDIENT_NOT_FOUND", "Nguyên liệu hoặc phiên bản dinh dưỡng không hợp lệ.");
+        }
+
+        var allocations = ingredients
+            .SelectMany(i => (i.Allocations ?? []).Select(a => (i.IngredientId, a.SourceEntryVersionId, a.Unit)))
+            .Distinct()
+            .ToArray();
+        if (allocations.Length > 0)
+        {
+            var sourceStatus = await _repository.ValidateSourceAllocationsAsync(mealDayId, allocations, ct);
+            switch (sourceStatus)
+            {
+                case ServingSourceValidationStatus.SourceEntryVersionNotFound:
+                    throw new KitchenException(400, "SOURCE_ENTRY_VERSION_NOT_FOUND", "Phiếu nguồn nguyên liệu không tồn tại.");
+                case ServingSourceValidationStatus.IngredientMismatch:
+                    throw new KitchenException(400, "SOURCE_INGREDIENT_MISMATCH", "Phiếu nguồn nguyên liệu không thuộc nguyên liệu đã khai báo.");
+                case ServingSourceValidationStatus.FutureReferenceDate:
+                    throw new KitchenException(400, "SOURCE_REFERENCE_DATE_IN_FUTURE", "Ngày tham chiếu của phiếu nguồn nguyên liệu không được lớn hơn ngày phục vụ.");
+                case ServingSourceValidationStatus.UnitMismatch:
+                    throw new KitchenException(400, "SOURCE_UNIT_MISMATCH", "Đơn vị của phiếu nguồn nguyên liệu không tương thích với đơn vị phân bổ hoặc đơn vị nguyên liệu.");
+            }
+        }
+    }
+
+    private async Task ValidateMenuVersionAsync(Guid menuVersionId, Guid mealDayId, Guid[] plannedRecipeIds, CancellationToken ct)
+    {
+        var menuStatus = await _repository.ValidateMenuVersionAsync(menuVersionId, mealDayId, plannedRecipeIds, ct);
+        switch (menuStatus)
+        {
+            case ServingMenuValidationStatus.MenuVersionNotFound:
+                throw new KitchenException(400, "MENU_VERSION_NOT_FOUND", "Không tìm thấy phiên bản thực đơn.");
+            case ServingMenuValidationStatus.MealDayMismatch:
+                throw new KitchenException(400, "MENU_MEALDAY_MISMATCH", "Phiên bản thực đơn không thuộc phiên ăn này.");
+            case ServingMenuValidationStatus.NotPublished:
+                throw new KitchenException(409, "MENU_NOT_PUBLISHED", "Phiên bản thực đơn chưa được công bố.");
+            case ServingMenuValidationStatus.PlannedDishMismatch:
+                throw new KitchenException(400, "PLANNED_DISH_MISMATCH", "Món ăn dự kiến không khớp với thực đơn đã công bố.");
         }
     }
 
@@ -351,6 +401,17 @@ public sealed class ServingService(
         return targetNormalized is "kg" or "l" ? baseQty / 1000m : baseQty;
     }
 
+    private static string? NormalizeWeightBasis(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "gross";
+        }
+
+        var normalized = value.Trim().ToLowerInvariant();
+        return normalized is "gross" or "edible" ? normalized : null;
+    }
+
     private static void ValidateDishes(List<ServedDishInput> dishes)
     {
         foreach (var dish in dishes)
@@ -375,6 +436,11 @@ public sealed class ServingService(
                 if (ingredient.Quantity <= 0 || string.IsNullOrWhiteSpace(ingredient.Unit))
                 {
                     throw new KitchenException(400, "INVALID_SERVING", "Định lượng và đơn vị nguyên liệu phải hợp lệ.");
+                }
+
+                if (NormalizeWeightBasis(ingredient.WeightBasis) is null)
+                {
+                    throw new KitchenException(400, "INVALID_WEIGHT_BASIS", "WeightBasis chỉ chấp nhận giá trị 'gross' hoặc 'edible'.");
                 }
 
                 if (ingredient.SourceGap is { MissingQuantity: < 0 })
@@ -461,7 +527,7 @@ public sealed class ServingService(
                 IngredientUses = []
             };
 
-            foreach (var i in d.Ingredients)
+            foreach (var i in d.Ingredients ?? [])
             {
                 var useId = Guid.NewGuid();
                 var use = new IngredientUse
@@ -472,7 +538,7 @@ public sealed class ServingService(
                     NutrientVersionId = i.NutrientVersionId,
                     Quantity = i.Quantity,
                     Unit = i.Unit,
-                    WeightBasis = i.WeightBasis,
+                    WeightBasis = NormalizeWeightBasis(i.WeightBasis)!,
                     MissingQuantity = i.SourceGap is { MissingQuantity: > 0 }
                         ? ConvertToTargetUnit(i.SourceGap.MissingQuantity, i.SourceGap.Unit, i.Unit)
                         : i.SourceGap?.MissingQuantity,
@@ -535,6 +601,15 @@ public sealed class ServingService(
         public Task<bool> RecipesExistAsync(Guid[] recipeVersionIds, CancellationToken ct = default) => Task.FromResult(true);
 
         public Task<bool> IngredientsExistAsync(Guid[] ingredientIds, (Guid IngredientId, Guid NutrientVersionId)[] nutrientPairs, CancellationToken ct = default) => Task.FromResult(true);
+
+        public Task<ServingMenuValidationStatus> ValidateMenuVersionAsync(Guid menuVersionId, Guid mealDayId, Guid[] plannedRecipeVersionIds, CancellationToken ct = default)
+            => Task.FromResult(ServingMenuValidationStatus.Valid);
+
+        public Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync(
+            Guid mealDayId,
+            (Guid IngredientId, Guid SourceEntryVersionId, string Unit)[] allocations,
+            CancellationToken ct = default)
+            => Task.FromResult(ServingSourceValidationStatus.Valid);
 
         public void AddServing(Serving serving)
         {

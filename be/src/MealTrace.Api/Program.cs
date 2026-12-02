@@ -24,6 +24,7 @@ if (jwtKey.Length < 32) throw new InvalidOperationException("Jwt:Key must contai
 builder.Services.AddApplication();
 builder.Services.AddScoped<MealTrace.Application.Abstractions.ICurrentActor, MealTrace.Api.Authentication.HttpCurrentActor>();
 builder.Services.AddInfrastructure(connectionString, builder.Environment.IsDevelopment());
+builder.Services.AddPhotoStorage(builder.Configuration, builder.Environment.ContentRootPath);
 builder.Services.AddNotifications(builder.Configuration);
 builder.Services.AddMealTraceAuthentication(builder.Configuration, jwtKey);
 builder.Services.AddAuthorization();
@@ -53,6 +54,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     options.OperationFilter<AuditOpenApiFilter>();
+    options.OperationFilter<EvidenceOpenApiFilter>();
     options.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "MealTrace API",
@@ -119,6 +121,7 @@ app.MapStudentAdministrationEndpoints();
 app.MapParentLinkEndpoints();
 app.MapStudentImportEndpoints();
 app.MapKitchenEndpoints();
+app.MapEvidenceEndpoints();
 app.MapAuditEndpoints();
 app.Run();
 

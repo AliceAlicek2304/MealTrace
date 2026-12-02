@@ -57,6 +57,8 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
     public DbSet<ServedDish> ServedDishes => Set<ServedDish>();
     public DbSet<IngredientUse> IngredientUses => Set<IngredientUse>();
     public DbSet<SourceAllocation> SourceAllocations => Set<SourceAllocation>();
+    public DbSet<ServingPhoto> ServingPhotos => Set<ServingPhoto>();
+    public DbSet<ServingPhotoReview> ServingPhotoReviews => Set<ServingPhotoReview>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -112,6 +114,8 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
         model.ApplyConfiguration(new Configurations.ServedDishConfiguration());
         model.ApplyConfiguration(new Configurations.IngredientUseConfiguration());
         model.ApplyConfiguration(new Configurations.SourceAllocationConfiguration());
+        model.ApplyConfiguration(new Configurations.ServingPhotoConfiguration());
+        model.ApplyConfiguration(new Configurations.ServingPhotoReviewConfiguration());
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -138,12 +142,19 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
                 or Supplier or SupplierRevision or IngredientSourceEntry or IngredientSourceEntryVersion
                 or Menu or MenuVersion or MenuItem or MenuTransition or MenuNutritionSnapshot or IngredientEstimate)))
             throw new InvalidOperationException("Nutrient data and recipe versions are append-only; record a new version instead.");
+        if (ChangeTracker.Entries().Any(x => (x.State is EntityState.Modified or EntityState.Deleted) && (x.Entity is ServingVersion or ServedDish or IngredientUse or SourceAllocation)))
+            throw new InvalidOperationException("Serving history is append-only; record a new version instead.");
         if (ChangeTracker.Entries<MealCalendarAudit>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Calendar audit records are append-only.");
         if (ChangeTracker.Entries<MealRegistration>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Meal exceptions are append-only; record a new event instead.");
-        if (ChangeTracker.Entries().Any(x => (x.State is EntityState.Modified or EntityState.Deleted) && (x.Entity is ServingVersion or ServedDish or IngredientUse or SourceAllocation)))
-            throw new InvalidOperationException("Serving history is append-only; record a new version instead.");
+        if (ChangeTracker.Entries<ServingPhotoReview>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Serving photo review history is append-only.");
+        if (ChangeTracker.Entries<ServingPhoto>().Any(x => x.State == EntityState.Deleted))
+            throw new InvalidOperationException("Serving photos cannot be deleted.");
+        if (ChangeTracker.Entries<ServingPhoto>().Any(x => x.State == EntityState.Modified &&
+            string.Equals(x.OriginalValues.GetValue<string>(nameof(ServingPhoto.ReviewState)), "APPROVED", StringComparison.Ordinal)))
+            throw new InvalidOperationException("Approved serving photos are immutable.");
         // Also covers seed/test creation through the DbContext, not just the HTTP endpoint.
         var added = ChangeTracker.Entries<Student>().Where(x => x.State == EntityState.Added).Select(x => x.Entity).ToList();
         var now = _clock.GetUtcNow();

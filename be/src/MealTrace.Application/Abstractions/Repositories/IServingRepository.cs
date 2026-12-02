@@ -15,6 +15,11 @@ public interface IServingRepository
     Task<ServingSettlementValidationStatus> ValidateSettlementAsync(Guid settlementId, Guid mealDayId, Guid classId, string snapshotToken, CancellationToken ct = default);
     Task<bool> RecipesExistAsync(Guid[] recipeVersionIds, CancellationToken ct = default);
     Task<bool> IngredientsExistAsync(Guid[] ingredientIds, (Guid IngredientId, Guid NutrientVersionId)[] nutrientPairs, CancellationToken ct = default);
+    Task<ServingMenuValidationStatus> ValidateMenuVersionAsync(Guid menuVersionId, Guid mealDayId, Guid[] plannedRecipeVersionIds, CancellationToken ct = default);
+    Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync(
+        Guid mealDayId,
+        (Guid IngredientId, Guid SourceEntryVersionId, string Unit)[] allocations,
+        CancellationToken ct = default);
 
     void AddServing(Serving serving);
     void AddServingVersion(ServingVersion version);
