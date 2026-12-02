@@ -56,7 +56,7 @@ public sealed class ApiContractTests
                         Assert.Equal("binary", response.Value.Content["text/csv"].Schema.Format);
                         continue;
                     }
-                    if (path.Key == "/api/parent/students/{studentId}/photos/{photoId}/content")
+                    if (path.Key is "/api/parent/students/{studentId}/photos/{photoId}/content" or "/api/admin/photos/{id}/content")
                     {
                         Assert.True(response.Value.Content.ContainsKey("image/jpeg"));
                         Assert.True(response.Value.Content.ContainsKey("image/png"));

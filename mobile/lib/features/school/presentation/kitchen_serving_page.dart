@@ -65,15 +65,23 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
     try {
       final dayId = day.text('mealDayId');
       final classId = classroom.text('classId');
-      final saved = (await remembered)
-          .where((item) => item.mealDayId == dayId && item.classId == classId)
-          .firstOrNull;
+      final mealDate = day.text('date');
+      final label =
+          "${classroom.text('className')} · ${mealName(day.text('sessionType'))} · ${shortDate(mealDate)}";
+      final existing = await findServing(dayId, classId);
       if (!mounted) return;
-      if (saved != null) {
-        await openRecord(saved.id, reference: saved);
+      if (existing != null) {
+        final reference = (
+          id: existing.text('id'),
+          mealDayId: dayId,
+          classId: classId,
+          label: label,
+          versionId: existing.text('versionId'),
+          version: existing.number('version'),
+        );
+        await openRecord(reference.id, reference: reference);
         return;
       }
-      final mealDate = day.text('date');
       final results = await Future.wait([
         widget.school.execute(
           SchoolOperation.portions,
@@ -121,8 +129,6 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
       if (dishes.isEmpty) {
         throw const SchoolFailure('Thực đơn chưa có món để ghi nhận.');
       }
-      final label =
-          "${classroom.text('className')} · ${mealName(day.text('sessionType'))} · ${shortDate(mealDate)}";
       if (!mounted) return;
       final savedRecord = await openWorkflow<SchoolRecord>(
         context,
@@ -174,6 +180,18 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
       if (mounted) workflowError(context, error);
     } finally {
       if (mounted) setState(() => preparing = false);
+    }
+  }
+
+  Future<SchoolRecord?> findServing(String dayId, String classId) async {
+    try {
+      return (await widget.school.execute(
+        SchoolOperation.servingLookup,
+        input: {'mealDayId': dayId, 'classId': classId},
+      )).summary;
+    } on SchoolFailure catch (failure) {
+      if (failure.status == 404) return null;
+      rethrow;
     }
   }
 
@@ -307,10 +325,34 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
   late ServingReference? reference = widget.reference;
   bool busy = false;
 
-  Future<SchoolResult> load() => widget.school.execute(
-    SchoolOperation.servingDetail,
-    context: {'id': widget.id},
-  );
+  Future<SchoolResult> load() async {
+    final result = await widget.school.execute(
+      SchoolOperation.servingDetail,
+      context: {'id': widget.id},
+    );
+    final item = result.summary;
+    if (!mounted || !isRecordId(item.text('versionId'))) return result;
+    final updated = (
+      id: widget.id,
+      mealDayId: item.text('mealDayId'),
+      classId: item.text('classId'),
+      label: reference?.label ?? 'Hồ sơ phục vụ',
+      versionId: item.text('versionId'),
+      version: item.number('version'),
+    );
+    setState(() => reference = updated);
+    try {
+      await widget.sync.store.rememberServing(updated);
+    } catch (_) {
+      if (mounted) {
+        workflowNotice(
+          context,
+          'Đã mở hồ sơ. Không lưu được mã trên thiết bị.',
+        );
+      }
+    }
+    return result;
+  }
 
   Future<void> history() async {
     await openWorkflow<void>(

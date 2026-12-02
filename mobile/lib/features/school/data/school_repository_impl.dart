@@ -59,6 +59,7 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
     '/parent/students/{studentId}/menus',
   ),
   SchoolOperation.createServing: ApiRoute('POST', '/kitchen/servings'),
+  SchoolOperation.servingLookup: ApiRoute('GET', '/kitchen/servings/lookup'),
   SchoolOperation.servingDetail: ApiRoute('GET', '/kitchen/servings/{id}'),
   SchoolOperation.correctServing: ApiRoute(
     'POST',
@@ -341,6 +342,7 @@ List<String> queryFields(SchoolOperation operation) => switch (operation) {
     'knownAt',
   ],
   SchoolOperation.parentMenus || SchoolOperation.parentPhotos => ['from', 'to'],
+  SchoolOperation.servingLookup => ['mealDayId', 'classId'],
   SchoolOperation.estimateCsv => ['format'],
   SchoolOperation.auditLogs ||
   SchoolOperation.auditEntity ||

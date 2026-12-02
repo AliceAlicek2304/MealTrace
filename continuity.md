@@ -274,3 +274,10 @@ theo nhóm tuổi và tỷ trọng (density) là dữ liệu. Danh sách route v
 
 - Nhập `main` `e1a01e6`, `Bao` `ce0ced2` và `nam` `a0166d6` vào `cuong`. Giữ cả ghi chú Web/Android lẫn checkpoint BE3 trong xung đột continuity. Có audit phiên bản dinh dưỡng/công thức, script diễn tập migration bằng PostgreSQL biệt lập và cập nhật CI. Đầu Nam chỉ nhập main, không có thay đổi nghiệp vụ mới.
 - Build backend qua, 66/67 test mục tiêu qua gồm audit trên SQLite/PostgreSQL và Swagger, 0 skip. Ca còn lỗi là model/migration vì Serving chưa có migration. Script diễn tập qua kiểm tra cú pháp PowerShell. Hợp đồng Android 22/22 qua. Không áp migration lên DB từ lượt đồng bộ này.
+
+## 02/12/2026 — Tích hợp Serving và ảnh minh chứng
+
+- Tích hợp `nam` tại `65d7919` sau khi `main` có `ServingVersionGraph`. Migration bổ sung `ServingPhotoEvidence` tạo bảng ảnh và lịch sử duyệt. Đã thử nâng cấp từ migration cũ, quay lại và áp lại trên PostgreSQL tạm.
+- Android Bếp ghi nhận thực dùng theo món và theo nguồn, điều chỉnh theo phiên bản và mở hồ sơ theo phiên/lớp. Ảnh chụp vào vùng riêng của app. Hàng đợi giữ mã ảnh, checksum, giờ chụp và phiên bản phục vụ khi gửi lại sau mất mạng.
+- Web Admin có danh sách chờ phân trang, tải ảnh riêng để xem trước và duyệt theo phiên bản. Phụ huynh Web/Android xem ảnh đã duyệt của trẻ còn liên kết. Hợp đồng xem trước và tra cứu nằm trong [Photo API](docs/photo-api-contract-v1.4.md).
+- Nghiệm thu Android qua test widget, HTTP giả lập và build debug. Ca chụp thật ở chế độ máy bay, đóng/mở app rồi kết nối lại cần điện thoại Android.

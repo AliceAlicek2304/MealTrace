@@ -403,8 +403,15 @@ public sealed class PhotoEvidenceTests
         Assert.Equal(HttpStatusCode.Created, upPng.StatusCode);
         var pngPhoto = (await upPng.Content.ReadFromJsonAsync<PhotoUploadResponse>())!;
 
-        // Kitchen & Admin can read metadata while PENDING_REVIEW
-        Assert.Equal(HttpStatusCode.OK, (await h.Client.GetAsync($"/api/kitchen/photos/{jpegPhoto.Id}")).StatusCode);
+        var adminPreview = $"/api/admin/photos/{jpegPhoto.Id}/content";
+        var kitchenDetail = await h.Client.GetFromJsonAsync<PhotoDetailResponse>($"/api/kitchen/photos/{jpegPhoto.Id}");
+        Assert.Null(kitchenDetail!.ContentUrl);
+        Assert.Equal(HttpStatusCode.Forbidden, (await h.Client.GetAsync(adminPreview)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await h.Client.GetAsync("/api/admin/photos")).StatusCode);
+        var lookup = await h.Client.GetFromJsonAsync<ServingLookup>(
+            $"/api/kitchen/servings/lookup?mealDayId={h.Seed.DayId}&classId={h.Seed.ClassId}");
+        Assert.Equal(h.ServingId, lookup!.Id);
+        Assert.Equal(h.ServingVersionId, lookup.VersionId);
 
         // Parent CANNOT see PENDING_REVIEW photo or download bytes
         await Authorize(h.Client, h.ParentEmail, h.Seed.Password);
@@ -412,9 +419,12 @@ public sealed class PhotoEvidenceTests
         Assert.NotNull(pendingList);
         Assert.Empty(pendingList.Items);
         Assert.Equal(HttpStatusCode.Forbidden, (await h.Client.GetAsync($"/api/parent/students/{h.Seed.PresentId}/photos/{jpegPhoto.Id}/content")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await h.Client.GetAsync(adminPreview)).StatusCode);
 
         // Anonymous -> 401 across all 5 endpoints
         h.Client.DefaultRequestHeaders.Authorization = null;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await h.Client.GetAsync(adminPreview)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await h.Client.GetAsync("/api/admin/photos")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await UploadPhotoAsync(h.Client, h.ServingId, h.ServingVersionId, Guid.NewGuid(), capturedAtVn, jpegSha, "image/jpeg", jpegBytes)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await h.Client.GetAsync($"/api/kitchen/photos/{jpegPhoto.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await h.Client.PostAsJsonAsync($"/api/admin/photos/{jpegPhoto.Id}/review", new { decision = "approve", expectedVersion = 1 })).StatusCode);
@@ -438,7 +448,17 @@ public sealed class PhotoEvidenceTests
 
         // Admin approves both JPEG and PNG
         await Authorize(h.Client, h.Seed.AdminEmail, h.Seed.Password);
-        Assert.Equal(HttpStatusCode.OK, (await h.Client.GetAsync($"/api/kitchen/photos/{jpegPhoto.Id}")).StatusCode);
+        var adminDetail = await h.Client.GetFromJsonAsync<PhotoDetailResponse>($"/api/kitchen/photos/{jpegPhoto.Id}");
+        Assert.Equal(adminPreview, adminDetail!.ContentUrl);
+        var firstPage = await h.Client.GetFromJsonAsync<PendingPhotoPage>("/api/admin/photos?page=1&pageSize=1");
+        var secondPage = await h.Client.GetFromJsonAsync<PendingPhotoPage>("/api/admin/photos?page=2&pageSize=1");
+        Assert.Equal(2, firstPage!.Total);
+        Assert.NotEqual(Assert.Single(firstPage.Items).Id, Assert.Single(secondPage!.Items).Id);
+        using var preview = await h.Client.GetAsync(adminPreview);
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.Equal("no-store, private", preview.Headers.CacheControl?.ToString());
+        Assert.Equal("image/jpeg", preview.Content.Headers.ContentType?.MediaType);
+        AssertBytesHelper.DoesNotContainSequence("Exif", await preview.Content.ReadAsByteArrayAsync());
         Assert.Equal(HttpStatusCode.Forbidden, (await UploadPhotoAsync(h.Client, h.ServingId, h.ServingVersionId, Guid.NewGuid(), capturedAtVn, jpegSha, "image/jpeg", jpegBytes)).StatusCode);
 
         var approveJpegRes = await h.Client.PostAsJsonAsync($"/api/admin/photos/{jpegPhoto.Id}/review", new { decision = "approve", expectedVersion = 1, reason = "Rõ nét" });
@@ -449,6 +469,8 @@ public sealed class PhotoEvidenceTests
 
         var approvePngRes = await h.Client.PostAsJsonAsync($"/api/admin/photos/{pngPhoto.Id}/review", new { decision = "approve", expectedVersion = 1 });
         Assert.Equal(HttpStatusCode.OK, approvePngRes.StatusCode);
+        var afterReview = await h.Client.GetFromJsonAsync<PendingPhotoPage>("/api/admin/photos");
+        Assert.Empty(afterReview!.Items);
 
         // Linked parent lists and downloads bytes (no-store, private, EXIF/GPS stripped)
         await Authorize(h.Client, h.ParentEmail, h.Seed.Password);

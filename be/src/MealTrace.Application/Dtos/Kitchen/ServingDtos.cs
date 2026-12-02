@@ -60,7 +60,10 @@ public record ServingDetailResponse(
     string ResponsibleStaffId,
     DateTimeOffset RecordedAt,
     bool HasSourceGap,
-    List<ServedDishDetail> Dishes);
+    List<ServedDishDetail> Dishes,
+    Guid VersionId);
+
+public record ServingLookup(Guid Id, Guid VersionId, int Version);
 
 public record ServedDishDetail(
     Guid PlannedRecipeVersionId,

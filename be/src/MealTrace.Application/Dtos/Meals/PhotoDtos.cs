@@ -33,7 +33,8 @@ public sealed record PhotoDetailResponse(
     string OriginalSha256,
     string ServedSha256,
     bool ExifStripped,
-    bool ClockSkewFlagged);
+    bool ClockSkewFlagged,
+    string? ContentUrl = null);
 
 public sealed record ReviewPhotoRequest(
     string Decision,
@@ -60,3 +61,7 @@ public sealed record ParentPhotoItem(
 
 public sealed record ParentPhotoListResponse(
     List<ParentPhotoItem> Items);
+
+public sealed record PendingPhotoItem(Guid Id, DateOnly MealDate, string MealType, string ClassName, DateTimeOffset ReceivedAt);
+
+public sealed record PendingPhotoPage(IReadOnlyList<PendingPhotoItem> Items, int Total, int Page, int PageSize);

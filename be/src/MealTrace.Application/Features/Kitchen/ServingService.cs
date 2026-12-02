@@ -205,7 +205,15 @@ public sealed class ServingService(
             latestVersion.ResponsibleStaffId,
             latestVersion.RecordedAt,
             hasSourceGap,
-            dishDetails);
+            dishDetails,
+            latestVersion.Id);
+    }
+
+    public async Task<ServingLookup?> FindServingAsync(Guid mealDayId, Guid classId, CancellationToken ct = default)
+    {
+        var serving = await _repository.FindServingByClassAndMealDayAsync(mealDayId, classId, ct);
+        var latest = serving?.Versions.MaxBy(version => version.Version);
+        return latest is null ? null : new ServingLookup(latest.ServingId, latest.Id, latest.Version);
     }
 
     public async Task<ServingResponse> AddServingVersionAsync(Guid id, CreateServingVersionRequest request, CancellationToken ct = default)

@@ -24,6 +24,7 @@ enum SchoolOperation {
   menuNutrition,
   parentMenus,
   createServing,
+  servingLookup,
   servingDetail,
   correctServing,
   servingHistory,
@@ -232,6 +233,7 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.requestAmendment => staffRoles,
   SchoolOperation.kitchenSettlements ||
   SchoolOperation.servingDetail ||
+  SchoolOperation.servingLookup ||
   SchoolOperation.servingHistory ||
   SchoolOperation.servingPhoto ||
   SchoolOperation.suppliers ||

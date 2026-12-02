@@ -1,5 +1,6 @@
 using MealTrace.Application.Abstractions.Repositories;
 using MealTrace.Application.Features.Meals;
+using MealTrace.Application.Dtos.Meals;
 using MealTrace.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,6 +32,24 @@ internal sealed class EvidenceRepository(MealTraceDbContext db) : IEvidenceRepos
                 .Include(p => p.Serving)
                 .ThenInclude(s => s.MealDay)
                 .FirstOrDefaultAsync(p => p.Id == photoId, ct));
+
+    public Task<PendingPhotoPage> ListPendingPhotosAsync(int page, int pageSize, CancellationToken ct = default) =>
+        PersistenceErrors.ExecuteAsync(async () =>
+        {
+            var pending = db.ServingPhotos.AsNoTracking()
+                .Where(photo => photo.StorageState == "FINALIZED" && photo.ReviewState == "PENDING_REVIEW");
+            var total = await pending.CountAsync(ct);
+            var items = await pending
+                .OrderBy(photo => photo.ReceivedAt)
+                .ThenBy(photo => photo.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(photo => new PendingPhotoItem(
+                    photo.Id, photo.Serving.MealDay.Date, photo.Serving.MealDay.MealType,
+                    photo.Serving.Class.Name, photo.ReceivedAt))
+                .ToListAsync(ct);
+            return new PendingPhotoPage(items, total, page, pageSize);
+        });
 
     public Task<bool> IsParentLinkedToStudentAsync(Guid parentUserId, Guid studentId, CancellationToken ct = default) =>
         PersistenceErrors.ExecuteAsync(() =>

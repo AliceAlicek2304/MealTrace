@@ -17,10 +17,12 @@ internal sealed class EvidenceOpenApiFilter : IOperationFilter
         var isUpload = path.StartsWith("api/kitchen/servings/", StringComparison.Ordinal) && path.EndsWith("/photos", StringComparison.Ordinal);
         var isKitchenDetail = path.StartsWith("api/kitchen/photos/", StringComparison.Ordinal);
         var isAdminReview = path.StartsWith("api/admin/photos/", StringComparison.Ordinal) && path.EndsWith("/review", StringComparison.Ordinal);
+        var isAdminList = path == "api/admin/photos";
+        var isAdminContent = path.StartsWith("api/admin/photos/", StringComparison.Ordinal) && path.EndsWith("/content", StringComparison.Ordinal);
         var isParentList = path.StartsWith("api/parent/students/", StringComparison.Ordinal) && path.EndsWith("/photos", StringComparison.Ordinal);
         var isParentContent = path.StartsWith("api/parent/students/", StringComparison.Ordinal) && path.EndsWith("/content", StringComparison.Ordinal);
 
-        if (!isUpload && !isKitchenDetail && !isAdminReview && !isParentList && !isParentContent)
+        if (!isUpload && !isKitchenDetail && !isAdminReview && !isAdminList && !isAdminContent && !isParentList && !isParentContent)
         {
             return;
         }
@@ -49,7 +51,7 @@ internal sealed class EvidenceOpenApiFilter : IOperationFilter
             };
         }
 
-        if (isParentContent && operation.Responses.TryGetValue("200", out var contentResponse))
+        if ((isParentContent || isAdminContent) && operation.Responses.TryGetValue("200", out var contentResponse))
         {
             var binarySchema = new OpenApiSchema { Type = "string", Format = "binary" };
             contentResponse.Content = new Dictionary<string, OpenApiMediaType>
@@ -61,17 +63,20 @@ internal sealed class EvidenceOpenApiFilter : IOperationFilter
             {
                 Schema = new OpenApiSchema { Type = "string", Example = new OpenApiString("no-store, private") }
             };
-            contentResponse.Headers["Pragma"] = new OpenApiHeader
+            if (isParentContent)
             {
-                Schema = new OpenApiSchema { Type = "string", Example = new OpenApiString("no-cache") }
-            };
+                contentResponse.Headers["Pragma"] = new OpenApiHeader
+                {
+                    Schema = new OpenApiSchema { Type = "string", Example = new OpenApiString("no-cache") }
+                };
+            }
             contentResponse.Headers["X-Content-Type-Options"] = new OpenApiHeader
             {
                 Schema = new OpenApiSchema { Type = "string", Example = new OpenApiString("nosniff") }
             };
         }
 
-        if (isParentList && operation.Responses.TryGetValue("200", out var listResponse))
+        if ((isParentList || isAdminList) && operation.Responses.TryGetValue("200", out var listResponse))
         {
             listResponse.Headers["Cache-Control"] = new OpenApiHeader
             {

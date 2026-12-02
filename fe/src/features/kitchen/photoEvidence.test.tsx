@@ -28,15 +28,16 @@ function lookUpPhoto() {
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 it('keeps review exclusive to administrators and blocks approval without a preview', async () => {
-  const get = vi.spyOn(api, 'get').mockResolvedValue({
-    data: { ...metadata, contentUrl: 'https://external.test/photo.jpg' },
-  })
+  const get = vi.spyOn(api, 'get').mockImplementation(async path => ({
+    data: path === '/admin/photos' ? { items: [], total: 0, pageSize: 20 }
+      : { ...metadata, contentUrl: 'https://external.test/photo.jpg' },
+  }))
   const post = vi.spyOn(api, 'post')
   mount(<PhotoReviewPage />)
   lookUpPhoto()
   await screen.findByText('Chờ duyệt')
   expect(screen.queryByRole('button', { name: 'Duyệt ảnh' })).toBeNull()
-  expect(get).toHaveBeenCalledTimes(1)
+  expect(get).toHaveBeenCalledTimes(2)
   expect(post).not.toHaveBeenCalled()
   expect(canOpenPage('photo-review', ['KITCHEN_STAFF'])).toBe(false)
   expect(canOpenPage('photo-review', ['ADMIN'])).toBe(true)
@@ -48,6 +49,10 @@ it('uses the observed review version and releases the private image', async () =
   const revoke = vi.spyOn(URL, 'revokeObjectURL')
   vi.spyOn(api, 'get').mockImplementation(async path => {
     if (path === content) return { data: new Blob(['image'], { type: 'image/jpeg' }) }
+    if (path === '/admin/photos') return { data: {
+      items: approved ? [] : [{ id, mealDate: '2026-12-02', mealType: 'Lunch', className: 'Lớp A1' }],
+      total: approved ? 0 : 1, pageSize: 20,
+    } }
     if (path === `/kitchen/photos/${id}`) return {
       data: { ...metadata, contentUrl: `/api${content}`, reviewState: approved ? 'APPROVED' : 'PENDING_REVIEW', reviewVersion: approved ? 2 : 1 },
     }
@@ -58,12 +63,13 @@ it('uses the observed review version and releases the private image', async () =
     return { data: { reviewState: 'APPROVED', reviewVersion: 2 } }
   })
   const view = mount(<PhotoReviewPage />)
-  lookUpPhoto()
+  fireEvent.click(await screen.findByRole('button', { name: /Lớp A1/ }))
   const image = await screen.findByRole('img', { name: 'Ảnh minh chứng bữa ăn' })
   expect(screen.queryByRole('button', { name: 'Duyệt ảnh' })).toBeNull()
   fireEvent.load(image)
   fireEvent.click(screen.getByRole('button', { name: 'Duyệt ảnh' }))
   await screen.findByText('Đã duyệt')
+  await screen.findByText('Trang này chưa có ảnh chờ duyệt.')
   expect(post).toHaveBeenCalledWith(`/admin/photos/${id}/review`, { decision: 'approve', expectedVersion: 1, reason: null })
   expect(create).toHaveBeenCalled()
   view.unmount()

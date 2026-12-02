@@ -163,7 +163,33 @@ public sealed class EvidenceService(
             photo.OriginalSha256,
             photo.ServedSha256,
             photo.ExifStripped,
-            photo.ClockSkewFlagged);
+            photo.ClockSkewFlagged,
+            actor.IsInRole(RoleNames.Admin) ? $"/api/admin/photos/{photo.Id}/content" : null);
+    }
+
+    public Task<PendingPhotoPage> ListPendingPhotosAsync(int? page, int? pageSize, CancellationToken ct = default)
+    {
+        EnsureAdmin();
+        return repository.ListPendingPhotosAsync(Math.Clamp(page ?? 1, 1, 100_000), Math.Clamp(pageSize ?? 20, 1, 50), ct);
+    }
+
+    public async Task<PhotoContentResult> GetAdminPhotoContentAsync(Guid photoId, CancellationToken ct = default)
+    {
+        EnsureAdmin();
+        var photo = await repository.FindPhotoByIdAsync(photoId, tracking: false, ct);
+        if (photo is null || photo.StorageState != "FINALIZED")
+        {
+            throw KitchenException.NotFound("PHOTO_NOT_FOUND", "Không tìm thấy ảnh minh chứng.");
+        }
+        return await ReadPhotoContentAsync(photo, ct);
+    }
+
+    private void EnsureAdmin()
+    {
+        if (!actor.IsInRole(RoleNames.Admin) || actor.UserId is null)
+        {
+            throw new KitchenException(403, "FORBIDDEN", "Chỉ quản trị viên có quyền kiểm duyệt ảnh minh chứng.");
+        }
     }
 
     public async Task<PhotoReviewResponse> ReviewPhotoAsync(Guid photoId, ReviewPhotoRequest request, CancellationToken ct = default)
@@ -312,6 +338,11 @@ public sealed class EvidenceService(
             throw new KitchenException(403, "PHOTO_ACCESS_FORBIDDEN", "Bạn không có quyền truy cập ảnh minh chứng này.");
         }
 
+        return await ReadPhotoContentAsync(photo, ct);
+    }
+
+    private async Task<PhotoContentResult> ReadPhotoContentAsync(ServingPhoto photo, CancellationToken ct)
+    {
         var bytes = await storage.ReadBytesAsync(photo.ObjectKey, ct);
         if (bytes is null || bytes.Length == 0)
         {

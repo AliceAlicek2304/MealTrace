@@ -1,8 +1,11 @@
 # MealTrace — Đặc tả Hợp đồng Photo API (Phase 2 / Baseline v1.4)
 
-> **Mã task:** P2-N03  
-> **Người bàn giao (Backend):** Nguyễn Duy Nam (BE2)  
-> **Người tiếp nhận (Mobile/Android):** Nguyễn Văn Cường  
+> **Mã task:** P2-N03
+>
+> **Người bàn giao (Backend):** Nguyễn Duy Nam (BE2)
+>
+> **Người tiếp nhận (Mobile/Android):** Nguyễn Văn Cường
+>
 > **Phạm vi:** Bàn giao giao thức tải ảnh minh chứng món ăn (Meal Evidence), cơ chế idempotent khi mất mạng và kiểm soát quyền truy cập byte ảnh riêng tư cho phụ huynh.
 
 ---
@@ -16,6 +19,12 @@
 | 3 | `POST` | `/api/admin/photos/{id}/review` | `ADMIN` | Phê duyệt hoặc từ chối ảnh minh chứng |
 | 4 | `GET` | `/api/parent/students/{studentId}/photos` | `PARENT` | Danh sách metadata ảnh đã duyệt của lớp con |
 | 5 | `GET` | `/api/parent/students/{studentId}/photos/{photoId}/content` | `PARENT` | Tải luồng byte ảnh nhị phân bảo mật |
+| 6 | `GET` | `/api/admin/photos?page=1&pageSize=20` | `ADMIN` | Trang ảnh đã tải xong, đang chờ duyệt, ưu tiên ảnh nhận trước |
+| 7 | `GET` | `/api/admin/photos/{id}/content` | `ADMIN` | Xem trước byte ảnh JPEG hoặc PNG trong trang kiểm duyệt |
+
+Danh sách chờ có `items`, `total`, `page` và `pageSize`. Mỗi ảnh có mã, ngày và loại bữa, lớp, thời điểm nhận. `GET /api/kitchen/photos/{id}` trả `contentUrl` xem trước khi người gọi là Admin. Hai route Admin đọc ảnh trả `Cache-Control: no-store, private`. Quyền và điều kiện xem ảnh của phụ huynh giữ theo mục 2.4 và 2.5.
+
+Android gọi `GET /api/kitchen/servings/lookup?mealDayId=…&classId=…` để tìm hồ sơ đã ghi theo phiên và lớp. Khi có hồ sơ, API trả `id`, `versionId` và `version`. Khi chưa có hồ sơ, API trả 404.
 
 ---
 

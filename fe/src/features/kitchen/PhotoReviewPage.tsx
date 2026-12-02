@@ -1,8 +1,9 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { Pagination } from '../../components/Pagination'
 import { apiErrorMessage } from '../../lib/api'
-import { DataState } from './OperationsControls'
+import { DataState, dateLabel, mealLabel } from './OperationsControls'
 import { photoEvidenceApi, type PhotoDetail } from './photoEvidenceApi'
 import { PrivatePhoto } from './PrivatePhoto'
 
@@ -24,6 +25,12 @@ function timeLabel(value: string) {
 export function PhotoReviewPage() {
   const [input, setInput] = useState('')
   const [id, setId] = useState('')
+  const [page, setPage] = useState(1)
+  const pending = useQuery({
+    queryKey: ['pending-serving-photos', page],
+    queryFn: ({ signal }) => photoEvidenceApi.pending(page, signal),
+    gcTime: 0,
+  })
   const detail = useQuery({
     queryKey: ['photo-review', id],
     enabled: !!id,
@@ -37,6 +44,9 @@ export function PhotoReviewPage() {
     if (id === value) void detail.refetch()
     else setId(value)
   }
+  async function refreshAfterReview() {
+    await Promise.all([detail.refetch(), pending.refetch()])
+  }
 
   return <section>
     <h1>Ảnh minh chứng</h1>
@@ -49,8 +59,26 @@ export function PhotoReviewPage() {
         <button type="submit" className="button secondary operations-inline">Tra cứu</button>
       </form>
       {id && <DataState query={detail}>
-        {detail.data && <ReviewDetails key={`${id}-${detail.data.reviewVersion}`} photo={detail.data} reload={detail.refetch} />}
+        {detail.data && <ReviewDetails key={`${id}-${detail.data.reviewVersion}`} photo={detail.data} reload={refreshAfterReview} />}
       </DataState>}
+    </div>
+    <div className="panel workflow-lists">
+      <div className="panel-head"><h2>Ảnh chờ duyệt</h2></div>
+      <div className="operations-filter">
+        <DataState query={pending}>
+          {!pending.data?.items.length && <p className="empty compact">Trang này chưa có ảnh chờ duyệt.</p>}
+          <ul className="operations-items">
+            {pending.data?.items.map(photo => <li key={photo.id}>
+              <button type="button" className="button secondary"
+                onClick={() => { setInput(photo.id); setId(photo.id) }}>
+                {photo.className} · {mealLabel(photo.mealType)} · {dateLabel(photo.mealDate)}
+              </button>
+            </li>)}
+          </ul>
+          {pending.data && (page > 1 || pending.data.total > pending.data.pageSize) &&
+            <Pagination page={page} total={pending.data.total} pageSize={pending.data.pageSize} onChange={setPage} />}
+        </DataState>
+      </div>
     </div>
   </section>
 }

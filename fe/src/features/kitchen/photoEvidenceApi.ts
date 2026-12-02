@@ -13,8 +13,13 @@ export type PhotoDetail = {
 }
 
 export type ParentPhoto = { id: string; mealDate: string; mealType: string; capturedAt: string }
+export type PendingPhoto = { id: string; mealDate: string; mealType: string; className: string; receivedAt: string }
 
 export const photoEvidenceApi = {
+  pending: async (page: number, signal?: AbortSignal) =>
+    (await api.get<{ items: PendingPhoto[]; total: number; pageSize: number }>('/admin/photos', {
+      params: { page, pageSize: 20 }, signal,
+    })).data,
   detail: async (id: string, signal?: AbortSignal) =>
     (await api.get<PhotoDetail>(`/kitchen/photos/${encodeURIComponent(id)}`, { signal })).data,
   review: async (id: string, expectedVersion: number, decision: 'approve' | 'reject', reason: string) =>
