@@ -3,8 +3,10 @@ using MealTrace.Infrastructure.Persistence.Repositories;
 using MealTrace.Application.Abstractions;
 using MealTrace.Infrastructure.Identity;
 using MealTrace.Infrastructure.Persistence;
+using MealTrace.Infrastructure.Storage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MealTrace.Infrastructure;
@@ -91,6 +93,21 @@ public static class DependencyInjection
         services.AddScoped<IMenuRepository, MenuRepository>();
         services.AddScoped<IIngredientEstimateRepository, IngredientEstimateRepository>();
         services.AddScoped<IKitchenSettlementRepository, KitchenSettlementRepository>();
+        services.AddScoped<IServingRepository, ServingRepository>();
+        return services;
+    }
+
+    public static IServiceCollection AddPhotoStorage(this IServiceCollection services, IConfiguration config, string contentRootPath)
+    {
+        var configuredRoot = config["PhotoStorage:RootPath"];
+        var rootPath = string.IsNullOrWhiteSpace(configuredRoot)
+            ? Path.Combine(contentRootPath, "App_Data", "evidence-photos")
+            : Path.IsPathRooted(configuredRoot)
+                ? configuredRoot
+                : Path.GetFullPath(Path.Combine(contentRootPath, configuredRoot));
+        services.AddSingleton(new PhotoStorageOptions(Path.GetFullPath(rootPath)));
+        services.AddSingleton<IPhotoStorage, LocalPhotoStorage>();
+        services.AddScoped<IEvidenceRepository, EvidenceRepository>();
         return services;
     }
 }

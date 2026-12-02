@@ -1,27 +1,43 @@
-import { KitchenWorkspace } from './features/kitchen/KitchenWorkspace'
-import { AdminToolsPage } from './features/access/AdminToolsPage'
-import { KitchenSettlementsPage } from './features/kitchen/KitchenSettlementsPage'
-import { ParentLinksPage } from './features/workflow/ParentLinksPage'
-import { useEffect, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CalendarDays, Leaf, LogOut, ShieldCheck, UserRound, Users, School, ClipboardList, CalendarOff, Menu } from 'lucide-react'
 import { Modal } from './components/Modal'
 import { api, apiErrorMessage, getAccessToken, setAccessToken } from './lib/api'
 import { canOpenPage, defaultPage, pageFromHash, usePageNavigation } from './lib/navigation'
-import { AccountsPage } from './features/access/AccountsPage'
 import type { CurrentUser, LoginResponse } from './features/access/authApi'
 import { LoginPage } from './features/access/LoginPage'
 import { ProfilePage } from './features/access/ProfilePage'
-import { MealDaysPage } from './features/meals/MealDaysPage'
-import { ClassesPage } from './features/workflow/ClassesPage'
-import { AbsencesPage } from './features/workflow/AbsencesPage'
-import { PortionsPage } from './features/workflow/PortionsPage'
-import { MealCalendarPage } from './features/workflow/MealCalendarPage'
+
+const KitchenWorkspace = lazy(() => import('./features/kitchen/KitchenWorkspace').then(module => ({ default: module.KitchenWorkspace })))
+const KitchenSourcesPage = lazy(() => import('./features/kitchen/KitchenSourcesPage').then(module => ({ default: module.KitchenSourcesPage })))
+const KitchenMenusPage = lazy(() => import('./features/kitchen/KitchenMenusPage').then(module => ({ default: module.KitchenMenusPage })))
+const PhotoReviewPage = lazy(() => import('./features/kitchen/PhotoReviewPage').then(module => ({ default: module.PhotoReviewPage })))
+const ParentMenusPage = lazy(() => import('./features/kitchen/ParentMenusPage').then(module => ({ default: module.ParentMenusPage })))
+const AdminToolsPage = lazy(() => import('./features/access/AdminToolsPage').then(module => ({ default: module.AdminToolsPage })))
+const KitchenSettlementsPage = lazy(() => import('./features/kitchen/KitchenSettlementsPage').then(module => ({ default: module.KitchenSettlementsPage })))
+const ParentLinksPage = lazy(() => import('./features/workflow/ParentLinksPage').then(module => ({ default: module.ParentLinksPage })))
+const AccountsPage = lazy(() => import('./features/access/AccountsPage').then(module => ({ default: module.AccountsPage })))
+const MealDaysPage = lazy(() => import('./features/meals/MealDaysPage').then(module => ({ default: module.MealDaysPage })))
+const ClassesPage = lazy(() => import('./features/workflow/ClassesPage').then(module => ({ default: module.ClassesPage })))
+const AbsencesPage = lazy(() => import('./features/workflow/AbsencesPage').then(module => ({ default: module.AbsencesPage })))
+const PortionsPage = lazy(() => import('./features/workflow/PortionsPage').then(module => ({ default: module.PortionsPage })))
+const MealCalendarPage = lazy(() => import('./features/workflow/MealCalendarPage').then(module => ({ default: module.MealCalendarPage })))
+
+class PageLoadBoundary extends Component<Readonly<{ children: ReactNode }>, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (this.state.failed) return <div role="alert" className="empty compact"><p>Chưa mở được chức năng. Vui lòng tải lại trang hoặc chọn mục khác.</p><button type="button" className="button secondary" onClick={() => window.location.reload()}>Tải lại trang</button></div>
+    return this.props.children
+  }
+}
 
 const mealRoles = new Set(['ADMIN', 'KITCHEN_STAFF'])
 const pageLabels: Record<NonNullable<ReturnType<typeof usePageNavigation>[0]>, string> = {
   catalog: 'Nguyên liệu & công thức', audit: 'Lịch sử xử lý', kitchen: 'Tiếp nhận suất ăn', links: 'Liên kết trẻ', accounts: 'Quản lý tài khoản', classes: 'Lớp và trẻ', calendar: 'Lịch bữa ăn',
   portions: 'Số suất', absences: 'Báo vắng', meals: 'Theo dõi bữa ăn', profile: 'Thông tin cá nhân',
+  sources: 'Nguồn nguyên liệu', menus: 'Thực đơn', 'parent-menus': 'Thực đơn của trẻ',
+  'photo-review': 'Ảnh minh chứng',
 }
 
 export default function App() {
@@ -116,7 +132,7 @@ export default function App() {
     </aside>
     <div className="content">
       <header><span>MealTrace / {pageName}</span><span className="user-actions"><span>{user.fullName}</span><button type="button" onClick={() => { void logout() }}><LogOut size={16} /> Đăng xuất</button></span></header>
-      <main><PageContent page={page} user={user} onPasswordChanged={clearSession} /></main>
+      <main><PageLoadBoundary key={page}><Suspense fallback={<output aria-live="polite" className="empty compact">Đang mở chức năng…</output>}><PageContent page={page} user={user} onPasswordChanged={clearSession} /></Suspense></PageLoadBoundary></main>
     </div>
   </div>
 }
@@ -142,6 +158,10 @@ function AppNavigation({ id, page, isAdmin, canRegisterStudents, canSeePortions,
     { id: 'meals', label: 'Theo dõi bữa ăn', icon: CalendarDays, visible: isMealStaff },
     { id: 'kitchen', label: 'Tiếp nhận suất ăn', icon: ClipboardList, visible: isMealStaff },
     { id: 'catalog', label: 'Nguyên liệu & công thức', icon: Leaf, visible: isMealStaff },
+    { id: 'sources', label: 'Nguồn nguyên liệu', icon: Leaf, visible: isMealStaff },
+    { id: 'menus', label: 'Thực đơn', icon: CalendarDays, visible: isMealStaff },
+    { id: 'parent-menus', label: 'Thực đơn của trẻ', icon: CalendarDays, visible: isParent },
+    { id: 'photo-review', label: 'Ảnh minh chứng', icon: ClipboardList, visible: isAdmin },
     { id: 'audit', label: 'Lịch sử xử lý', icon: ClipboardList, visible: isAdmin },
     { id: 'links', label: 'Liên kết trẻ', icon: Users, visible: isParent || canRegisterStudents },
     { id: 'profile', label: 'Thông tin cá nhân', icon: UserRound, visible: true },
@@ -164,6 +184,10 @@ function PageContent({ page, user, onPasswordChanged }: Readonly<{
   const isAdmin = user.roles.includes('ADMIN')
   switch (page) {
     case 'catalog': return <KitchenWorkspace />
+    case 'sources': return <KitchenSourcesPage />
+    case 'menus': return <KitchenMenusPage isAdmin={isAdmin} />
+    case 'parent-menus': return <ParentMenusPage />
+    case 'photo-review': return <PhotoReviewPage />
     case 'audit': return <AdminToolsPage />
     case 'kitchen': return <KitchenSettlementsPage canAcknowledge={!isAdmin && user.roles.includes('KITCHEN_STAFF')} />
     case 'accounts': return <AccountsPage />

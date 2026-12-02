@@ -1,10 +1,10 @@
 # MealTrace — Trạng thái dự án
 
-> Cập nhật 14/11/2026 (đồng bộ các nhánh vào cuong). Tài liệu nghiệp vụ: [PROPOSAL.md](PROPOSAL.md). Kế hoạch triển khai: [docs/implementation-plan.md](docs/implementation-plan.md). Phân công chi tiết BE: [docs/backend-task-assignment-v1.3.md](docs/backend-task-assignment-v1.3.md). Phân tích khoảng trống: [docs/gap-analysis-v1.3.md](docs/gap-analysis-v1.3.md). Phần dưới là trạng thái hiện tại; roadmap cũ không được dùng để suy ra tính năng đã hoàn thành.
+> Cập nhật 27/11/2026 (Web và Android: nguồn nguyên liệu, thực đơn, dự trù). Tài liệu nghiệp vụ: [PROPOSAL.md](PROPOSAL.md). Kế hoạch triển khai: [docs/implementation-plan.md](docs/implementation-plan.md). Phân công chi tiết BE: [docs/backend-task-assignment-v1.3.md](docs/backend-task-assignment-v1.3.md). Phân tích khoảng trống: [docs/gap-analysis-v1.3.md](docs/gap-analysis-v1.3.md). Phần dưới là trạng thái hiện tại; roadmap cũ không được dùng để suy ra tính năng đã hoàn thành.
 
 ## 1. Tổng quan
 
-MealTrace quản lý bữa ăn bán trú trường mầm non. Không dùng Docker. Hướng triển khai hiện tại: mỗi trường dùng một DB riêng; chưa làm mô hình nhiều trường chung DB. `mobile/` dùng Flutter chỉ cho Android trên cuong; đã tích hợp phiên đăng nhập và giao diện các API nghiệp vụ hiện có cho đủ vai trò, gồm phần nguyên liệu/công thức/dinh dưỡng và truy vết báo cáo chưa có trên web. Cần nghiệm thu trên thiết bị và dữ liệu thực. README gốc để trống theo yêu cầu.
+MealTrace quản lý bữa ăn bán trú trường mầm non. Không dùng Docker. Hướng triển khai hiện tại: mỗi trường dùng một DB riêng; chưa làm mô hình nhiều trường chung DB. `mobile/` dùng Flutter chỉ cho Android trên cuong; đã tích hợp phiên đăng nhập và giao diện các luồng v1.3 cho đủ vai trò, gồm phần nguyên liệu/công thức/dinh dưỡng và truy vết báo cáo chưa có trên web. Web và Android đã nối các luồng BE1 v1.4 gồm nguồn nguyên liệu, thực đơn, dự trù và thực đơn phụ huynh. Cần nghiệm thu trên thiết bị và dữ liệu thực. README gốc để trống theo yêu cầu.
 
 ### Tech stack đã chốt
 
@@ -32,7 +32,8 @@ MealTrace quản lý bữa ăn bán trú trường mầm non. Không dùng Docke
 | Lịch bữa ăn | Admin thiết lập thứ và bữa phục vụ; xem trước/tạo hàng loạt tuần/tháng/năm học; sửa ngày nghỉ/học bù, giữ lịch sử. |
 | Ngoại lệ trước chốt | Teacher/Admin ghi có suất/không có suất/khôi phục mặc định, kèm lý do và nguồn; Teacher chỉ lớp được giao. |
 | Chốt và điều chỉnh | Admin chốt suất theo lớp; Teacher/Admin gửi một phiếu cho nhiều trẻ hoặc số lượng bếp không gắn trẻ; Admin duyệt/từ chối toàn phiếu; thêm phiên bản mới, giữ gốc. FE chọn nhanh trẻ phù hợp trong trang, giữ lựa chọn qua trang/tìm kiếm, bỏ từng trẻ và xem tổng suất trước/sau. Kitchen đọc suất áp dụng và chênh lệch. |
-| Nguyên liệu/dinh dưỡng — Hùng | Đã merge BE nguyên liệu/phiên bản, công thức/phiên bản, tính Kcal/đạm/béo/carbohydrate, nguồn dữ liệu và thời gian áp dụng/ghi nhận. Web và Android có danh mục, form cập nhật dinh dưỡng, tạo/thêm bản công thức và tra cứu dinh dưỡng. Chưa hoàn chỉnh luồng bếp lập/duyệt/công bố thực đơn. |
+| Nguyên liệu/dinh dưỡng — Hùng | Đã merge BE nguyên liệu/phiên bản, công thức/phiên bản, tính Kcal/đạm/béo/carbohydrate, nguồn dữ liệu và thời gian áp dụng/ghi nhận. Web và Android có danh mục, form cập nhật dinh dưỡng, tạo/thêm bản công thức và tra cứu dinh dưỡng. Đã nhập thêm BE v1.4 cho nhà cung cấp/nguồn theo ngày, lập/duyệt/công bố thực đơn, dinh dưỡng đóng băng và dự trù nguyên liệu; migration đi kèm trong source. Web và Android có nhà cung cấp, phiếu nguồn, lịch sử phiên bản, lập/duyệt/công bố thực đơn, dinh dưỡng theo phiên bản và dự trù CSV. Phụ huynh xem thực đơn đã công bố của trẻ liên kết. Còn nghiệm thu staging và thiết bị thật. |
+| Serving và minh chứng — Nam | 4 endpoint ghi/xem Serving, thêm phiên bản và lịch sử. Luồng API dùng repository EF và giữ bản ghi từng phiên bản; chỉ Bếp được ghi, Admin xem. Retry cùng mã và nội dung trả 200, tạo mới trả 201; cùng mã nhưng đổi nội dung hoặc snapshot cũ trả 409. Đã đối chiếu phiên/lớp/bản chốt, thêm unique cho mã yêu cầu và thêm test HTTP/PostgreSQL. Vẫn cần đối chiếu thực đơn đã công bố và nguồn thực tế với DB, thêm cách đọc dữ liệu từng phiên bản cũ qua API, và tích hợp migration Serving. Web/Android chưa có UI tương ứng. [Hợp đồng ảnh](docs/photo-api-contract-v1.4.md) đã tách trạng thái đồng bộ và duyệt, còn chờ API upload/duyệt/xem ảnh. |
 | FE | Style claymorphism, tiếng Việt và Sonner toast. Lỗi API/kết nối và kiểm tra file dùng toast trong modal (toasterId edit-modal); lỗi dữ liệu từng dòng giữ cạnh dòng tương ứng để đối chiếu. Các trang quản lý dùng table với tìm kiếm/lọc ở phía trên; tạo/sửa/xem chi tiết/hủy mở modal. Lớp/trẻ/năm học và chi tiết suất chia tab, không hiển thị tất cả form cùng lúc. Điều hướng dùng URL dạng #/classes, #/portions… và hỗ trợ nút quay lại. Phiên được giữ trong tab bằng sessionStorage, kiểm tra /auth/me khi tải lại; hết hạn cần đăng nhập lại, lỗi mạng có nút thử lại. Kết quả gửi tin dùng thông báo dễ hiểu cho mọi vai trò. Không đưa ghi chú nội bộ, nhà cung cấp/API, cấu hình sandbox/gửi thử hoặc mã trạng thái kỹ thuật lên giao diện; lưu các thông tin này trong tài liệu phát triển. Giao diện màn hình nhỏ dùng sidebar trượt từ trái, danh sách dạng thẻ không kéo ngang; bộ lọc và thông tin phụ có thể mở rộng, popup liên hệ phụ huynh dạng thẻ. Quy trình UI thống nhất: đối chiếu continuity trước khi sửa, ưu tiên thông tin chính trên màn hình nhỏ và đưa thông tin phụ vào mở rộng/modal; kiểm tra trình duyệt thực ở 320/390/768 px và desktop, không chỉ dựa vào build/test, trước khi bàn giao. Cần tiếp tục nghiệm thu với dữ liệu thực. |
 
 ### Phân quyền hiện hành
@@ -88,6 +89,7 @@ Các API nguyên liệu/công thức chưa đồng nghĩa đã hoàn thành toà
 
 ## 4. Đang làm và vấn đề còn lại
 
+- Đồng bộ ngày 21/11/2026: merge origin/main (gồm Bao), origin/dat, origin/hung và origin/nam vào cuong; origin/mobile và origin/web đã nằm trong lịch sử cuong. Giữ đăng nhập trực tiếp, lazy routes, error boundary và UX mới của cuong khi giải quyết xung đột Dat; nhận chỉnh bộ lọc trạng thái liên kết. KitchenEndpoints đăng ký đồng thời module Hùng và Serving Nam. Nam có 4 commit mới: c72b83d, 3953331, cc661be, 3a6f0c4; 8 unit test Serving và 3 trường hợp ranh giới giờ chốt Lunch. Không coi unit test service là nghiệm thu HTTP/DB hoặc phân quyền. Chưa áp migration mới lên DB vận hành. Đã sửa ServingService singleton giữ ICurrentActor scoped thành scoped và khai báo phản hồi CSV dự trù trong Swagger. Bộ kiểm thử khởi động Development, Swagger, model migration và Serving/cutoff chạy lại 14/14 qua. Web 90 test/build qua; Android analyzer qua, 361/362 test qua, test đối chiếu API chưa nhận diện các nhóm endpoint v1.4 mới và các API mới chưa có UI. Không bỏ qua test này để báo hoàn tất.
 - BE2 (Nam) — Cutoff tự động, settlement và Kitchen acknowledgement (Baseline v1.3):
   + Hoàn tất BE2-CORE-02: CutoffAt động theo từng bữa được áp dụng trong SchoolTime.cs, MealCalendarService.cs và WorkflowService.cs (Breakfast 21:00 D-1; Lunch/Snack 07:00 D; fallback 07:30 D). Không tự đổi CutoffAt của phiên cũ.
   + Hoàn tất BE2-CORE-01: MealSettlementWorker chạy nền theo chu kỳ 30 giây, tự chốt phiên đến hạn, hỗ trợ chạy bù sau khởi động trễ, bỏ qua phiên hủy và tránh chốt trùng. Bộ kiểm thử worker có trên nhánh nam.
@@ -107,17 +109,24 @@ Các API nguyên liệu/công thức chưa đồng nghĩa đã hoàn thành toà
 
 ## 5. Chưa triển khai và hướng tiếp theo
 
-1. Hoàn thiện thực đơn theo nhóm tuổi, duyệt/công bố và dinh dưỡng đầy đủ với nguồn dữ liệu rõ ràng.
-2. Chế biến thực tế/đổi món, ảnh và hồ sơ minh chứng; Parent theo dõi bản công bố.
+1. Nghiệm thu Web và Android với API/PostgreSQL trên môi trường tích hợp. Kiểm tra quyền, dữ liệu và snapshot dinh dưỡng.
+2. Bảo tích hợp migration Serving. Nam hoàn thiện đối chiếu thực đơn/nguồn thực tế, contract đọc phiên bản cũ và API ảnh. Nối UI theo contract đã chốt.
 3. Báo cáo, truy vết nguồn, bản đã duyệt và bản tính lại; thống nhất mẫu báo cáo và người duyệt.
 4. Mở rộng import PDF hoặc thông tin bổ sung khi chốt phạm vi. XLSX hiện nhập họ tên/ngày sinh/giới tính vào lớp Admin chọn; chưa tự tạo/ghép Parent theo SĐT. Không mặc định 100 trẻ = 100 Parent; anh chị em dùng chung tài khoản.
 5. Đăng ký mẫu WhatsApp sản xuất cho tin ngoài cửa sổ hội thoại; xử lý SMS với Twilio. Email, phí/sổ cái, offline ảnh và dashboard nâng cao làm sau; Android đang nghiệm thu các luồng API hiện có.
 
 ## 6. Làm việc chung
 
+- UX Web/Android 17/11/2026: đăng ký phụ huynh hiển thị đúng trạng thái gửi OTP/đăng ký, dùng thời điểm gửi lại từ BE và tự chuyển vào ô nhập mã. Android không bắt chờ khi SĐT sai, báo lỗi cạnh SĐT; timer dừng khi không còn cần. Web có lựa chọn hiện mật khẩu và tiêu đề đăng ký gọn trên điện thoại. Giữ nguyên xác minh OTP, hạn mức và phân quyền BE.
+- Các danh sách/hồ sơ Web có nút thử tải lại tại chỗ khi lỗi kết nối, gồm lớp/trẻ, năm học, tài khoản, suất, ngoại lệ và bữa ăn; form báo không ăn tải lại trẻ mà giữ lý do đang nhập. Trạng thái yêu cầu liên kết phải hiển thị trên màn hình nhỏ, không ẩn như thông tin phụ.
+- Web tách mã theo trang; có trạng thái đang mở và màn hình khôi phục khi tải trang lỗi, giữ menu/phiên để chọn chức năng khác. Build không còn chunk trên 500 kB. Kiểm tra trình duyệt 320/390/768/1280 px với dữ liệu giả; Flutter kiểm tra chữ lớn và bàn phím 320/390/768 px. Web 90 test pass/build pass; Android 362 test pass/analyzer sạch. Chưa nghiệm thu trên thiết bị Android thật trong lượt này. Không gọi nhà cung cấp hoặc ghi DB ứng dụng.
+
+
 - Đồng bộ nhánh 14/11/2026: toàn bộ tip remote main/nam/hung/dat/Bao/mobile/web đã có trong cuong. Merge main bổ sung bộ tài liệu Review 2; giữ giao diện và luồng nghiệp vụ hiện hành. Sửa tích hợp Android để theme/brand và bộ chọn giao diện dùng đúng thành phần chung, không để feature phụ thuộc app composition root. Cấu hình kết nối DB cá nhân nằm trong file local bỏ qua Git.
 - Web bổ sung nguyên liệu/công thức/dinh dưỡng, chi tiết tài khoản lấy từ API, lịch sử xử lý (lọc/phân trang/chi tiết trước-sau/xuất CSV), tra cứu nguồn báo cáo và gửi tin thử sau xác nhận. Android bổ sung lịch sử xử lý với chi tiết và sao chép CSV. Lịch sử/truy vết/tài khoản/gửi thử chỉ Admin; nguyên liệu/công thức dành Admin và Bếp. API chưa có danh sách công thức/báo cáo nên tra cứu theo mã, không tự tạo danh mục giả. Các endpoint tương thích dùng chung UI với bản search, không tạo màn hình trùng. Giữ chuẩn bảng/thẻ, bộ lọc thu gọn, modal/bottom sheet chi tiết; không đưa provider secret hay ghi chú nội bộ lên UI.
 
+
+- Nội dung UI web/Android: bỏ tài khoản demo trên đăng nhập và các ghi chú phát triển/API, tên nhà cung cấp, ưu tiên/dự phòng, sandbox/tester/template. Giữ WhatsApp khi cần chỉ rõ nơi nhận OTP/hướng dẫn; thông báo chỉ nêu kết quả thực tế và bước tiếp theo. Thông báo gửi tin do BE trả về được chuyển thành lời nhắn phù hợp người dùng, không chuyển nguyên chẩn đoán nhà cung cấp. Không thay đổi giới hạn số nhận, quyền, thời gian chờ hoặc cơ chế chuyển kênh khi dọn nội dung.
 
 - Chuẩn rà chất lượng web: nhãn form bọc rõ trong phần tử riêng khi nằm cạnh input/select; props chỉ đọc, danh sách dùng khóa ổn định theo dữ liệu. Kiểm tra quyền trang qua cùng permission map với điều hướng. Thông báo trạng thái dùng output có aria-live; giữ toast lỗi API hiện hành. CSS gom selector trùng và xử lý specificity thay vì thêm !important. Rà cảnh báo Sonar trước khi bàn giao, không tắt rule để bỏ qua lỗi.
 
@@ -218,11 +227,36 @@ theo nhóm tuổi và tỷ trọng (density) là dữ liệu. Danh sách route v
 - Bảo thêm workflow P2-B03 cho restore/build/backend tests, PostgreSQL riêng và TRX. `actionlint` pass. Trên main, 311 pass, 0 fail, 1 skip đo hiệu năng opt-in, với 33/33 case PostgreSQL pass. Hosted CI và mapping 24 case BM04 chưa có kết quả. Việc độc lập tiếp theo là adapter audit cho lịch sử xác nhận tiếp nhận suất đã lưu.
 - Mốc kiểm tra P2 là 22/11 lúc 17:00. Giữ mốc go/no-go 06/12 lúc 17:00 (UTC+7). [Báo cáo tích hợp BE3, bằng chứng kiểm thử và nội dung gửi từng owner](docs/be3-integration-status-2026-11-21.md)
 
+## 25/11/2026 — Merge BE2 và CI vào cuong
+
+- Merge `origin/main` (`07728f1`, gồm CI và báo cáo tích hợp của Bảo) và `origin/nam` (`d67600f`, 3 commit mới) vào `cuong`. Giữ cả mục Kitchen v1.4 và checkpoint 21/11 khi xử lý xung đột continuity. Các nhánh còn lại đã nằm trong lịch sử `cuong`.
+- Build backend qua. Kiểm thử mục tiêu sau merge: 81 qua, 1 lỗi, 0 bỏ qua. Serving unit/SQLite, contract Swagger, khởi động Development, bếp v1.4 và các ca cutoff/worker/tiếp nhận được chọn đều qua. Test model/migration vẫn lỗi vì chưa có migration Serving. Chưa áp migration lên DB vận hành.
+- Còn thiếu: Bảo tích hợp migration Serving và điều phối nghiệm thu PostgreSQL chung. Nam hoàn thiện chống retry đồng thời, đối chiếu thực đơn/nguồn/snapshot, API đọc phiên bản cũ, test HTTP/PG cho Serving và API ảnh. Hùng xác nhận ID/version, bàn giao kiểm thử HTTP/PG của nguồn/thực đơn và nhận bản sửa CSV từ `c4bff51` vào nhánh của mình. UI v1.4 vẫn cần bàn giao theo contract.
+
 ### P2-B03 — Audit xác nhận tiếp nhận suất
 
 - PR #12 đã merge tại `07728f1596d10a40cd5d0afe2bbf4d0cdd45baf8`. `Bao` đang cùng commit với `origin/main`. Backend CI của PR và main đã pass. SonarCloud Quality Gate còn fail với hai finding `yaml:S2068` ở cấu hình mật khẩu PostgreSQL dành cho CI, dòng 23 và 52. Bảo phụ trách xử lý riêng. [Backend CI trên main](https://github.com/AliceAlicek2304/MealTrace/actions/runs/44911236871) · [SonarCloud](https://sonarcloud.io/dashboard?id=AliceAlicek2304_MealTrace&branch=main)
 - Adapter hiển thị mỗi bản ghi xác nhận suất đã lưu dưới dạng một sự kiện `kitchen.settlement.acknowledge`. Sự kiện dùng thời điểm đã lưu và actor có GUID hợp lệ. `after` chỉ gồm `id`, `mealDayId` và `count`. Danh sách, chi tiết, timeline và CSV dành cho Admin loại token, tên lưu kèm và ghi chú riêng tư. [Adapter](be/src/MealTrace.Infrastructure/Persistence/Audit/PortionAuditSources.cs)
 - Bộ test mục tiêu pass 64/64. Toàn bộ backend pass 314, fail 0, skip 1 ca đo hiệu năng opt-in. PostgreSQL 18.6 biệt lập pass 34/34 ca PostgreSQL, gồm retry trả cùng bản ghi và chỉ có một sự kiện audit. P2-B01 và P2-B02 vẫn chờ bàn giao schema và serving đã lưu. [Test audit xác nhận suất](be/tests/MealTrace.Api.Tests/SettlementAcknowledgementAuditTests.cs)
+
+## 27/11/2026 — Đồng bộ Nam, Hùng và Bảo vào cuong
+
+- `nam` `93e37a8`: thêm kiểm tra phiên/lớp/snapshot, chống bản ghi trùng và correction đồng thời, giữ phiên bản cũ trong DB, chỉ Bếp được ghi, Admin xem. Thêm test HTTP/PG cho chia nguồn 600/400, retry, correction, snapshot cũ, chuyển lớp 07:15 sau cutoff 07:00 và worker chạy 08:00. Contract ảnh tách `syncState` và `reviewState`; chưa triển khai API ảnh.
+- `hung` `6e2a588`: thêm ba ca HTTP nguồn thực tế, gồm đọc lịch sử sau correction và race hai correction cùng bản trước, có kiểm thử PostgreSQL. Bản sửa Swagger CSV đã đồng nhất với `cuong`. `Bao` `a9c1ae9`: thêm audit xác nhận tiếp nhận suất và thông tin đăng nhập PostgreSQL tạm trong CI.
+- Build qua. Bộ test backend mục tiêu 123 qua, 1 lỗi, 0 bỏ qua, gồm toàn bộ 11 ServingIntegrationTests, 3 KitchenSourceHttpTests và 3 SettlementAcknowledgementAuditTests qua. Test đối chiếu EF model/migration vẫn lỗi vì migration Serving chưa có. Các ca PG dùng schema test biệt lập tạo từ model, chưa kiểm chứng đường nâng cấp bằng migration.
+- Bảo tích hợp migration. Nam cần đối chiếu thực đơn công bố và source-entry version thực tế (test mới dùng ID mẫu), cùng API trả version ID và chi tiết lịch sử sau tải lại, sau đó bàn giao triển khai ảnh. Phạm vi Cường hiện là Web FE: có thể nối nguồn/danh mục, thực đơn, duyệt/công bố, dự trù và thực đơn phụ huynh; Serving/ảnh chờ contract và môi trường chạy được.
+
+## 27/11/2026 — Web FE nguồn nguyên liệu, thực đơn và dự trù
+
+- Bếp/Admin có danh mục nhà cung cấp, phiếu nguồn, tạo và điều chỉnh theo phiên bản, lịch sử và phân trang. Chọn nguyên liệu, phiên bản nhà cung cấp và công thức từ danh mục hiện có. Luồng thực đơn theo phiên ăn: lưu nháp, tạo bản mới và gửi duyệt; chỉ Admin có thao tác duyệt/từ chối/công bố. Bản đã công bố vẫn hiển thị cho phụ huynh khi có bản nháp mới.
+- Dinh dưỡng tách dữ liệu công bố và tính lại, hiển thị khoảng tham chiếu/dữ liệu chưa có theo phản hồi. Dự trù theo một phiên ăn đã công bố, chọn lớp hoặc tất cả lớp, đối chiếu snapshot trước khi tạo và tải CSV qua API. Snapshot cũ trả 409 bắt buộc tải lại rồi đối chiếu bản mới. Phụ huynh chọn trẻ đã liên kết và khoảng ngày tối đa 62 ngày, xem món và dinh dưỡng công bố.
+- Web 100/100 test, build production qua. Kiểm tra trình duyệt với API fixture ở 320/390/768/1280 px, table/dialog không tràn ngang và nút thao tác cùng hàng. Chưa chạy nghiệm thu Web nối DB thật trong lượt này. Serving, API ảnh và migration giữ theo bàn giao BE2/BE3.
+
+## 27/11/2026 — Android nối luồng BE1 v1.4
+
+- Bếp/Admin quản lý nhà cung cấp, phiếu nguồn và lịch sử. Thực đơn chọn phiên ăn và bản công thức từ danh mục, tạo/sửa bản nháp và gửi duyệt. Duyệt, từ chối có lý do và công bố là thao tác Admin. Phụ huynh xem bản công bố của trẻ đã liên kết theo khoảng ngày.
+- Android xem dinh dưỡng công bố/tính lại theo bản và mốc giờ Việt Nam; thiếu dữ liệu hiển thị Chưa có. Dự trù dùng snapshot hiện hành và phải tải lại khi gặp xung đột; CSV sao chép theo thao tác hiện có của Android. Danh sách dùng thẻ, thông tin phụ mở riêng và nhóm nút chuyển thành menu khi thiếu chỗ.
+- Flutter 393 ca qua, analyzer sạch và build APK debug thành công. Widget tests dùng dữ liệu thử qua lớp HTTP ở 320/390/768 px. Test hợp đồng đối chiếu HTTP method/path hai chiều, giữ sáu route chưa bàn giao hoặc ngoài phạm vi Web parity: bốn Serving và hai route quản trị khoảng tham chiếu. API ảnh chưa có. Chưa nghiệm thu thiết bị thật hoặc dữ liệu PostgreSQL nối từ app.
 
 ## 2026-11-27 — Tích hợp PostgreSQL và kiểm chứng BE3
 
@@ -235,3 +269,15 @@ theo nhóm tuổi và tỷ trọng (density) là dữ liệu. Danh sách route v
 - **CI và P3-B03 PARTIAL.** SonarCloud Quality Gate OK trên main và PR #13/#14. Đã đọc TRX hosted của main (314 / 0 / 1) và PR #13 (332 / 0 / 1 ở đầu Hùng tại lượt CI). Đối chiếu sơ bộ BM04 §8 cho thấy W04-02 có bằng chứng CI qua `PortionAmendmentTests.ConcurrentApprovalsOfDifferentRequestsOnSameSourceHaveOneWinner`. W01-02 có test duyệt và thu hồi liên kết trong TRX main. W02-03 có test nguồn/correction PostgreSQL trên CI PR #13. W05-01 chỉ có bằng chứng cục bộ Nam với GUID mẫu, W06-05 mới có phần audit. Chưa xác minh đủ 30 case và 24 case CI, 6 demo chính và 6 demo ngoại lệ, performance hoặc zero Critical/High. Cường và Đạt giữ nguyên SHA của mốc 21/11, chưa có evidence thiết bị và nghiệm thu WF-01/WF-05 mới. [CI main](https://github.com/AliceAlicek2304/MealTrace/actions/runs/45877197818) · [CI PR #13](https://github.com/AliceAlicek2304/MealTrace/actions/runs/45595589212) · [Ledger](docs/backend-task-assignment-phase3-v1.4.md#7-ledger-bm04--30-unique-cases-24-ci)
 - **Web trên merge ref của PR #13.** Local Vitest pass 84 / 0 / 0 và build pass có cảnh báo bundle vượt 500 kB. Kết quả này là regression trên archive, chưa có replay WF-01 trên staging.
 - **P2-B02, P3-B01 và P3-B02 BLOCKED.** Cần graph nguồn thực đã tích hợp trước khi lưu draft hoặc tạo As-Approved. Reviewer vẫn cần chốt quy tắc approve khi thiếu nguồn và phạm vi Inspector. Grant hiện tại lưu ngày hết hạn và thông tin cấp quyền, chưa biểu diễn phạm vi báo cáo theo kỳ/lớp. Mục tiêu RC 04/12 17:00 (UTC+7) có rủi ro. Gate 06/12 17:00 giữ nguyên theo yêu cầu.
+
+## 27/11/2026 — Đồng bộ cập nhật BE3 sau bản Web/Android
+
+- Nhập `main` `e1a01e6`, `Bao` `ce0ced2` và `nam` `a0166d6` vào `cuong`. Giữ cả ghi chú Web/Android lẫn checkpoint BE3 trong xung đột continuity. Có audit phiên bản dinh dưỡng/công thức, script diễn tập migration bằng PostgreSQL biệt lập và cập nhật CI. Đầu Nam chỉ nhập main, không có thay đổi nghiệp vụ mới.
+- Build backend qua, 66/67 test mục tiêu qua gồm audit trên SQLite/PostgreSQL và Swagger, 0 skip. Ca còn lỗi là model/migration vì Serving chưa có migration. Script diễn tập qua kiểm tra cú pháp PowerShell. Hợp đồng Android 22/22 qua. Không áp migration lên DB từ lượt đồng bộ này.
+
+## 02/12/2026 — Tích hợp Serving và ảnh minh chứng
+
+- Tích hợp `nam` tại `65d7919` sau khi `main` có `ServingVersionGraph`. Migration bổ sung `ServingPhotoEvidence` tạo bảng ảnh và lịch sử duyệt. Đã thử nâng cấp từ migration cũ, quay lại và áp lại trên PostgreSQL tạm.
+- Android Bếp ghi nhận thực dùng theo món và theo nguồn, điều chỉnh theo phiên bản và mở hồ sơ theo phiên/lớp. Ảnh chụp vào vùng riêng của app. Hàng đợi giữ mã ảnh, checksum, giờ chụp và phiên bản phục vụ khi gửi lại sau mất mạng.
+- Web Admin có danh sách chờ phân trang, tải ảnh riêng để xem trước và duyệt theo phiên bản. Phụ huynh Web/Android xem ảnh đã duyệt của trẻ còn liên kết. Hợp đồng xem trước và tra cứu nằm trong [Photo API](docs/photo-api-contract-v1.4.md).
+- Nghiệm thu Android qua test widget, HTTP giả lập và build debug. Ca chụp thật ở chế độ máy bay, đóng/mở app rồi kết nối lại cần điện thoại Android.

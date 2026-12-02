@@ -263,10 +263,10 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ReferenceDate");
 
+                    b.HasIndex("SupplierRevisionId");
+
                     b.HasIndex("SourceEntryId", "Version")
                         .IsUnique();
-
-                    b.HasIndex("SupplierRevisionId");
 
                     b.ToTable("IngredientSourceEntryVersions", t =>
                         {
@@ -751,10 +751,10 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("RecipeVersionId");
+
                     b.HasIndex("MenuVersionId", "RecipeVersionId")
                         .IsUnique();
-
-                    b.HasIndex("RecipeVersionId");
 
                     b.ToTable("MenuItems", t =>
                         {
@@ -879,13 +879,13 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("MenuId", "Version")
-                        .IsUnique();
-
                     b.HasIndex("PriorVersionId")
                         .IsUnique();
 
                     b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("MenuId", "Version")
+                        .IsUnique();
 
                     b.ToTable("MenuVersions", t =>
                         {
@@ -958,12 +958,12 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AgeGroup", "Nutrient");
-
                     b.HasIndex("RecordedByUserId");
 
                     b.HasIndex("SupersedesId")
                         .IsUnique();
+
+                    b.HasIndex("AgeGroup", "Nutrient");
 
                     b.ToTable("NutrientReferenceRanges", t =>
                         {
@@ -1482,6 +1482,144 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Servings");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.ServingPhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CapturedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("CapturedAtOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid>("ClientPhotoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ClockSkewFlagged")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("ExifStripped")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("OriginalSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("OriginalSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReviewReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ReviewState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("ReviewVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ServedSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("ServedSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("ServingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ServingVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("StorageState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("SyncState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("UploadedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ObjectKey")
+                        .IsUnique();
+
+                    b.HasIndex("ServingVersionId");
+
+                    b.HasIndex("ReviewState", "StorageState");
+
+                    b.HasIndex("ServingId", "ClientPhotoId")
+                        .IsUnique();
+
+                    b.ToTable("ServingPhotos");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.ServingPhotoReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("ReviewVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ServingPhotoId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ServingPhotoId", "ReviewVersion")
+                        .IsUnique();
+
+                    b.ToTable("ServingPhotoReviews");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.ServingVersion", b =>
@@ -2621,6 +2759,36 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.Navigation("MealDay");
                 });
 
+            modelBuilder.Entity("MealTrace.Domain.Entities.ServingPhoto", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.Serving", "Serving")
+                        .WithMany()
+                        .HasForeignKey("ServingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.ServingVersion", "ServingVersion")
+                        .WithMany()
+                        .HasForeignKey("ServingVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Serving");
+
+                    b.Navigation("ServingVersion");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.ServingPhotoReview", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.ServingPhoto", "ServingPhoto")
+                        .WithMany("Reviews")
+                        .HasForeignKey("ServingPhotoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ServingPhoto");
+                });
+
             modelBuilder.Entity("MealTrace.Domain.Entities.ServingVersion", b =>
                 {
                     b.HasOne("MealTrace.Domain.Entities.ServingVersion", null)
@@ -2883,6 +3051,11 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("MealTrace.Domain.Entities.Serving", b =>
                 {
                     b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.ServingPhoto", b =>
+                {
+                    b.Navigation("Reviews");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.ServingVersion", b =>

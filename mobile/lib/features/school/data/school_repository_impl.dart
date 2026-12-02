@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../domain/school_models.dart';
 
@@ -10,6 +11,89 @@ class ApiRoute {
 }
 
 const schoolRoutes = <SchoolOperation, ApiRoute>{
+  SchoolOperation.suppliers: ApiRoute('GET', '/kitchen/suppliers'),
+  SchoolOperation.supplierHistory: ApiRoute(
+    'GET',
+    '/kitchen/suppliers/{id}/history',
+  ),
+  SchoolOperation.createSupplier: ApiRoute('POST', '/kitchen/suppliers'),
+  SchoolOperation.reviseSupplier: ApiRoute(
+    'POST',
+    '/kitchen/suppliers/{id}/versions',
+  ),
+  SchoolOperation.sourceReceipts: ApiRoute(
+    'GET',
+    '/kitchen/ingredient-source-entries',
+  ),
+  SchoolOperation.sourceHistory: ApiRoute(
+    'GET',
+    '/kitchen/ingredient-source-entries/{id}/history',
+  ),
+  SchoolOperation.createSourceReceipt: ApiRoute(
+    'POST',
+    '/kitchen/ingredient-source-entries',
+  ),
+  SchoolOperation.reviseSourceReceipt: ApiRoute(
+    'POST',
+    '/kitchen/ingredient-source-entries/{id}/versions',
+  ),
+  SchoolOperation.recipeCatalog: ApiRoute('GET', '/kitchen/recipes'),
+  SchoolOperation.recipeVersions: ApiRoute(
+    'GET',
+    '/kitchen/recipes/{id}/versions',
+  ),
+  SchoolOperation.menus: ApiRoute('GET', '/kitchen/menus'),
+  SchoolOperation.menuDetail: ApiRoute('GET', '/kitchen/menus/{id}'),
+  SchoolOperation.menuHistory: ApiRoute('GET', '/kitchen/menus/{id}/history'),
+  SchoolOperation.createMenu: ApiRoute('POST', '/kitchen/menus'),
+  SchoolOperation.reviseMenu: ApiRoute('POST', '/kitchen/menus/{id}/versions'),
+  SchoolOperation.submitMenu: ApiRoute('POST', '/kitchen/menus/{id}/submit'),
+  SchoolOperation.reviewMenu: ApiRoute('POST', '/admin/menus/{id}/review'),
+  SchoolOperation.publishMenu: ApiRoute('POST', '/admin/menus/{id}/publish'),
+  SchoolOperation.menuNutrition: ApiRoute(
+    'GET',
+    '/kitchen/menus/{id}/nutrition',
+  ),
+  SchoolOperation.parentMenus: ApiRoute(
+    'GET',
+    '/parent/students/{studentId}/menus',
+  ),
+  SchoolOperation.createServing: ApiRoute('POST', '/kitchen/servings'),
+  SchoolOperation.servingLookup: ApiRoute('GET', '/kitchen/servings/lookup'),
+  SchoolOperation.servingDetail: ApiRoute('GET', '/kitchen/servings/{id}'),
+  SchoolOperation.correctServing: ApiRoute(
+    'POST',
+    '/kitchen/servings/{id}/versions',
+  ),
+  SchoolOperation.servingHistory: ApiRoute(
+    'GET',
+    '/kitchen/servings/{id}/history',
+  ),
+  SchoolOperation.uploadServingPhoto: ApiRoute(
+    'POST',
+    '/kitchen/servings/{id}/photos',
+  ),
+  SchoolOperation.servingPhoto: ApiRoute('GET', '/kitchen/photos/{id}'),
+  SchoolOperation.parentPhotos: ApiRoute(
+    'GET',
+    '/parent/students/{studentId}/photos',
+  ),
+  SchoolOperation.parentPhotoContent: ApiRoute(
+    'GET',
+    '/parent/students/{studentId}/photos/{photoId}/content',
+  ),
+  SchoolOperation.createEstimate: ApiRoute(
+    'POST',
+    '/kitchen/ingredient-estimates',
+  ),
+  SchoolOperation.estimate: ApiRoute(
+    'GET',
+    '/kitchen/ingredient-estimates/{id}',
+  ),
+  SchoolOperation.estimateCsv: ApiRoute(
+    'GET',
+    '/kitchen/ingredient-estimates/{id}/export',
+  ),
   SchoolOperation.auditLogs: ApiRoute('GET', '/admin/audit-logs'),
   SchoolOperation.auditDetail: ApiRoute('GET', '/admin/audit-logs/{id}'),
   SchoolOperation.auditEntity: ApiRoute(
@@ -204,6 +288,7 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
 };
 
 const arrayOperations = {
+  SchoolOperation.servingHistory,
   SchoolOperation.kitchenHistory,
   SchoolOperation.parentLinkClasses,
   SchoolOperation.reviewLinkClasses,
@@ -216,6 +301,10 @@ const arrayOperations = {
   SchoolOperation.calendarHistory,
 };
 const pagedOperations = {
+  SchoolOperation.suppliers,
+  SchoolOperation.sourceReceipts,
+  SchoolOperation.recipeCatalog,
+  SchoolOperation.menus,
   SchoolOperation.ingredients,
   SchoolOperation.kitchenSettlements,
   SchoolOperation.studentImportHistory,
@@ -234,6 +323,27 @@ const pagedOperations = {
 };
 
 List<String> queryFields(SchoolOperation operation) => switch (operation) {
+  SchoolOperation.suppliers ||
+  SchoolOperation.recipeCatalog => ['search', 'page', 'pageSize'],
+  SchoolOperation.sourceReceipts => [
+    'ingredientId',
+    'from',
+    'to',
+    'page',
+    'pageSize',
+  ],
+  SchoolOperation.menus => ['from', 'to', 'page', 'pageSize'],
+  SchoolOperation.menuDetail => ['version'],
+  SchoolOperation.menuNutrition => [
+    'version',
+    'mode',
+    'ageGroup',
+    'validAt',
+    'knownAt',
+  ],
+  SchoolOperation.parentMenus || SchoolOperation.parentPhotos => ['from', 'to'],
+  SchoolOperation.servingLookup => ['mealDayId', 'classId'],
+  SchoolOperation.estimateCsv => ['format'],
   SchoolOperation.auditLogs ||
   SchoolOperation.auditEntity ||
   SchoolOperation.auditExport => [
@@ -334,7 +444,27 @@ class SchoolRepositoryImpl implements SchoolRepository {
         operation == SchoolOperation.previewStudentImport ||
         operation == SchoolOperation.confirmStudentImport;
     final http.BaseRequest request;
-    if (uploading) {
+    if (operation == SchoolOperation.uploadServingPhoto) {
+      final bytes = input['fileBytes'];
+      final metadata = input['metadata'];
+      if (bytes is! List<int> ||
+          bytes.isEmpty ||
+          bytes.length > servingPhotoMaxBytes ||
+          metadata is! Map) {
+        throw const SchoolFailure('Ảnh minh chứng không hợp lệ.', status: 400);
+      }
+      request = http.MultipartRequest(route.method, uri)
+        ..fields['metadata'] = jsonEncode(metadata)
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
+            filename: metadata['contentType'] == 'image/png'
+                ? 'photo.png'
+                : 'photo.jpg',
+          ),
+        );
+    } else if (uploading) {
       final bytes = input['fileBytes'];
       final filename = input['fileName']?.toString() ?? '';
       if (bytes is! List<int> ||
@@ -363,14 +493,18 @@ class SchoolRepositoryImpl implements SchoolRepository {
       }
       request = regular;
     }
+    final imageRequest = operation == SchoolOperation.parentPhotoContent;
+    if (imageRequest || operation == SchoolOperation.uploadServingPhoto) {
+      request.followRedirects = false;
+    }
     request.headers.addAll({
       'Authorization': 'Bearer $token',
-      'Accept': 'application/json',
+      'Accept': imageRequest ? 'image/jpeg, image/png' : 'application/json',
     });
     try {
       final response = await _client
           .send(request)
-          .then(http.Response.fromStream)
+          .then(imageRequest ? _readPrivatePhoto : http.Response.fromStream)
           .timeout(const Duration(seconds: 20));
       if (_closed || _token() != token) {
         throw const SchoolFailure(
@@ -386,9 +520,17 @@ class SchoolRepositoryImpl implements SchoolRepository {
           409 =>
             'Dữ liệu vừa thay đổi hoặc đã tồn tại. Tải lại trước khi thao tác.',
           400 || 422 => _businessError(response.body),
+          413 => 'Ảnh vượt quá 10 MB.',
           429 => 'Thao tác quá nhanh. Vui lòng chờ và thử lại.',
           _ => 'Máy chủ chưa xử lý được yêu cầu. Vui lòng thử lại.',
         }, status: response.statusCode);
+      }
+      if (imageRequest) {
+        return SchoolResult(
+          summary: SchoolRecord({}),
+          records: [],
+          bytes: response.bodyBytes,
+        );
       }
       if (response.statusCode == 204 || response.body.isEmpty) {
         if (route.method == 'GET') {
@@ -396,7 +538,8 @@ class SchoolRepositoryImpl implements SchoolRepository {
         }
         return SchoolResult(summary: SchoolRecord({}), records: []);
       }
-      if (operation == SchoolOperation.auditExport) {
+      if (operation == SchoolOperation.auditExport ||
+          operation == SchoolOperation.estimateCsv) {
         return SchoolResult(
           summary: SchoolRecord({'csv': utf8.decode(response.bodyBytes)}),
           records: [],
@@ -462,6 +605,29 @@ class SchoolRepositoryImpl implements SchoolRepository {
     } on TypeError {
       throw const SchoolFailure('Dữ liệu phản hồi không hợp lệ.');
     }
+  }
+
+  static Future<http.Response> _readPrivatePhoto(
+    http.StreamedResponse response,
+  ) async {
+    final successful = response.statusCode >= 200 && response.statusCode < 300;
+    final contentType = response.headers['content-type']?.split(';').first;
+    final maxBytes = successful ? servingPhotoMaxBytes : 16384;
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream) {
+      if (bytes.length + chunk.length > maxBytes) throw const FormatException();
+      bytes.add(chunk);
+    }
+    if (successful &&
+        (bytes.isEmpty ||
+            (contentType != 'image/jpeg' && contentType != 'image/png'))) {
+      throw const FormatException();
+    }
+    return http.Response.bytes(
+      bytes.takeBytes(),
+      response.statusCode,
+      headers: response.headers,
+    );
   }
 
   static SchoolRecord _record(Object? value) {
