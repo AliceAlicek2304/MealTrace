@@ -140,7 +140,7 @@ function isWithin(root, path) {
 
 function isFilePart(part) {
   const stem = part.split('.', 1)[0].trimEnd()
-  return !/[\\/<>:"|?*\x00-\x1f]|[. ]$/.test(part) &&
+  return !/(?:[\\/<>:"|?*\x00-\x1f]|[. ]$)/.test(part) &&
     !/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])$/i.test(stem)
 }
 
@@ -151,7 +151,7 @@ function workspaceParts(root, path) {
   for (const part of parts) {
     if (!isFilePart(part)) throw new Error('Invalid BM04 path')
   }
-  return parts
+  return parts.map(part => basename(part))
 }
 
 async function findWorkspacePath(root, parts, pathError) {
@@ -164,7 +164,7 @@ async function findWorkspacePath(root, parts, pathError) {
       error.code = 'ENOENT'
       throw error
     }
-    current = await realpath(join(current, match.name))
+    current = await realpath(join(current, basename(match.name)))
     if (!isWithin(root, current)) throw new Error(pathError)
   }
   if (current === root) throw new Error(pathError)
