@@ -67,7 +67,9 @@ jobs:
           fi
           port="${BASH_REMATCH[1]}"
           PGPASSWORD="$pg_auth_token" \
-            MEALTRACE_TEST_CONNECTION="Host=127.0.0.1;Port=$port;Database=$POSTGRES_DB;Username=$POSTGRES_USER" \
+            MEALTRACE_TEST_DATABASE="$POSTGRES_DB" \
+            MEALTRACE_TEST_USER="$POSTGRES_USER" \
+            MEALTRACE_TEST_CONNECTION="Host=127.0.0.1;Port=$port;Database=$POSTGRES_DB;Username=$POSTGRES_USER;Password=$pg_auth_token;Pooling=false;SSL Mode=Disable" \
             dotnet test be/MealTrace.sln --configuration Release --no-build --no-restore \
               --logger "trx;LogFileName=backend.trx" \
               --logger "console;verbosity=normal" \
