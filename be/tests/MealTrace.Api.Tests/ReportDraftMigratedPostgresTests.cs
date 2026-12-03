@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MealTrace.Application.Dtos.Kitchen;
+using MealTrace.Application.Dtos.Meals;
 using MealTrace.Application.Features.Reports.Draft;
 using MealTrace.Domain.Entities;
 using MealTrace.Domain.Security;
@@ -54,6 +55,8 @@ public sealed class ReportDraftMigratedPostgresTests
         private readonly string _connection;
         private readonly string _jwt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
         private readonly Barrier _barrier;
+        private readonly string _photoStorageRoot = Path.Combine(Path.GetTempPath(), "mealtrace-migrated-photos", Guid.NewGuid().ToString("N"));
+        public string PhotoStorageRoot => _photoStorageRoot;
         private readonly Dictionary<string, string?> _priorEnvironment = new();
         public MigratedFactory(Barrier barrier)
         {
@@ -76,7 +79,8 @@ public sealed class ReportDraftMigratedPostgresTests
                 ["ConnectionStrings__MealTrace"] = _connection,
                 ["Jwt__Key"] = _jwt,
                 ["Jwt__Issuer"] = "MealTrace.Api.Tests",
-                ["Jwt__Audience"] = "MealTrace.Api.Tests"
+                ["Jwt__Audience"] = "MealTrace.Api.Tests",
+                ["PhotoStorage__RootPath"] = _photoStorageRoot
             })
             {
                 _priorEnvironment[pair.Key] = Environment.GetEnvironmentVariable(pair.Key);
@@ -89,8 +93,12 @@ public sealed class ReportDraftMigratedPostgresTests
             finally
             {
                 if (disposing)
+                {
                     foreach (var pair in _priorEnvironment)
                         Environment.SetEnvironmentVariable(pair.Key, pair.Value);
+                    if (Directory.Exists(_photoStorageRoot))
+                        Directory.Delete(_photoStorageRoot, recursive: true);
+                }
             }
         }
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -99,7 +107,8 @@ public sealed class ReportDraftMigratedPostgresTests
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string,string?>
             {
                 ["ConnectionStrings:MealTrace"] = _connection, ["Jwt:Key"] = _jwt,
-                ["Jwt:Issuer"] = "MealTrace.Api.Tests", ["Jwt:Audience"] = "MealTrace.Api.Tests"
+                ["Jwt:Issuer"] = "MealTrace.Api.Tests", ["Jwt:Audience"] = "MealTrace.Api.Tests",
+                ["PhotoStorage:RootPath"] = _photoStorageRoot
             }));
             builder.ConfigureServices(services =>
             {
@@ -114,12 +123,23 @@ public sealed class ReportDraftMigratedPostgresTests
         Guid MenuVersionId, Guid PlannedRecipeId, Guid ActualRecipeId, Guid IngredientId, Guid SourceEntryId,
         Guid SourceV1, Guid Source2, Guid SupplierId, Guid SupplierV1);
 
+    private static async Task AssertUnifiedMigrationsAsync(MealTraceDbContext db)
+    {
+        var known = db.Database.GetMigrations().OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Assert.Contains("20261130192444_ServingGraphIntegrityConstraints", known);
+        Assert.Contains("20261202122951_ServingPhotoEvidence", known);
+        var applied = (await db.Database.GetAppliedMigrationsAsync())
+            .OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Assert.Equal(known, applied);
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+    }
+
     private static async Task<Seed> SeedAsync(MigratedFactory factory)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
         Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", db.Database.ProviderName);
-        Assert.Equal(25, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        await AssertUnifiedMigrationsAsync(db);
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
         foreach (var role in RoleNames.All)
             if (!await roles.RoleExistsAsync(role)) Assert.True((await roles.CreateAsync(new IdentityRole<Guid>(role))).Succeeded);
@@ -417,7 +437,7 @@ public sealed class ReportDraftMigratedPostgresTests
         {
             var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
             Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", db.Database.ProviderName);
-            Assert.Equal(25, (await db.Database.GetAppliedMigrationsAsync()).Count());
+            await AssertUnifiedMigrationsAsync(db);
             var versions = await db.ServingVersions.AsNoTracking()
                 .Where(x => x.ServingId == v1.Id).OrderBy(x => x.Version).ToListAsync();
             Assert.Equal(2, versions.Count);
@@ -445,6 +465,76 @@ public sealed class ReportDraftMigratedPostgresTests
         Assert.Equal(2, use.GetProperty("allocations").GetArrayLength());
         Assert.Equal("UNCALCULATED", use.GetProperty("nutritionStatus").GetString());
     }
+    [PostgresFact]
+    public async Task MigratedPublicPhoto_UploadReplayReviewAndPrivateContent()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        var bytes = PhotoEvidenceTests.BuildTestJpeg(includeApp1Exif: true);
+        var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var clientPhotoId = Guid.NewGuid();
+        var capturedAt = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7));
+
+        using (var anonymous = await PhotoEvidenceTests.UploadPhotoAsync(client, seed.ServingId,
+            seed.ServingV1, clientPhotoId, capturedAt, sha, "image/jpeg", bytes))
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        await Authorize(client, seed.KitchenEmail, seed.Password);
+        using (var wrongVersion = await PhotoEvidenceTests.UploadPhotoAsync(client, seed.ServingId,
+            Guid.NewGuid(), Guid.NewGuid(), capturedAt, sha, "image/jpeg", bytes))
+            Assert.Equal(HttpStatusCode.BadRequest, wrongVersion.StatusCode);
+
+        using var upload = await PhotoEvidenceTests.UploadPhotoAsync(client, seed.ServingId,
+            seed.ServingV1, clientPhotoId, capturedAt, sha, "image/jpeg", bytes);
+        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        var created = (await upload.Content.ReadFromJsonAsync<PhotoUploadResponse>())!;
+        Assert.Equal(clientPhotoId, created.ClientPhotoId);
+        Assert.Equal(seed.ServingV1, created.ServingVersionId);
+        Assert.Equal("SYNCED", created.SyncState);
+        Assert.Equal("PENDING_REVIEW", created.ReviewState);
+
+        using (var retry = await PhotoEvidenceTests.UploadPhotoAsync(client, seed.ServingId,
+            seed.ServingV1, clientPhotoId, capturedAt, sha, "image/jpeg", bytes))
+        {
+            Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+            Assert.Equal(created.Id, (await retry.Content.ReadFromJsonAsync<PhotoUploadResponse>())!.Id);
+        }
+        var detail = await client.GetFromJsonAsync<PhotoDetailResponse>($"/api/kitchen/photos/{created.Id}");
+        Assert.NotNull(detail);
+        Assert.True(detail.ExifStripped);
+        Assert.Equal(seed.ServingId, detail.ServingId);
+        Assert.Single(Directory.GetFiles(factory.PhotoStorageRoot, "*", SearchOption.AllDirectories));
+
+        await Authorize(client, seed.Email, seed.Password);
+        using (var forbidden = await PhotoEvidenceTests.UploadPhotoAsync(client, seed.ServingId,
+            seed.ServingV1, Guid.NewGuid(), capturedAt, sha, "image/jpeg", bytes))
+            Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        var pending = await client.GetFromJsonAsync<PendingPhotoPage>("/api/admin/photos");
+        Assert.NotNull(pending);
+        Assert.Contains(pending.Items, x => x.Id == created.Id);
+
+        using var review = await client.PostAsJsonAsync($"/api/admin/photos/{created.Id}/review",
+            new ReviewPhotoRequest("approve", 1, null));
+        Assert.Equal(HttpStatusCode.OK, review.StatusCode);
+        var reviewed = (await review.Content.ReadFromJsonAsync<PhotoReviewResponse>())!;
+        Assert.Equal("APPROVED", reviewed.ReviewState);
+        Assert.Equal(2, reviewed.ReviewVersion);
+        using var content = await client.GetAsync($"/api/admin/photos/{created.Id}/content");
+        Assert.Equal(HttpStatusCode.OK, content.StatusCode);
+        Assert.Equal("image/jpeg", content.Content.Headers.ContentType?.MediaType);
+        Assert.NotEmpty(await content.Content.ReadAsByteArrayAsync());
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+        await AssertUnifiedMigrationsAsync(db);
+        var persisted = await db.ServingPhotos.SingleAsync(x => x.Id == created.Id);
+        Assert.Equal(seed.ServingV1, persisted.ServingVersionId);
+        Assert.Equal("APPROVED", persisted.ReviewState);
+        Assert.Equal(2, persisted.ReviewVersion);
+        Assert.Single(await db.ServingPhotoReviews.Where(x => x.ServingPhotoId == created.Id).ToListAsync());
+    }
+
     private static async Task<string> GetMealType(MigratedFactory factory, Guid dayId)
     {
         using var scope = factory.Services.CreateScope();
