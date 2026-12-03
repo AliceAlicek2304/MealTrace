@@ -15,7 +15,13 @@ internal sealed class ServingVersionConfiguration : IEntityTypeConfiguration<Ser
         builder.Property(x => x.ResponsibleStaffId).HasMaxLength(64);
         builder.Property(x => x.CorrectionReason).HasMaxLength(500);
         builder.Property(x => x.RequestPayloadHash).HasMaxLength(64);
+        builder.HasOne<MenuVersion>().WithMany().HasForeignKey(x => x.MenuVersionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<PortionSettlement>().WithMany().HasForeignKey(x => x.SettlementId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ServingVersion>().WithMany().HasForeignKey(x => x.PriorVersionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ServingVersion>().WithMany()
+            .HasPrincipalKey(x => new { x.ServingId, x.Id })
+            .HasForeignKey(x => new { x.ServingId, x.PriorVersionId })
+            .OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => x.PriorVersionId).IsUnique().HasFilter("\"PriorVersionId\" IS NOT NULL");
         builder.HasMany(x => x.Dishes).WithOne(x => x.ServingVersion).HasForeignKey(x => x.ServingVersionId).OnDelete(DeleteBehavior.Restrict);
     }

@@ -17,8 +17,8 @@ namespace MealTrace.Api.Tests;
 ///          of the SAME IngredientId as its IngredientUse, and that receipt version must reach an existing
 ///          SupplierRevisionId.
 ///
-/// SourceAllocation.SourceEntryVersionId and ServingVersion.MenuVersionId are plain Guids with no database FK
-/// (as in Nam's schema), so these relations are enforced by the checks below, not by the database.
+/// Database FKs enforce referenced menu/source-version existence. Published state, MealDay matching,
+/// and source-to-ingredient ownership still require the joined checks below.
 /// </summary>
 public sealed class ServingValidationTests : IDisposable
 {
@@ -103,13 +103,26 @@ public sealed class ServingValidationTests : IDisposable
     }
 
     [Fact]
-    public void UnknownMenuVersionId_IsRejected()
+    public void UnknownMenuVersionId_IsRejectedByForeignKey()
     {
-        Seeded seed;
-        using (var db = CreateDbContext()) seed = Seed(db, new SeedOptions(ServingPointsAtUnknownMenuVersion: true));
+        using var db = CreateDbContext();
+        var seed = Seed(db);
+        var current = db.ServingVersions.Single(x => x.Id == seed.ServingVersionId);
+        db.ServingVersions.Add(new ServingVersion
+        {
+            ServingId = seed.ServingId,
+            Version = current.Version + 1,
+            PriorVersionId = current.Id,
+            MenuVersionId = Guid.NewGuid(),
+            SettlementId = current.SettlementId,
+            SnapshotToken = current.SnapshotToken,
+            ResponsibleStaffId = "kitchen-01"
+        });
 
+        var exception = Assert.Throws<DbUpdateException>(() => db.SaveChanges());
+        Assert.Equal(787, Assert.IsType<SqliteException>(exception.InnerException).SqliteExtendedErrorCode);
         using var read = CreateDbContext();
-        Assert.Equal(MenuVersionMissing, Assert.Single(ValidatePublishedMenu(read, seed.ServingVersionId)));
+        Assert.Single(read.ServingVersions);
     }
 
     // ───────────── Check 2: IngredientId ↔ SourceEntryVersionId ↔ SupplierRevisionId ─────────────
@@ -153,16 +166,23 @@ public sealed class ServingValidationTests : IDisposable
     }
 
     [Fact]
-    public void AllocationToUnknownSourceEntryVersion_IsRejected()
+    public void AllocationToUnknownSourceEntryVersion_IsRejectedByForeignKey()
     {
-        Seeded seed;
-        using (var db = CreateDbContext()) seed = Seed(db, new SeedOptions(SecondAllocationToUnknownReceipt: true));
+        using var db = CreateDbContext();
+        var seed = Seed(db);
+        var ingredientUseId = db.IngredientUses.Single(x => x.ServedDish.ServingVersionId == seed.ServingVersionId).Id;
+        db.SourceAllocations.Add(new SourceAllocation
+        {
+            IngredientUseId = ingredientUseId,
+            SourceEntryVersionId = Guid.NewGuid(),
+            Quantity = 100,
+            Unit = "g"
+        });
 
+        var exception = Assert.Throws<DbUpdateException>(() => db.SaveChanges());
+        Assert.Equal(787, Assert.IsType<SqliteException>(exception.InnerException).SqliteExtendedErrorCode);
         using var read = CreateDbContext();
-        var traces = TraceAllocations(read, seed.ServingVersionId);
-
-        Assert.Single(traces, t => t.Violations.Contains(SourceEntryVersionMissing));
-        Assert.Single(traces, t => t.Violations.Count == 0);
+        Assert.Equal(2, read.SourceAllocations.Count());
     }
 
     [Fact]
@@ -304,10 +324,8 @@ public sealed class ServingValidationTests : IDisposable
 
     private sealed record SeedOptions(
         bool ServingPointsAtMenuOfOtherMealDay = false,
-        bool ServingPointsAtUnknownMenuVersion = false,
         string[]? MenuStates = null,
-        bool SecondAllocationFromRiceReceipt = false,
-        bool SecondAllocationToUnknownReceipt = false);
+        bool SecondAllocationFromRiceReceipt = false);
 
     private sealed record Seeded(
         Guid MealDayId, Guid ServingId, Guid ServingVersionId, Guid MenuVersionId,
@@ -343,6 +361,22 @@ public sealed class ServingValidationTests : IDisposable
         db.AddRange(egg, rice, supplierA, supplierB, mealDay, otherMealDay, schoolClass);
         db.SaveChanges();
 
+        var recipe = new Recipe { Name = "Egg dish" };
+        var recipeVersion = new RecipeVersion { Recipe = recipe, Version = 1 };
+        var cutoff = new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.FromHours(7));
+        var settlement = new PortionSettlement
+        {
+            MealDayId = mealDay.Id,
+            ClassId = schoolClass.Id,
+            ClassName = schoolClass.Name,
+            Count = 30,
+            CutoffAt = cutoff,
+            SettledAt = cutoff.AddMinutes(1),
+            SettledBy = "test"
+        };
+        db.AddRange(recipe, recipeVersion, settlement);
+        db.SaveChanges();
+
         // Stage 2: Hùng's immutable supplier/source and published-menu models
         var revisionA = new SupplierRevision { SupplierId = supplierA.Id, Version = 1, Name = "Farm A" };
         var revisionB = new SupplierRevision { SupplierId = supplierB.Id, Version = 1, Name = "Farm B" };
@@ -362,33 +396,36 @@ public sealed class ServingValidationTests : IDisposable
         db.AddRange(eggReceiptA, eggReceiptB, riceReceipt, menuVersion, otherMenuVersion);
         db.SaveChanges();
 
+        db.MenuItems.AddRange(
+            new MenuItem { MenuVersionId = menuVersion.Id, RecipeVersionId = recipeVersion.Id, PlannedPortions = 30 },
+            new MenuItem { MenuVersionId = otherMenuVersion.Id, RecipeVersionId = recipeVersion.Id, PlannedPortions = 30 });
+        db.SaveChanges();
+
         AddTransitions(db, menuVersion, options.MenuStates ?? LifecycleEndingAt("published"));
         AddTransitions(db, otherMenuVersion, LifecycleEndingAt("published"));
         db.SaveChanges();
 
         // Stage 3: the Serving graph under test
-        var menuVersionId = options.ServingPointsAtUnknownMenuVersion ? Guid.NewGuid()
-            : options.ServingPointsAtMenuOfOtherMealDay ? otherMenuVersion.Id
+        var menuVersionId = options.ServingPointsAtMenuOfOtherMealDay ? otherMenuVersion.Id
             : menuVersion.Id;
         var serving = new Serving { MealDay = mealDay, Class = schoolClass };
         var version = new ServingVersion
         {
             Serving = serving,
             MenuVersionId = menuVersionId,
-            SettlementId = Guid.NewGuid(),
+            SettlementId = settlement.Id,
             SnapshotToken = "snapshot-1",
             ResponsibleStaffId = "kitchen-01"
         };
         var dish = new ServedDish
         {
             ServingVersion = version,
-            PlannedRecipeVersionId = Guid.NewGuid(),
-            ActualRecipeVersionId = Guid.NewGuid(),
+            PlannedRecipeVersionId = recipeVersion.Id,
+            ActualRecipeVersionId = recipeVersion.Id,
             ServedPortions = 30
         };
         var ingredientUse = new IngredientUse { ServedDish = dish, IngredientId = egg.Id, Quantity = 1000, Unit = "g", WeightBasis = "gross" };
-        var secondSource = options.SecondAllocationToUnknownReceipt ? Guid.NewGuid()
-            : options.SecondAllocationFromRiceReceipt ? riceReceipt.Id
+        var secondSource = options.SecondAllocationFromRiceReceipt ? riceReceipt.Id
             : eggReceiptB.Id;
         db.AddRange(serving, version, dish, ingredientUse,
             new SourceAllocation { IngredientUse = ingredientUse, SourceEntryVersionId = eggReceiptA.Id, Quantity = 600, Unit = "g" },

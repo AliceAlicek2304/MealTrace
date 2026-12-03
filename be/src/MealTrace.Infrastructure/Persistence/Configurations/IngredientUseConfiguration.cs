@@ -14,6 +14,13 @@ internal sealed class IngredientUseConfiguration : IEntityTypeConfiguration<Ingr
         builder.Property(x => x.MissingReason).HasMaxLength(500);
         builder.Property(x => x.Quantity).HasPrecision(18, 4);
         builder.Property(x => x.MissingQuantity).HasPrecision(18, 4);
+        builder.HasOne<Ingredient>().WithMany().HasForeignKey(x => x.IngredientId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<IngredientVersion>().WithMany().HasForeignKey(x => x.NutrientVersionId).OnDelete(DeleteBehavior.Restrict);
+        builder.ToTable(table =>
+        {
+            table.HasCheckConstraint("CK_IngredientUses_Quantity_Positive", "\"Quantity\" > 0");
+            table.HasCheckConstraint("CK_IngredientUses_MissingQuantity_Nonnegative", "\"MissingQuantity\" IS NULL OR \"MissingQuantity\" >= 0");
+        });
         builder.HasMany(x => x.Allocations).WithOne(x => x.IngredientUse).HasForeignKey(x => x.IngredientUseId).OnDelete(DeleteBehavior.Restrict);
     }
 }
