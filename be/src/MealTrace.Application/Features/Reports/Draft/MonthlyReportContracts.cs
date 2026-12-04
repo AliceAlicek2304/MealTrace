@@ -9,6 +9,22 @@ public sealed record MonthlyReportCreateRequest(DateOnly PeriodStart, DateOnly P
 public sealed record MonthlyReportRevisionRequest(int ExpectedVersion, string InputsHash);
 public sealed record MonthlyReportRejectRequest(int ExpectedVersion, string InputsHash, string Reason);
 public sealed record MonthlyReportApproveRequest(int ExpectedVersion, string InputsHash, string Reason);
+public sealed record MonthlyReportRecomputeRequest(int ExpectedVersion, string ApprovedHash,
+    DateTimeOffset ValidAt, DateTimeOffset KnownAt, string Reason);
+public sealed record MonthlyReportNutrientDelta(string Nutrient, decimal Approved, decimal Recomputed,
+    decimal Delta);
+public sealed record MonthlyReportInputDifference(Guid InputId, string Kind, string? ApprovedValue,
+    string? RecomputedValue, string? Reason);
+public sealed record MonthlyReportComparison(IReadOnlyList<MonthlyReportNutrientDelta> NutrientDeltas,
+    IReadOnlyList<MonthlyReportInputDifference> InputDifferences);
+public sealed record MonthlyReportRecomputedDocument(Guid ReportId, Guid ArtifactId, string View,
+    string ApprovedHash, string ApprovedByUserId, DateTimeOffset ApprovedAt,
+    int DraftVersion, DateTimeOffset ValidAt, DateTimeOffset KnownAt,
+    string Reason, string RecomputedByUserId, DateTimeOffset RecomputedAt,
+    MonthlyReportPayload Payload, MonthlyReportComparison Comparison,
+    string ReferenceStatus);
+public sealed record MonthlyReportRecomputedView(string View, string Hash,
+    MonthlyReportRecomputedDocument Document);
 public sealed record NutrientSum(decimal KnownSum, int UnknownUses, decimal? UnroundedTotalIfKnown,
     decimal? RoundedTotalIfKnown = null);
 public sealed record MonthlyReportTotals(int? SettledPortions, int? ServedDishPortions,

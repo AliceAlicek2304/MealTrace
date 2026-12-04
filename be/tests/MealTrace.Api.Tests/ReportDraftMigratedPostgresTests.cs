@@ -8,6 +8,7 @@ using System.Text.Json;
 using MealTrace.Application.Dtos.Kitchen;
 using MealTrace.Application.Dtos.Meals;
 using MealTrace.Application.Features.Reports.Draft;
+using MealTrace.Api.Features;
 using MealTrace.Domain.Entities;
 using MealTrace.Domain.Security;
 using MealTrace.Infrastructure.Identity;
@@ -128,6 +129,8 @@ public sealed class ReportDraftMigratedPostgresTests
         var known = db.Database.GetMigrations().OrderBy(x => x, StringComparer.Ordinal).ToArray();
         Assert.Contains("20261130192444_ServingGraphIntegrityConstraints", known);
         Assert.Contains("20261202122951_ServingPhotoEvidence", known);
+        Assert.Equal(29, known.Length);
+        Assert.Contains("20261204122942_MonthlyReportRecomputedInspectorScope", known);
         var applied = (await db.Database.GetAppliedMigrationsAsync())
             .OrderBy(x => x, StringComparer.Ordinal).ToArray();
         Assert.Equal(known, applied);
@@ -871,5 +874,136 @@ public sealed class ReportDraftMigratedPostgresTests
             Assert.Equal(2, frozen.Document.Payload.Projection.Meals[0].Serving!.Version);
         }
         finally { barrier.Release(); }
+    }
+
+    [PostgresFact]
+    public async Task MonthlySlice3_RecomputeFrozenExportsAndInspectorScope()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        await AppendCompleteServing(factory, seed, seed.NutrientVersionId);
+        await Authorize(client, seed.Email, seed.Password);
+        var draft = await CreateMonthlyDraft(client, factory, seed);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/reports/{draft.Id}/csv")).StatusCode);
+        var approval = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+            new MonthlyReportApproveRequest(1, draft.InputsHash, "Reviewed"));
+        Assert.Equal(HttpStatusCode.OK, approval.StatusCode);
+        var approved = (await approval.Content.ReadFromJsonAsync<MonthlyReportApprovedView>())!;
+        var frozenBefore = await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved");
+        var csvBefore = await client.GetByteArrayAsync($"/api/reports/{draft.Id}/csv");
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, csvBefore[..3]);
+        Assert.Contains("AS_APPROVED", Encoding.UTF8.GetString(csvBefore));
+        Assert.Contains(approved.ApprovedHash, Encoding.UTF8.GetString(csvBefore));
+        var pdf = await client.GetByteArrayAsync($"/api/reports/{draft.Id}/pdf");
+        Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(pdf[..5]));
+        using (var stream = new MemoryStream(pdf))
+        using (var parsed = PdfSharp.Pdf.IO.PdfReader.Open(stream, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import))
+            Assert.True(parsed.PageCount >= 1);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            db.SupplierRevisions.Add(new SupplierRevision { SupplierId = seed.SupplierId,
+                Version = 2, Name = "=SUM(1,1)", Reason = "Name correction",
+                PriorVersionId = seed.SupplierV1 });
+            await db.SaveChangesAsync();
+        }
+        var recomputeRequest = new MonthlyReportRecomputeRequest(1, approved.ApprovedHash,
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Historical comparison");
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/recomputations",
+                recomputeRequest with { ApprovedHash = new string('a', 64) })).StatusCode);
+        var response = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/recomputations",
+            recomputeRequest);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var recomputed = (await response.Content.ReadFromJsonAsync<MonthlyReportRecomputedView>())!;
+        Assert.Equal("RECOMPUTED", recomputed.View);
+        Assert.Equal("UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE", recomputed.Document.ReferenceStatus);
+        Assert.All(recomputed.Document.Comparison.NutrientDeltas, x => Assert.Equal(0m, x.Delta));
+        Assert.Contains(recomputed.Document.Comparison.InputDifferences,
+            x => x.Kind == "SUPPLIER_NAME" && x.RecomputedValue == "=SUM(1,1)" &&
+                x.Reason == "Name correction");
+        Assert.Equal(frozenBefore, await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved"));
+        Assert.Equal(csvBefore, await client.GetByteArrayAsync($"/api/reports/{draft.Id}/csv"));
+        var recomputedCsv = Encoding.UTF8.GetString(await client.GetByteArrayAsync(
+            $"/api/reports/{draft.Id}/csv?view=recomputed&artifactId={recomputed.Document.ArtifactId}"));
+        Assert.Contains("RECOMPUTED", recomputedCsv);
+        Assert.Contains("'=SUM(1,1)", recomputedCsv);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            db.IngredientVersions.Add(new IngredientVersion { IngredientId = seed.IngredientId,
+                Version = 2, EnergyKcalPer100G = 200, ProteinGPer100G = 20,
+                FatGPer100G = 10, CarbGPer100G = 4, EdibleFraction = 1,
+                EffectiveFrom = DateTimeOffset.UtcNow.AddDays(-1),
+                SupersedesId = seed.NutrientVersionId });
+            await db.SaveChangesAsync();
+        }
+        var changedResponse = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/recomputations",
+            recomputeRequest with { ValidAt = DateTimeOffset.UtcNow,
+                KnownAt = DateTimeOffset.UtcNow, Reason = "Updated nutrient evidence" });
+        Assert.Equal(HttpStatusCode.Created, changedResponse.StatusCode);
+        var changed = (await changedResponse.Content.ReadFromJsonAsync<MonthlyReportRecomputedView>())!;
+        Assert.Contains(changed.Document.Comparison.NutrientDeltas,
+            x => x.Nutrient == "kcal" && x.Delta > 0);
+        Assert.Contains(changed.Document.Comparison.InputDifferences,
+            x => x.Kind == "NUTRIENT_VERSION" && x.RecomputedValue != x.ApprovedValue);
+        Assert.Equal(frozenBefore, await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved"));
+
+        Guid inspectorId;
+        string inspectorEmail;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var admin = await manager.FindByEmailAsync(seed.Email);
+            var email = "inspector" + Guid.NewGuid().ToString("N") + "@test.local";
+            inspectorEmail = email;
+            var inspector = new ApplicationUser { FullName = "Inspector", UserName = email,
+                Email = email, EmailConfirmed = true };
+            Assert.True((await manager.CreateAsync(inspector, seed.Password)).Succeeded);
+            inspectorId = inspector.Id;
+            db.InspectorGrants.Add(new InspectorGrant { UserId = inspectorId,
+                ExpiresOn = Day.AddDays(30), GrantedById = admin!.Id });
+            await db.SaveChangesAsync();
+            await Authorize(client, email, seed.Password);
+        }
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.GetAsync($"/api/reports/{draft.Id}")).StatusCode);
+        await Authorize(client, seed.Email, seed.Password);
+        var wrong = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/inspector-scopes",
+            new MonthlyReportReadEndpoints.InspectorScopeRequest(inspectorId, seed.ClassB, Day, Day));
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+        var granted = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/inspector-scopes",
+            new MonthlyReportReadEndpoints.InspectorScopeRequest(inspectorId, seed.ClassA, Day, Day));
+        Assert.Equal(HttpStatusCode.Created, granted.StatusCode);
+        var scopeId = (await granted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await Authorize(client, inspectorEmail, seed.Password);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/reports/{draft.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/reports/{draft.Id}/trace")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/reports/{draft.Id}/csv")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/reports/{draft.Id}/pdf")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.GetAsync($"/api/reports/{Guid.NewGuid()}/csv")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/recomputations",
+                recomputeRequest)).StatusCode);
+        await Authorize(client, seed.Email, seed.Password);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.DeleteAsync($"/api/admin/reports/{draft.Id}/inspector-scopes/{scopeId}")).StatusCode);
+        await Authorize(client, inspectorEmail, seed.Password);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.GetAsync($"/api/reports/{draft.Id}/pdf")).StatusCode);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            await db.InspectorGrants.Where(x => x.UserId == inspectorId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.ExpiresOn, Day.AddDays(-1)));
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.GetAsync($"/api/reports/{draft.Id}/csv")).StatusCode);
     }
 }

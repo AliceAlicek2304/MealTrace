@@ -95,6 +95,23 @@ public static class ReportDraftEndpoints
                 (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
             { return Results.Conflict(new { code = "REPORT_ALREADY_APPROVED" }); }
         }).WithName("ApproveMonthlyReport");
+        reports.MapPost("/{id:guid}/recomputations", async (Guid id,
+            MonthlyReportRecomputeRequest request, IMonthlyReportRepository repository,
+            HttpContext http, CancellationToken ct) =>
+        {
+            try
+            {
+                var result = await repository.RecomputeAsync(id, request, Actor(http), ct);
+                return Results.Created($"/api/reports/{id}/recomputations/{result.Document.ArtifactId}", result);
+            }
+            catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_RECOMPUTATION", detail = ex.Message }); }
+            catch (KeyNotFoundException) { return Results.NotFound(); }
+            catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
+            catch (MonthlyReportIncompleteException ex)
+            { return Results.UnprocessableEntity(new { code = ex.Code }); }
+            catch (Npgsql.PostgresException ex) when (ex.SqlState is "40001" or "40P01")
+            { return Results.Conflict(new { code = "CONCURRENT_REPORT_CHANGE" }); }
+        }).WithName("RecomputeMonthlyReport");
         return app;
     }
 

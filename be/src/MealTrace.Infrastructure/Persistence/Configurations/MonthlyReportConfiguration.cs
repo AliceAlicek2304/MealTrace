@@ -74,3 +74,31 @@ internal sealed class MonthlyReportDraftEventConfiguration : IEntityTypeConfigur
         b.Property(x => x.ActorUserId).HasMaxLength(128);
     }
 }
+
+internal sealed class MonthlyReportRecomputationConfiguration : IEntityTypeConfiguration<MonthlyReportRecomputation>
+{
+    public void Configure(EntityTypeBuilder<MonthlyReportRecomputation> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<MonthlyReport>().WithMany().HasForeignKey(x => x.MonthlyReportId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<MonthlyReportApproval>().WithMany().HasForeignKey(x => x.ApprovalId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.MonthlyReportId);
+        b.Property(x => x.ApprovedHash).HasMaxLength(64);
+        b.Property(x => x.Reason).HasMaxLength(2000);
+        b.Property(x => x.ActorUserId).HasMaxLength(128);
+        b.Property(x => x.CanonicalPayloadJson).HasColumnType("text");
+        b.Property(x => x.PayloadHash).HasMaxLength(64);
+    }
+}
+
+internal sealed class MonthlyReportInspectorScopeConfiguration : IEntityTypeConfiguration<MonthlyReportInspectorScope>
+{
+    public void Configure(EntityTypeBuilder<MonthlyReportInspectorScope> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<InspectorGrant>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<MonthlyReport>().WithMany().HasForeignKey(x => x.MonthlyReportId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<SchoolClass>().WithMany().HasForeignKey(x => x.ClassId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.UserId, x.MonthlyReportId, x.ClassId });
+    }
+}

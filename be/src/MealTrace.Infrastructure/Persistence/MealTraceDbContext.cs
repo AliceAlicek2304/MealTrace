@@ -54,6 +54,8 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
     public DbSet<ReportSnapshot> ReportSnapshots => Set<ReportSnapshot>();
     public DbSet<MonthlyReport> MonthlyReports => Set<MonthlyReport>();
     public DbSet<MonthlyReportApproval> MonthlyReportApprovals => Set<MonthlyReportApproval>();
+    public DbSet<MonthlyReportRecomputation> MonthlyReportRecomputations => Set<MonthlyReportRecomputation>();
+    public DbSet<MonthlyReportInspectorScope> MonthlyReportInspectorScopes => Set<MonthlyReportInspectorScope>();
     public DbSet<MonthlyReportDraftVersion> MonthlyReportDraftVersions => Set<MonthlyReportDraftVersion>();
     public DbSet<MonthlyReportDraftEvent> MonthlyReportDraftEvents => Set<MonthlyReportDraftEvent>();
     public DbSet<Serving> Servings => Set<Serving>();
@@ -114,6 +116,8 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
         model.ApplyConfiguration(new Configurations.ReportSnapshotConfiguration());
         model.ApplyConfiguration(new Configurations.MonthlyReportConfiguration());
         model.ApplyConfiguration(new Configurations.MonthlyReportApprovalConfiguration());
+        model.ApplyConfiguration(new Configurations.MonthlyReportRecomputationConfiguration());
+        model.ApplyConfiguration(new Configurations.MonthlyReportInspectorScopeConfiguration());
         model.ApplyConfiguration(new Configurations.MonthlyReportDraftVersionConfiguration());
         model.ApplyConfiguration(new Configurations.MonthlyReportDraftEventConfiguration());
         model.ApplyConfiguration(new Configurations.SettlementAcknowledgementConfiguration());
@@ -159,7 +163,7 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
         if (ChangeTracker.Entries<ServingPhotoReview>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Serving photo review history is append-only.");
         if (ChangeTracker.Entries().Any(x => (x.State is EntityState.Modified or EntityState.Deleted) &&
-            (x.Entity is MonthlyReportDraftVersion or MonthlyReportDraftEvent or MonthlyReportApproval)))
+            (x.Entity is MonthlyReportDraftVersion or MonthlyReportDraftEvent or MonthlyReportApproval or MonthlyReportRecomputation)))
             throw new InvalidOperationException("Monthly report draft history is append-only.");
         if (ChangeTracker.Entries<ServingPhoto>().Any(x => x.State == EntityState.Deleted))
             throw new InvalidOperationException("Serving photos cannot be deleted.");

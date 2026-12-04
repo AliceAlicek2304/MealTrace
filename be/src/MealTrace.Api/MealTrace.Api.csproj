@@ -14,10 +14,14 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
+    <PackageReference Include="PDFsharp" Version="6.2.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../MealTrace.Application/MealTrace.Application.csproj" />
     <ProjectReference Include="../MealTrace.Infrastructure/MealTrace.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Fonts/NotoSans-Regular.ttf" />
   </ItemGroup>
 </Project>

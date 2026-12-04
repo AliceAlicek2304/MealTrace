@@ -114,6 +114,7 @@ app.MapAccountEndpoints();
 app.MapNotificationEndpoints();
 app.MapMealEndpoints();
 app.MapReportDraftEndpoints();
+app.MapMonthlyReportReadEndpoints();
 app.MapWorkflowEndpoints();
 app.MapMealExceptionEndpoints();
 app.MapMealCalendarEndpoints();

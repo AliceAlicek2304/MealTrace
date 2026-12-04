@@ -106,6 +106,78 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
         return new("APPROVED", approval.ApprovedHash, document);
     }
 
+    public async Task<MonthlyReportRecomputedView> RecomputeAsync(Guid id,
+        MonthlyReportRecomputeRequest request, string actor, CancellationToken ct)
+    {
+        if (request.ExpectedVersion < 1 || request.ApprovedHash?.Length != 64 ||
+            !request.ApprovedHash.All(Uri.IsHexDigit) || string.IsNullOrWhiteSpace(request.Reason) ||
+            request.Reason.Length > 2000 || request.ValidAt == default || request.KnownAt == default ||
+            request.ValidAt > request.KnownAt || request.KnownAt > DateTimeOffset.UtcNow)
+            throw new ArgumentException("Expected version, approved hash, validAt, knownAt and reason are required.");
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        if (Postgres)
+            await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"Classes\", \"MealDays\", \"PortionSettlements\", " +
+                "\"Servings\", \"ServingVersions\", \"ServedDishes\", \"IngredientUses\", " +
+                "\"SourceAllocations\", \"IngredientVersions\", \"IngredientSourceEntries\", " +
+                "\"IngredientSourceEntryVersions\", \"SupplierRevisions\" IN SHARE MODE", ct);
+        var report = await db.MonthlyReports.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new KeyNotFoundException("Monthly report not found.");
+        if (report.State != "APPROVED" || report.CurrentVersion != request.ExpectedVersion)
+            throw new MonthlyReportConflictException("EXPECTED_REPORT_STATE_CONFLICT");
+        var approval = await db.MonthlyReportApprovals.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.MonthlyReportId == id, ct)
+            ?? throw new MonthlyReportConflictException("APPROVAL_MISSING");
+        if (!string.Equals(approval.ApprovedHash, request.ApprovedHash, StringComparison.OrdinalIgnoreCase))
+            throw new MonthlyReportConflictException("APPROVED_HASH_CONFLICT");
+        if (MonthlyReportCalculator.Hash(approval.CanonicalPayloadJson) != approval.ApprovedHash)
+            throw new InvalidOperationException("Approved monthly report hash mismatch.");
+        var approved = JsonSerializer.Deserialize<MonthlyReportApprovalDocument>(approval.CanonicalPayloadJson)
+            ?? throw new InvalidOperationException("Approved document missing.");
+        var scope = JsonSerializer.Deserialize<ReportDraftRequest>(report.ScopeJson)
+            ?? throw new InvalidOperationException("Stored scope missing.");
+        var evidence = await reader.ReadTemporalAsync(scope, request.ValidAt, request.KnownAt, ct);
+        var payload = MonthlyReportCalculator.Calculate(scope, evidence);
+        var approvedKeys = approved.Payload.Projection.Meals.Select(x => (x.MealDayId, x.ClassId)).Order().ToArray();
+        var recomputedKeys = payload.Projection.Meals.Select(x => (x.MealDayId, x.ClassId)).Order().ToArray();
+        if (!approvedKeys.SequenceEqual(recomputedKeys))
+            throw new MonthlyReportIncompleteException("HISTORICAL_MEAL_SCOPE_UNAVAILABLE");
+        if (payload.CompletenessStatus != "COMPLETE")
+            throw new MonthlyReportIncompleteException("HISTORICAL_INPUTS_INCOMPLETE");
+        var artifactId = Guid.NewGuid();
+        var at = DateTimeOffset.UtcNow;
+        var document = new MonthlyReportRecomputedDocument(id, artifactId, "RECOMPUTED",
+            approval.ApprovedHash, approved.ApprovedByUserId, approved.ApprovedAt,
+            approval.DraftVersion, request.ValidAt.ToUniversalTime(),
+            request.KnownAt.ToUniversalTime(), request.Reason.Trim(), actor, at, payload,
+            MonthlyReportComparer.Compare(approved.Payload, payload),
+            "UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE");
+        var json = MonthlyReportCalculator.CanonicalJson(document);
+        var hash = MonthlyReportCalculator.Hash(json);
+        db.MonthlyReportRecomputations.Add(new MonthlyReportRecomputation
+        {
+            Id = artifactId, MonthlyReportId = id, ApprovalId = approval.Id,
+            ApprovedHash = approval.ApprovedHash, ValidAt = document.ValidAt,
+            KnownAt = document.KnownAt, Reason = document.Reason, ActorUserId = actor,
+            RecomputedAt = at, CanonicalPayloadJson = json, PayloadHash = hash
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new("RECOMPUTED", hash, document);
+    }
+
+    public async Task<MonthlyReportRecomputedView?> ReadRecomputedAsync(Guid id, Guid artifactId,
+        CancellationToken ct)
+    {
+        var row = await db.MonthlyReportRecomputations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == artifactId && x.MonthlyReportId == id, ct);
+        if (row is null) return null;
+        if (MonthlyReportCalculator.Hash(row.CanonicalPayloadJson) != row.PayloadHash)
+            throw new InvalidOperationException("Recomputed monthly report hash mismatch.");
+        var document = JsonSerializer.Deserialize<MonthlyReportRecomputedDocument>(row.CanonicalPayloadJson)
+            ?? throw new InvalidOperationException("Recomputed document missing.");
+        return new("RECOMPUTED", row.PayloadHash, document);
+    }
+
     public async Task<MonthlyReportApprovedView> ApproveAsync(Guid id, MonthlyReportApproveRequest request,
         string actor, CancellationToken ct)
     {
