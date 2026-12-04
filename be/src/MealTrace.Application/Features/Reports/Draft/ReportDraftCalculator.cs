@@ -7,7 +7,8 @@ public static class ReportDraftCalculator
     public static ReportDraftPreview Calculate(ReportDraftRequest scope, DraftReadData data)
     {
         var settlements = data.Settlements.GroupBy(x => (x.MealDayId, x.ClassId))
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Version).First());
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Version)
+                .ThenByDescending(x => x.SettledAt).ThenByDescending(x => x.Id).First());
         var settlementIds = data.Settlements.ToDictionary(x => x.Id);
         var servings = data.Servings.ToDictionary(x => (x.MealDayId, x.ClassId));
         var classYears = data.Classes.ToDictionary(x => x.Id, x => x.SchoolYear);
@@ -19,6 +20,7 @@ public static class ReportDraftCalculator
             if (day.SchoolYear is not null && classYears[classId] != day.SchoolYear) continue;
             var issues = new List<DraftIssue>();
             settlements.TryGetValue((day.Id, (Guid?)classId), out var latest);
+            if (latest is null) settlements.TryGetValue((day.Id, (Guid?)null), out latest);
             servings.TryGetValue((day.Id, classId), out var serving);
             var version = serving?.Versions.OrderByDescending(x => x.Version).FirstOrDefault();
             if (latest is null) issues.Add(new("MISSING_SETTLEMENT", "No class settlement exists.", day.Id));
@@ -100,7 +102,8 @@ public static class ReportDraftCalculator
             allocations, use.MissingQuantity, use.MissingReason, status, "UNCALCULATED", issues);
     }
 
-    private static (decimal Quantity, string Family)? Normalize(decimal amount, string unit) => unit switch
+    private static (decimal Quantity, string Family)? Normalize(decimal amount, string unit) =>
+        (unit ?? string.Empty).Trim().ToLowerInvariant() switch
     {
         "g" => (amount, "mass"),
         "kg" => (amount * 1000m, "mass"),

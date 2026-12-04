@@ -20,12 +20,14 @@ public static class ActualUseNutritionCalculator
             return Unknown(use, "UNSUPPORTED", "INVALID_QUANTITY", sourceGap);
         if (use.WeightBasis is not ("gross" or "edible"))
             return Unknown(use, "UNSUPPORTED", "INVALID_WEIGHT_BASIS", sourceGap);
-        if (version.EdibleFraction is <= 0 or > 1)
+        if (version.EdibleFraction is < 0 or > 1 ||
+            (use.WeightBasis == "gross" && version.EdibleFraction == 0))
             return Unknown(use, "UNSUPPORTED", "INVALID_EDIBLE_FRACTION", sourceGap);
 
         decimal grams;
         decimal? densityApplied = null;
-        switch (use.Unit)
+        var unit = (use.Unit ?? string.Empty).Trim().ToLowerInvariant();
+        switch (unit)
         {
             case "g": grams = use.Quantity; break;
             case "kg": grams = use.Quantity * 1000m; break;
@@ -34,7 +36,7 @@ public static class ActualUseNutritionCalculator
                 if (version.GramsPerMl is not > 0)
                     return Unknown(use, "INCOMPLETE", "MISSING_DENSITY", sourceGap);
                 densityApplied = version.GramsPerMl;
-                grams = (use.Unit == "l" ? use.Quantity * 1000m : use.Quantity) * densityApplied.Value;
+                grams = (unit == "l" ? use.Quantity * 1000m : use.Quantity) * densityApplied.Value;
                 break;
             default:
                 return Unknown(use, "UNSUPPORTED", "UNSUPPORTED_UNIT", sourceGap);
@@ -46,7 +48,7 @@ public static class ActualUseNutritionCalculator
         if (version.FatGPer100G is null) issues.Add("UNKNOWN_FAT");
         if (version.CarbGPer100G is null) issues.Add("UNKNOWN_CARBOHYDRATE");
         return new ActualUseNutritionResult(
-            use.Id, use.IngredientId, id, use.Quantity, use.Unit, use.WeightBasis,
+            use.Id, use.IngredientId, id, use.Quantity, use.Unit ?? string.Empty, use.WeightBasis,
             version.EnergyKcalPer100G, version.ProteinGPer100G, version.FatGPer100G,
             version.CarbGPer100G, version.EdibleFraction, version.GramsPerMl,
             grams, densityApplied, edibleGrams,

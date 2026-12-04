@@ -218,8 +218,11 @@ public sealed class ActualUseProjectionTests
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
         Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", db.Database.ProviderName);
-        Assert.Equal(26, db.Database.GetMigrations().Count());
-        Assert.Equal(26, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        var known = db.Database.GetMigrations().OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        var applied = (await db.Database.GetAppliedMigrationsAsync())
+            .OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Assert.NotEmpty(known);
+        Assert.Equal(known, applied);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         var fixture = await SeedAsync(db, ensureCreated: false);
         db.ChangeTracker.Clear();

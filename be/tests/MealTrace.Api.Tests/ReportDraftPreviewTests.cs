@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using MealTrace.Application.Features.Reports.Draft;
 using MealTrace.Domain.Entities;
+using MealTrace.Application.Abstractions.Repositories;
 using static MealTrace.Api.Tests.AuthenticationTests;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -50,6 +51,24 @@ public sealed class ReportDraftPreviewTests
              new SchoolClass { Id = Id(2), Name = "B", SchoolYear = "2026" }],
             [day, new MealDay { Id = Id(11), Date = Day.AddDays(1), MealType = "Lunch", SchoolYear = "2026" }],
             [latest, old], [s], sources);
+    }
+
+    private sealed class FixedDraftReader : IReportDraftReadRepository
+    {
+        public Task<DraftReadData> ReadAsync(ReportDraftRequest request, CancellationToken ct) =>
+            Task.FromResult(Data());
+    }
+
+    [Fact]
+    public async Task DraftScopeAllowsThirtyOneInclusiveDaysAndSixtyCharacterMealType()
+    {
+        var service = new ReportDraftService(new FixedDraftReader());
+        var valid = Scope with { PeriodEnd = Scope.PeriodStart.AddDays(30), MealTypes = [new string('L', 60)] };
+        await service.PreviewAsync(valid, CancellationToken.None);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.PreviewAsync(
+            valid with { PeriodEnd = valid.PeriodEnd.AddDays(1) }, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.PreviewAsync(
+            valid with { MealTypes = [new string('L', 61)] }, CancellationToken.None));
     }
 
     [Fact]
@@ -101,6 +120,42 @@ public sealed class ReportDraftPreviewTests
             .Meals[0].Serving!.Dishes[0].IngredientUses[0];
         Assert.Equal("INCOMPLETE", missing.SourceStatus);
         Assert.Contains(missing.Issues, x => x.Code == "MISSING_SOURCE");
+    }
+
+    [Fact]
+    public void NormalizesStoredActualAndAllocationUnitsWithoutChangingThem()
+    {
+        var data = Data();
+        var use = data.Servings[0].Versions[0].Dishes[0].IngredientUses[0];
+        use.Unit = " KG ";
+        use.Allocations[0].Unit = " G ";
+        use.Allocations[1].Unit = " KG ";
+        var result = ReportDraftCalculator.Calculate(Scope, data).Meals[0].Serving!.Dishes[0].IngredientUses[0];
+        Assert.Equal("EXPLICIT_GAP", result.SourceStatus);
+        Assert.DoesNotContain(result.Issues, x => x.Code is "UNSUPPORTED_UNIT" or "SOURCE_BALANCE");
+        Assert.Equal(" KG ", result.Unit);
+        Assert.Equal(new[] { " G ", " KG " }, result.Allocations.Select(x => x.Unit));
+        Assert.Equal(1m, use.Quantity);
+    }
+
+    [Fact]
+    public void SchoolWideSettlementFallbackUsesDeterministicLatestVersion()
+    {
+        var data = Data();
+        var old = data.Settlements[1];
+        old.ClassId = null;
+        var newer = new PortionSettlement { Id = Id(22), MealDayId = old.MealDayId,
+            ClassId = null, Version = old.Version, Count = 10, SettledBy = "newer",
+            SettledAt = Now.AddMinutes(1) };
+        var tied = new PortionSettlement { Id = Id(23), MealDayId = old.MealDayId,
+            ClassId = null, Version = newer.Version, Count = 11, SettledBy = "tied",
+            SettledAt = newer.SettledAt };
+        var result = ReportDraftCalculator.Calculate(Scope, data with { Settlements = [old, newer, tied] });
+        var meal = result.Meals.Single(x => x.MealDayId == Id(10) && x.ClassId == Id(1));
+        Assert.Equal(old.Id, meal.PinnedSettlement!.Id);
+        Assert.Equal(tied.Id, meal.LatestSettlement!.Id);
+        Assert.DoesNotContain(meal.Issues, x => x.Code == "MISSING_SETTLEMENT");
+        Assert.Contains(meal.Issues, x => x.Code == "STALE_PINNED_SETTLEMENT");
     }
 
     [Fact]

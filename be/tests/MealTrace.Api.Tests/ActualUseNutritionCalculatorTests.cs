@@ -198,6 +198,25 @@ public sealed class ActualUseNutritionCalculatorTests
     }
 
     [Theory]
+    [InlineData(" G ", 1000)]
+    [InlineData(" KG ", 1)]
+    [InlineData(" ML ", 1000)]
+    [InlineData(" L ", 1)]
+    public void UnitNormalizationPreservesHistoricalInput(string unit, decimal quantity)
+    {
+        var use = Use(quantity, unit);
+        var result = Run(use, Version());
+        Assert.Equal("COMPLETE", result.Status);
+        Assert.Equal(unit, result.Unit);
+        Assert.Equal(quantity, result.Quantity);
+        Assert.Equal(unit, use.Unit);
+        Assert.Equal(quantity, use.Quantity);
+        Assert.Equal(unit.Trim().Equals("G", StringComparison.OrdinalIgnoreCase) ||
+            unit.Trim().Equals("KG", StringComparison.OrdinalIgnoreCase) ? 1000m : 920m,
+            result.GrossGrams);
+    }
+
+    [Theory]
     [InlineData("ml", "1000")]
     [InlineData("l", "1")]
     public void VolumeUsesPinnedDensity(string unit, string quantity)
@@ -228,6 +247,18 @@ public sealed class ActualUseNutritionCalculatorTests
         var r = Run(Use(800m, "g", "edible"), Version());
         Assert.Equal(800m, r.EdibleGrams);
         Assert.Equal(1000m, r.Kcal);
+    }
+
+    [Fact]
+    public void ZeroEdibleFractionIsValidForAlreadyEdibleUse()
+    {
+        var version = Version();
+        version.EdibleFraction = 0m;
+        var edible = Run(Use(100m, "g", "edible"), version);
+        Assert.Equal("COMPLETE", edible.Status);
+        Assert.Equal(100m, edible.EdibleGrams);
+        Assert.Equal(125m, edible.Kcal);
+        Assert.Contains("INVALID_EDIBLE_FRACTION", Run(Use(100m, "g", "gross"), version).Issues);
     }
 
     [Fact]
