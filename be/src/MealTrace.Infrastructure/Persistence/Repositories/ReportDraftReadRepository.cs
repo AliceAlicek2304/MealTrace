@@ -11,9 +11,10 @@ internal sealed class ReportDraftReadRepository(MealTraceDbContext db) : IReport
     {
         // One transaction and one DbContext: all split and subsequent queries see the same MVCC snapshot.
         var postgres = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
-        await using var tx = await db.Database.BeginTransactionAsync(
-            postgres ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable, ct);
-        if (postgres)
+        var ownsTransaction = db.Database.CurrentTransaction is null;
+        await using var tx = ownsTransaction ? await db.Database.BeginTransactionAsync(
+            postgres ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable, ct) : null;
+        if (postgres && ownsTransaction)
             await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
 
         var classes = await db.Classes.AsNoTracking().Where(x => request.ClassIds.Contains(x.Id))
@@ -42,9 +43,17 @@ internal sealed class ReportDraftReadRepository(MealTraceDbContext db) : IReport
             where sourceIds.Contains(version.Id)
             select new DraftSource(version.Id, version.SourceEntryId, version.Version, entry.IngredientId,
                 supplier.Id, supplier.Name, supplier.Reference, version.ReferenceDate,
-                version.DeliveryRef, version.LotRef)
+                version.DeliveryRef, version.LotRef, version.Quantity, version.Unit,
+                version.Reason, version.PriorVersionId, version.RecordedAt,
+                supplier.SupplierId, supplier.Version, supplier.Contact, supplier.Reason,
+                supplier.PriorVersionId, supplier.RecordedAt)
         ).ToListAsync(ct);
-        await tx.CommitAsync(ct);
-        return new(classes, days, settlements, servings, sourceRows.ToDictionary(x => x.SourceEntryVersionId));
+        var pinIds = servings.SelectMany(s => s.Versions).SelectMany(v => v.Dishes)
+            .SelectMany(d => d.IngredientUses).Where(u => u.NutrientVersionId.HasValue)
+            .Select(u => u.NutrientVersionId!.Value).Distinct().ToArray();
+        var pins = await db.IngredientVersions.AsNoTracking().Where(v => pinIds.Contains(v.Id))
+            .ToDictionaryAsync(v => v.Id, ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+        return new(classes, days, settlements, servings, sourceRows.ToDictionary(x => x.SourceEntryVersionId), pins);
     }
 }

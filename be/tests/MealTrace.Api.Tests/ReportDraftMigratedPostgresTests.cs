@@ -121,7 +121,7 @@ public sealed class ReportDraftMigratedPostgresTests
     private sealed record Seed(string Email, string TeacherEmail, string KitchenEmail, string ParentEmail, string Password,
         Guid ClassA, Guid ClassB, Guid DayId, Guid SettlementV1, Guid ServingV1, Guid ServingId,
         Guid MenuVersionId, Guid PlannedRecipeId, Guid ActualRecipeId, Guid IngredientId, Guid SourceEntryId,
-        Guid SourceV1, Guid Source2, Guid SupplierId, Guid SupplierV1);
+        Guid SourceV1, Guid Source2, Guid SupplierId, Guid SupplierV1, Guid NutrientVersionId);
 
     private static async Task AssertUnifiedMigrationsAsync(MealTraceDbContext db)
     {
@@ -172,6 +172,11 @@ public sealed class ReportDraftMigratedPostgresTests
         var supplier = new Supplier();
         db.AddRange(classA, classB, day, menu, mv, planned, actual, plannedV, actualV, ingredient, volumeIngredient, supplier);
         await db.SaveChangesAsync();
+        var nutrient = new IngredientVersion { IngredientId = ingredient.Id, Version = 1,
+            EnergyKcalPer100G = 100, ProteinGPer100G = 10, FatGPer100G = 5,
+            CarbGPer100G = 2, EdibleFraction = 1 };
+        db.IngredientVersions.Add(nutrient);
+        await db.SaveChangesAsync();
         var st1 = new PortionSettlement { MealDayId = day.Id, ClassId = classA.Id, Version = 1,
             Count = 8, SettledBy = "admin", SettledAt = At };
         var stB = new PortionSettlement { MealDayId = day.Id, ClassId = classB.Id, Version = 1,
@@ -199,7 +204,7 @@ public sealed class ReportDraftMigratedPostgresTests
         var dish2 = new ServedDish { ServingVersionId = v1.Id, PlannedRecipeVersionId = plannedV.Id,
             ActualRecipeVersionId = plannedV.Id, ServedPortions = 7 };
         var use = new IngredientUse { ServedDishId = dish1.Id, IngredientId = ingredient.Id,
-            Quantity = 1000, Unit = "g", WeightBasis = "gross" };
+            NutrientVersionId = nutrient.Id, Quantity = 1000, Unit = "g", WeightBasis = "gross" };
         var volume = new IngredientUse { ServedDishId = dish2.Id, IngredientId = volumeIngredient.Id,
             Quantity = 100, Unit = "ml", WeightBasis = "gross", MissingQuantity = 100, MissingReason = "No volume receipt" };
         var a1 = new SourceAllocation { IngredientUseId = use.Id, SourceEntryVersionId = sev1.Id, Quantity = 600, Unit = "g" };
@@ -207,7 +212,7 @@ public sealed class ReportDraftMigratedPostgresTests
         db.AddRange(serving, v1, dish1, dish2, use, volume, a1, a2);
         await db.SaveChangesAsync();
         return new(admin, teacher, kitchen, parent, password, classA.Id, classB.Id, day.Id, st1.Id,
-            v1.Id, serving.Id, mv.Id, plannedV.Id, actualV.Id, ingredient.Id, source1.Id, sev1.Id, sev2.Id, supplier.Id, sr1.Id);
+            v1.Id, serving.Id, mv.Id, plannedV.Id, actualV.Id, ingredient.Id, source1.Id, sev1.Id, sev2.Id, supplier.Id, sr1.Id, nutrient.Id);
     }
 
     private static async Task Authorize(HttpClient client, string email, string password)
@@ -540,5 +545,155 @@ public sealed class ReportDraftMigratedPostgresTests
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
         return (await db.MealDays.SingleAsync(x => x.Id == dayId)).MealType;
+    }
+
+    [PostgresFact]
+    public async Task MonthlyDraft_FrozenAggregationLifecycleAndConflicts()
+    {
+        var barrier = new Barrier();
+        using var factory = new MigratedFactory(barrier);
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        var request = new MonthlyReportCreateRequest(Day, Day, [seed.ClassA],
+            [await GetMealType(factory, seed.DayId)], Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/admin/reports/drafts", request)).StatusCode);
+        await Authorize(client, seed.TeacherEmail, seed.Password);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.PostAsJsonAsync("/api/admin/reports/drafts", request)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.GetAsync($"/api/admin/reports/{Guid.NewGuid()}")).StatusCode);
+        await Authorize(client, seed.Email, seed.Password);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync("/api/admin/reports/drafts", request with { ClassIds = [] })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/admin/reports/{Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/revisions",
+                new MonthlyReportRevisionRequest(1, new string('a', 64)))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/reject",
+                new MonthlyReportRejectRequest(1, new string('a', 64), "Missing"))).StatusCode);
+
+        var createdResponse = await client.PostAsJsonAsync("/api/admin/reports/drafts", request);
+        Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+        var first = (await createdResponse.Content.ReadFromJsonAsync<MonthlyReportView>())!;
+        Assert.Equal(1, first.Version);
+        Assert.Equal("DRAFT", first.State);
+        Assert.Equal("INCOMPLETE", first.Payload.CompletenessStatus);
+        Assert.Equal(8, first.Payload.Totals.SettledPortions);
+        Assert.Equal(15, first.Payload.Totals.ServedDishPortions);
+        Assert.Equal(1000m, first.Payload.Totals.Kcal.KnownSum);
+        Assert.Equal(1, first.Payload.Totals.Kcal.UnknownUses);
+        Assert.Null(first.Payload.Totals.Kcal.UnroundedTotalIfKnown);
+        var meal = Assert.Single(first.Payload.Projection.Meals);
+        Assert.Equal(seed.ServingV1, meal.Serving!.Id);
+        var use = meal.Serving.Dishes.SelectMany(x => x.IngredientUses)
+            .Single(x => x.IngredientId == seed.IngredientId);
+        Assert.Equal(seed.NutrientVersionId, use.NutrientVersionId);
+        Assert.Equal(seed.NutrientVersionId, use.NutrientVersion!.Id);
+        Assert.Equal(1000m, use.Nutrition!.Kcal);
+        Assert.Equal(100m, use.Nutrition.ProteinG);
+        Assert.Equal(50m, use.Nutrition.FatG);
+        Assert.Equal(20m, use.Nutrition.CarbG);
+        Assert.Contains(use.Allocations, x => x.Source!.SupplierRevisionId == seed.SupplierV1);
+        Assert.Contains(use.Allocations, x => x.Source!.SourceEntryVersionId == seed.SourceV1 &&
+            x.Source.SourceQuantity == 600m && x.Source.SourceUnit == "g" &&
+            x.Source.SupplierVersion == 1 && x.Source.SupplierName == "Frozen Farm");
+        Assert.Contains(first.Payload.Issues, x => x.Code == "MONTHLY_ROUNDING_UNRESOLVED");
+        Assert.Equal(first.PayloadHash, MonthlyReportCalculator.Hash(MonthlyReportCalculator.CanonicalJson(first.Payload)));
+
+        var retry = await client.PostAsJsonAsync("/api/admin/reports/drafts", request);
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+        Assert.Equal(first.Id, (await retry.Content.ReadFromJsonAsync<MonthlyReportView>())!.Id);
+        var parallelRequest = request with { ClientRequestId = Guid.NewGuid() };
+        barrier.Arm();
+        var slow = client.PostAsJsonAsync("/api/admin/reports/drafts", parallelRequest);
+        await barrier.Seen.WaitAsync(TimeSpan.FromSeconds(30));
+        try
+        {
+            var fast = await client.PostAsJsonAsync("/api/admin/reports/drafts", parallelRequest);
+            Assert.Equal(HttpStatusCode.Created, fast.StatusCode);
+            barrier.Release();
+            var slowResponse = await slow.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal(HttpStatusCode.Created, slowResponse.StatusCode);
+            Assert.Equal((await fast.Content.ReadFromJsonAsync<MonthlyReportView>())!.Id,
+                (await slowResponse.Content.ReadFromJsonAsync<MonthlyReportView>())!.Id);
+        }
+        finally { barrier.Release(); }
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/admin/reports/drafts",
+            request with { ClassIds = [seed.ClassB] })).StatusCode);
+        var staleResponse = await client.PostAsJsonAsync("/api/admin/reports/drafts",
+            request with { ClientRequestId = Guid.NewGuid() });
+        var stale = (await staleResponse.Content.ReadFromJsonAsync<MonthlyReportView>())!;
+
+        var reject = await client.PostAsJsonAsync($"/api/admin/reports/{first.Id}/reject",
+            new MonthlyReportRejectRequest(1, first.InputsHash, "Needs correction"));
+        Assert.Equal(HttpStatusCode.OK, reject.StatusCode);
+        Assert.Equal("REJECTED", (await reject.Content.ReadFromJsonAsync<MonthlyReportView>())!.State);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/admin/reports/{first.Id}/reject",
+            new MonthlyReportRejectRequest(1, first.InputsHash, "Duplicate"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/admin/reports/{first.Id}/reject",
+            new MonthlyReportRejectRequest(1, first.InputsHash, " "))).StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var st2 = new PortionSettlement { MealDayId = seed.DayId, ClassId = seed.ClassA,
+                Version = 2, Count = 9, SettledBy = "correction", SupersedesId = seed.SettlementV1 };
+            var nutrientV2 = new IngredientVersion { IngredientId = seed.IngredientId,
+                Version = 2, EnergyKcalPer100G = 110, ProteinGPer100G = 10,
+                FatGPer100G = 5, CarbGPer100G = 2, EdibleFraction = 1,
+                SupersedesId = seed.NutrientVersionId };
+            var v2 = new ServingVersion { ServingId = seed.ServingId, Version = 2,
+                PriorVersionId = seed.ServingV1, MenuVersionId = seed.MenuVersionId,
+                SettlementId = seed.SettlementV1, SnapshotToken = new string('B', 64),
+                ResponsibleStaffId = "staff-text", CorrectionReason = "Corrected use" };
+            var dish = new ServedDish { ServingVersionId = v2.Id,
+                PlannedRecipeVersionId = seed.PlannedRecipeId,
+                ActualRecipeVersionId = seed.ActualRecipeId, ServedPortions = 9 };
+            var correctedUse = new IngredientUse { ServedDishId = dish.Id, IngredientId = seed.IngredientId,
+                NutrientVersionId = nutrientV2.Id, Quantity = 50, Unit = "g", WeightBasis = "gross",
+                MissingQuantity = 5, MissingReason = "Receipt gap" };
+            var allocation = new SourceAllocation { IngredientUseId = correctedUse.Id,
+                SourceEntryVersionId = seed.SourceV1, Quantity = 45, Unit = "g" };
+            db.AddRange(st2, nutrientV2, v2, dish, correctedUse, allocation);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/admin/reports/{stale.Id}/reject",
+            new MonthlyReportRejectRequest(1, stale.InputsHash, "Now stale"))).StatusCode);
+        var revisedResponse = await client.PostAsJsonAsync($"/api/admin/reports/{first.Id}/revisions",
+            new MonthlyReportRevisionRequest(1, first.InputsHash));
+        Assert.Equal(HttpStatusCode.Created, revisedResponse.StatusCode);
+        var revised = (await revisedResponse.Content.ReadFromJsonAsync<MonthlyReportView>())!;
+        Assert.Equal(2, revised.Version);
+        Assert.Equal("DRAFT", revised.State);
+        Assert.Equal(9, revised.Payload.Totals.SettledPortions);
+        Assert.Equal(9, revised.Payload.Totals.ServedDishPortions);
+        Assert.Equal(55m, revised.Payload.Totals.Kcal.UnroundedTotalIfKnown);
+        Assert.Equal(5m, revised.Payload.Projection.Meals[0].Serving!.Dishes[0].IngredientUses[0].MissingQuantity);
+        Assert.Equal(seed.SettlementV1, revised.Payload.Projection.Meals[0].PinnedSettlement!.Id);
+        Assert.Equal(stale.InputsHash, first.InputsHash);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/admin/reports/{first.Id}/revisions",
+            new MonthlyReportRevisionRequest(1, first.InputsHash))).StatusCode);
+        var read = (await client.GetFromJsonAsync<MonthlyReportView>($"/api/admin/reports/{first.Id}"))!;
+        Assert.Equal(revised.PayloadHash, read.PayloadHash);
+        var frozen = (await client.GetFromJsonAsync<MonthlyReportView>(
+            $"/api/admin/reports/{first.Id}/versions/1"))!;
+        Assert.Equal("REJECTED", frozen.State);
+        Assert.Equal(first.PayloadHash, frozen.PayloadHash);
+        Assert.Equal(1000m, frozen.Payload.Totals.Kcal.KnownSum);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            Assert.Equal(2, await db.MonthlyReportDraftVersions.CountAsync(x => x.MonthlyReportId == first.Id));
+            Assert.Single(await db.MonthlyReportDraftEvents.Where(x => x.MonthlyReportId == first.Id).ToListAsync());
+            var persistedV1 = await db.MonthlyReportDraftVersions.AsNoTracking()
+                .SingleAsync(x => x.MonthlyReportId == first.Id && x.Version == 1);
+            Assert.Equal(first.PayloadHash, persistedV1.PayloadHash);
+            Assert.Contains("Frozen Farm", persistedV1.CanonicalPayloadJson);
+            Assert.Contains(seed.ServingV1.ToString(), persistedV1.CanonicalPayloadJson);
+            Assert.Empty(await db.MonthlyReportDraftEvents.Where(x => x.MonthlyReportId == stale.Id).ToListAsync());
+        }
     }
 }

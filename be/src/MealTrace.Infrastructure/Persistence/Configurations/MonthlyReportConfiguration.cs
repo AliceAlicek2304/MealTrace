@@ -1,0 +1,52 @@
+using MealTrace.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace MealTrace.Infrastructure.Persistence.Configurations;
+
+internal sealed class MonthlyReportConfiguration : IEntityTypeConfiguration<MonthlyReport>
+{
+    public void Configure(EntityTypeBuilder<MonthlyReport> b)
+    {
+        b.HasKey(x => x.Id);
+        b.Property(x => x.ScopeJson).HasColumnType("text");
+        b.Property(x => x.ScopeHash).HasMaxLength(64);
+        b.Property(x => x.CreatedByUserId).HasMaxLength(128);
+        b.HasIndex(x => x.ClientRequestId).IsUnique();
+        b.ToTable(t => t.HasCheckConstraint("CK_MonthlyReports_CurrentVersion", "\"CurrentVersion\" >= 1"));
+    }
+}
+
+internal sealed class MonthlyReportDraftVersionConfiguration : IEntityTypeConfiguration<MonthlyReportDraftVersion>
+{
+    public void Configure(EntityTypeBuilder<MonthlyReportDraftVersion> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne(x => x.MonthlyReport).WithMany(x => x.Versions)
+            .HasForeignKey(x => x.MonthlyReportId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<MonthlyReportDraftVersion>().WithMany().HasForeignKey(x => x.PriorVersionId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.MonthlyReportId, x.Version }).IsUnique();
+        b.Property(x => x.CanonicalPayloadJson).HasColumnType("text");
+        b.Property(x => x.PayloadHash).HasMaxLength(64);
+        b.Property(x => x.InputsHash).HasMaxLength(64);
+        b.Property(x => x.CreatedByUserId).HasMaxLength(128);
+        b.Property(x => x.NutritionStatus).HasMaxLength(24);
+        b.Property(x => x.CompletenessStatus).HasMaxLength(24);
+        b.ToTable(t => t.HasCheckConstraint("CK_MonthlyReportDraftVersions_Version", "\"Version\" >= 1"));
+    }
+}
+
+internal sealed class MonthlyReportDraftEventConfiguration : IEntityTypeConfiguration<MonthlyReportDraftEvent>
+{
+    public void Configure(EntityTypeBuilder<MonthlyReportDraftEvent> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne(x => x.MonthlyReport).WithMany(x => x.Events)
+            .HasForeignKey(x => x.MonthlyReportId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.MonthlyReportId, x.Version, x.Kind }).IsUnique();
+        b.Property(x => x.Kind).HasMaxLength(24);
+        b.Property(x => x.Reason).HasMaxLength(2000);
+        b.Property(x => x.ActorUserId).HasMaxLength(128);
+    }
+}

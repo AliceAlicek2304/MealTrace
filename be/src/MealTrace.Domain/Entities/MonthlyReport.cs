@@ -1,0 +1,42 @@
+namespace MealTrace.Domain.Entities;
+
+public sealed class MonthlyReport
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? ClientRequestId { get; set; }
+    public string ScopeJson { get; set; } = "{}";
+    public string ScopeHash { get; set; } = "";
+    public int CurrentVersion { get; set; } = 1;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public string CreatedByUserId { get; set; } = "";
+    public List<MonthlyReportDraftVersion> Versions { get; set; } = [];
+    public List<MonthlyReportDraftEvent> Events { get; set; } = [];
+}
+
+public sealed class MonthlyReportDraftVersion
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid MonthlyReportId { get; set; }
+    public MonthlyReport MonthlyReport { get; set; } = null!;
+    public int Version { get; set; }
+    public Guid? PriorVersionId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public string CreatedByUserId { get; set; } = "";
+    public string CanonicalPayloadJson { get; set; } = "{}";
+    public string PayloadHash { get; set; } = "";
+    public string InputsHash { get; set; } = "";
+    public string NutritionStatus { get; set; } = "INCOMPLETE";
+    public string CompletenessStatus { get; set; } = "INCOMPLETE";
+}
+
+public sealed class MonthlyReportDraftEvent
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid MonthlyReportId { get; set; }
+    public MonthlyReport MonthlyReport { get; set; } = null!;
+    public int Version { get; set; }
+    public string Kind { get; set; } = "REJECTED";
+    public string Reason { get; set; } = "";
+    public string ActorUserId { get; set; } = "";
+    public DateTimeOffset RecordedAt { get; set; } = DateTimeOffset.UtcNow;
+}

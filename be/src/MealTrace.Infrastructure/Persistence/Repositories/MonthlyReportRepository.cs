@@ -1,0 +1,189 @@
+using System.Data;
+using System.Text.Json;
+using MealTrace.Application.Abstractions.Repositories;
+using MealTrace.Application.Features.Reports.Draft;
+using MealTrace.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace MealTrace.Infrastructure.Persistence.Repositories;
+
+internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraftReadRepository reader)
+    : IMonthlyReportRepository
+{
+    private bool Postgres => db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+
+    public async Task<MonthlyReportView> CreateAsync(MonthlyReportCreateRequest request, string actor, CancellationToken ct)
+    {
+        var scope = ReportDraftService.NormalizeScope(new(request.PeriodStart, request.PeriodEnd,
+            request.ClassIds, request.MealTypes));
+        if (request.ClientRequestId == Guid.Empty) throw new ArgumentException("Invalid client request ID.");
+        var scopeJson = MonthlyReportCalculator.CanonicalJson(scope);
+        var scopeHash = MonthlyReportCalculator.Hash(scopeJson);
+        try { return await CreateOnceAsync(request, scope, scopeJson, scopeHash, actor, ct); }
+        catch (DbUpdateException ex) when (request.ClientRequestId is not null &&
+            ex.InnerException is Npgsql.PostgresException { SqlState: "23505",
+                ConstraintName: "IX_MonthlyReports_ClientRequestId" })
+        {
+            // A concurrent request committed this client key after our snapshot began.
+            db.ChangeTracker.Clear();
+            var existing = await db.MonthlyReports.AsNoTracking()
+                .SingleAsync(x => x.ClientRequestId == request.ClientRequestId, ct);
+            if (existing.ScopeHash != scopeHash)
+                throw new MonthlyReportConflictException("IDEMPOTENCY_SCOPE_CONFLICT");
+            return await LoadViewAsync(existing.Id, ct) ?? throw new InvalidOperationException("Draft version missing.");
+        }
+    }
+
+    private async Task<MonthlyReportView> CreateOnceAsync(MonthlyReportCreateRequest request,
+        ReportDraftRequest scope, string scopeJson, string scopeHash, string actor, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(
+            Postgres ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable, ct);
+        if (request.ClientRequestId is { } clientId)
+        {
+            var existing = await db.MonthlyReports.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.ClientRequestId == clientId, ct);
+            if (existing is not null)
+            {
+                if (existing.ScopeHash != scopeHash) throw new MonthlyReportConflictException("IDEMPOTENCY_SCOPE_CONFLICT");
+                var previous = await LoadViewAsync(existing.Id, ct) ?? throw new InvalidOperationException("Draft version missing.");
+                await tx.CommitAsync(ct);
+                return previous;
+            }
+        }
+        var data = await reader.ReadAsync(scope, ct);
+        if (data.Classes.Count != scope.ClassIds.Length)
+            throw new ArgumentException("One or more selected classes do not exist.");
+        var payload = MonthlyReportCalculator.Calculate(scope, data);
+        var report = new MonthlyReport { ClientRequestId = request.ClientRequestId,
+            ScopeJson = scopeJson, ScopeHash = scopeHash, CreatedByUserId = actor };
+        var version = MakeVersion(report.Id, 1, null, payload, actor);
+        db.MonthlyReports.Add(report);
+        db.MonthlyReportDraftVersions.Add(version);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return View(report, version, "DRAFT");
+    }
+
+    public async Task<MonthlyReportView?> ReadAsync(Guid id, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(
+            Postgres ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable, ct);
+        if (Postgres) await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+        var view = await LoadViewAsync(id, ct);
+        await tx.CommitAsync(ct);
+        return view;
+    }
+
+    public async Task<MonthlyReportView?> ReadVersionAsync(Guid id, int number, CancellationToken ct)
+    {
+        if (number < 1) return null;
+        await using var tx = await db.Database.BeginTransactionAsync(
+            Postgres ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable, ct);
+        if (Postgres) await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+        var report = await db.MonthlyReports.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (report is null) return null;
+        var version = await db.MonthlyReportDraftVersions.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.MonthlyReportId == id && x.Version == number, ct);
+        if (version is null) return null;
+        var rejected = await db.MonthlyReportDraftEvents.AsNoTracking().AnyAsync(x => x.MonthlyReportId == id &&
+            x.Version == number && x.Kind == "REJECTED", ct);
+        var view = View(report, version, rejected ? "REJECTED" : "DRAFT");
+        await tx.CommitAsync(ct);
+        return view;
+    }
+
+    public async Task<MonthlyReportView> ReviseAsync(Guid id, MonthlyReportRevisionRequest request, string actor, CancellationToken ct)
+    {
+        if (request.ExpectedVersion < 1 || string.IsNullOrWhiteSpace(request.InputsHash))
+            throw new ArgumentException("Expected version and inputs hash are required.");
+        await using var tx = await db.Database.BeginTransactionAsync(
+            Postgres ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable, ct);
+        var (report, current) = await GetCurrentAsync(id, request.ExpectedVersion, request.InputsHash, ct, allowRejected: true);
+        var scope = JsonSerializer.Deserialize<ReportDraftRequest>(report.ScopeJson)
+            ?? throw new InvalidOperationException("Stored scope missing.");
+        var data = await reader.ReadAsync(scope, ct);
+        var payload = MonthlyReportCalculator.Calculate(scope, data);
+        var next = MakeVersion(id, current.Version + 1, current.Id, payload, actor);
+        if (next.InputsHash == current.InputsHash)
+            throw new MonthlyReportConflictException("UNCHANGED_INPUTS");
+        var changed = await db.MonthlyReports.Where(x => x.Id == id && x.CurrentVersion == current.Version)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.CurrentVersion, next.Version), ct);
+        if (changed != 1) throw new MonthlyReportConflictException("EXPECTED_VERSION_CONFLICT");
+        db.MonthlyReportDraftVersions.Add(next);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return View(report, next, "DRAFT");
+    }
+
+    public async Task<MonthlyReportView> RejectAsync(Guid id, MonthlyReportRejectRequest request, string actor, CancellationToken ct)
+    {
+        if (request.ExpectedVersion < 1 || string.IsNullOrWhiteSpace(request.InputsHash) ||
+            string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Length > 2000)
+            throw new ArgumentException("Expected version, inputs hash, and reason are required.");
+        await using var tx = await db.Database.BeginTransactionAsync(
+            Postgres ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable, ct);
+        var (report, current) = await GetCurrentAsync(id, request.ExpectedVersion, request.InputsHash, ct);
+        var scope = JsonSerializer.Deserialize<ReportDraftRequest>(report.ScopeJson)
+            ?? throw new InvalidOperationException("Stored scope missing.");
+        var data = await reader.ReadAsync(scope, ct);
+        var liveHash = MonthlyReportCalculator.Hash(MonthlyReportCalculator.CanonicalJson(
+            MonthlyReportCalculator.Calculate(scope, data).Projection));
+        if (liveHash != current.InputsHash)
+            throw new MonthlyReportConflictException("STALE_INPUTS");
+        db.MonthlyReportDraftEvents.Add(new MonthlyReportDraftEvent { MonthlyReportId = id,
+            Version = current.Version, Reason = request.Reason.Trim(), ActorUserId = actor });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return View(report, current, "REJECTED");
+    }
+
+    private async Task<(MonthlyReport Report, MonthlyReportDraftVersion Current)> GetCurrentAsync(
+        Guid id, int expectedVersion, string inputsHash, CancellationToken ct, bool allowRejected = false)
+    {
+        var report = await db.MonthlyReports.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new KeyNotFoundException("Monthly report not found.");
+        if (report.CurrentVersion != expectedVersion)
+            throw new MonthlyReportConflictException("EXPECTED_VERSION_CONFLICT");
+        var current = await db.MonthlyReportDraftVersions.AsNoTracking()
+            .SingleAsync(x => x.MonthlyReportId == id && x.Version == expectedVersion, ct);
+        if (current.InputsHash != inputsHash)
+            throw new MonthlyReportConflictException("INPUTS_HASH_CONFLICT");
+        if (!allowRejected && await db.MonthlyReportDraftEvents.AsNoTracking().AnyAsync(x => x.MonthlyReportId == id &&
+            x.Version == expectedVersion && x.Kind == "REJECTED", ct))
+            throw new MonthlyReportConflictException("DRAFT_REJECTED");
+        return (report, current);
+    }
+
+    private async Task<MonthlyReportView?> LoadViewAsync(Guid id, CancellationToken ct)
+    {
+        var report = await db.MonthlyReports.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (report is null) return null;
+        var version = await db.MonthlyReportDraftVersions.AsNoTracking()
+            .SingleAsync(x => x.MonthlyReportId == id && x.Version == report.CurrentVersion, ct);
+        var rejected = await db.MonthlyReportDraftEvents.AsNoTracking().AnyAsync(x => x.MonthlyReportId == id &&
+            x.Version == report.CurrentVersion && x.Kind == "REJECTED", ct);
+        return View(report, version, rejected ? "REJECTED" : "DRAFT");
+    }
+
+    private static MonthlyReportDraftVersion MakeVersion(Guid id, int number, Guid? prior,
+        MonthlyReportPayload payload, string actor)
+    {
+        var json = MonthlyReportCalculator.CanonicalJson(payload);
+        var inputs = MonthlyReportCalculator.CanonicalJson(payload.Projection);
+        return new() { MonthlyReportId = id, Version = number, PriorVersionId = prior,
+            CanonicalPayloadJson = json, PayloadHash = MonthlyReportCalculator.Hash(json),
+            InputsHash = MonthlyReportCalculator.Hash(inputs), NutritionStatus = payload.Projection.NutritionStatus,
+            CompletenessStatus = payload.CompletenessStatus, CreatedByUserId = actor };
+    }
+
+    private static MonthlyReportView View(MonthlyReport report, MonthlyReportDraftVersion version, string state)
+    {
+        if (MonthlyReportCalculator.Hash(version.CanonicalPayloadJson) != version.PayloadHash)
+            throw new InvalidOperationException("Frozen monthly report payload hash mismatch.");
+        var payload = JsonSerializer.Deserialize<MonthlyReportPayload>(version.CanonicalPayloadJson)
+            ?? throw new InvalidOperationException("Frozen monthly report payload missing.");
+        return new(report.Id, version.Version, state, version.InputsHash, version.PayloadHash,
+            payload, version.CreatedAt);
+    }
+}
