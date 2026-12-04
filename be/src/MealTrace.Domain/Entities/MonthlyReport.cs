@@ -7,10 +7,27 @@ public sealed class MonthlyReport
     public string ScopeJson { get; set; } = "{}";
     public string ScopeHash { get; set; } = "";
     public int CurrentVersion { get; set; } = 1;
+    public string State { get; set; } = "DRAFT";
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public string CreatedByUserId { get; set; } = "";
     public List<MonthlyReportDraftVersion> Versions { get; set; } = [];
     public List<MonthlyReportDraftEvent> Events { get; set; } = [];
+}
+
+public sealed class MonthlyReportApproval
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid MonthlyReportId { get; set; }
+    public int DraftVersion { get; set; }
+    public Guid DraftVersionId { get; set; }
+    public string InputsHash { get; set; } = "";
+    public string AlgorithmVersion { get; set; } = "";
+    public string RoundingVersion { get; set; } = "";
+    public string CanonicalPayloadJson { get; set; } = "{}";
+    public string ApprovedHash { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public string ApprovedByUserId { get; set; } = "";
+    public DateTimeOffset ApprovedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
 public sealed class MonthlyReportDraftVersion

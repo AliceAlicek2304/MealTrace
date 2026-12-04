@@ -36,8 +36,16 @@ public static class ReportDraftEndpoints
             catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001")
             { return Results.Conflict(new { code = "CONCURRENT_DRAFT_WRITE" }); }
         }).WithName("CreateMonthlyReportDraft");
-        reports.MapGet("/{id:guid}", async (Guid id, IMonthlyReportRepository repository, CancellationToken ct) =>
+        reports.MapGet("/{id:guid}", async (Guid id, string? view,
+            IMonthlyReportRepository repository, CancellationToken ct) =>
         {
+            if (view is not null && view != "as-approved")
+                return Results.BadRequest(new { code = "INVALID_REPORT_VIEW" });
+            if (view == "as-approved")
+            {
+                var approved = await repository.ReadApprovedAsync(id, ct);
+                return approved is null ? Results.NotFound() : Results.Ok(approved);
+            }
             var result = await repository.ReadAsync(id, ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).WithName("ReadMonthlyReportDraft");
@@ -72,6 +80,21 @@ public static class ReportDraftEndpoints
                     ConstraintName: "IX_MonthlyReportDraftEvents_MonthlyReportId_Version_Kind" })
             { return Results.Conflict(new { code = "DRAFT_REJECTED" }); }
         }).WithName("RejectMonthlyReportDraft");
+        reports.MapPost("/{id:guid}/approve", async (Guid id, MonthlyReportApproveRequest request,
+            IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
+        {
+            try { return Results.Ok(await repository.ApproveAsync(id, request, Actor(http), ct)); }
+            catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_APPROVAL", detail = ex.Message }); }
+            catch (KeyNotFoundException) { return Results.NotFound(); }
+            catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
+            catch (MonthlyReportIncompleteException ex)
+            { return Results.UnprocessableEntity(new { code = ex.Code }); }
+            catch (Npgsql.PostgresException ex) when (ex.SqlState is "40001" or "40P01")
+            { return Results.Conflict(new { code = "CONCURRENT_REPORT_CHANGE" }); }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when
+                (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+            { return Results.Conflict(new { code = "REPORT_ALREADY_APPROVED" }); }
+        }).WithName("ApproveMonthlyReport");
         return app;
     }
 

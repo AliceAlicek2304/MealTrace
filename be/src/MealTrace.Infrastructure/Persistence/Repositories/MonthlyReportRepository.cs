@@ -88,9 +88,80 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
         if (version is null) return null;
         var rejected = await db.MonthlyReportDraftEvents.AsNoTracking().AnyAsync(x => x.MonthlyReportId == id &&
             x.Version == number && x.Kind == "REJECTED", ct);
-        var view = View(report, version, rejected ? "REJECTED" : "DRAFT");
+        var view = View(report, version, rejected ? "REJECTED" :
+            report.State == "APPROVED" && report.CurrentVersion == number ? "APPROVED" : "DRAFT");
         await tx.CommitAsync(ct);
         return view;
+    }
+
+    public async Task<MonthlyReportApprovedView?> ReadApprovedAsync(Guid id, CancellationToken ct)
+    {
+        var approval = await db.MonthlyReportApprovals.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.MonthlyReportId == id, ct);
+        if (approval is null) return null;
+        if (MonthlyReportCalculator.Hash(approval.CanonicalPayloadJson) != approval.ApprovedHash)
+            throw new InvalidOperationException("Approved monthly report hash mismatch.");
+        var document = JsonSerializer.Deserialize<MonthlyReportApprovalDocument>(approval.CanonicalPayloadJson)
+            ?? throw new InvalidOperationException("Approved monthly report document missing.");
+        return new("APPROVED", approval.ApprovedHash, document);
+    }
+
+    public async Task<MonthlyReportApprovedView> ApproveAsync(Guid id, MonthlyReportApproveRequest request,
+        string actor, CancellationToken ct)
+    {
+        if (request.ExpectedVersion < 1 || request.InputsHash?.Length != 64 ||
+            !request.InputsHash.All(Uri.IsHexDigit) || string.IsNullOrWhiteSpace(request.Reason) ||
+            request.Reason.Length > 2000)
+            throw new ArgumentException("Expected version, SHA-256 inputs hash, and reason are required.");
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        if (Postgres)
+            await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"Classes\", \"MealDays\", \"PortionSettlements\", " +
+                "\"Servings\", \"ServingVersions\", \"ServedDishes\", \"IngredientUses\", " +
+                "\"SourceAllocations\", \"IngredientVersions\", \"IngredientSourceEntries\", " +
+                "\"IngredientSourceEntryVersions\", \"SupplierRevisions\" IN SHARE MODE", ct);
+        var (report, current) = await GetCurrentAsync(id, request.ExpectedVersion, request.InputsHash, ct,
+            lockReport: true);
+        var scope = JsonSerializer.Deserialize<ReportDraftRequest>(report.ScopeJson)
+            ?? throw new InvalidOperationException("Stored scope missing.");
+        var data = await reader.ReadAsync(scope, ct);
+        var payload = MonthlyReportCalculator.Calculate(scope, data);
+        var liveInputsHash = MonthlyReportCalculator.Hash(MonthlyReportCalculator.CanonicalJson(payload.Projection));
+        if (liveInputsHash != current.InputsHash ||
+            MonthlyReportCalculator.Hash(MonthlyReportCalculator.CanonicalJson(payload)) != current.PayloadHash)
+            throw new MonthlyReportConflictException("STALE_INPUTS");
+        if (MonthlyReportCalculator.Hash(current.CanonicalPayloadJson) != current.PayloadHash)
+            throw new MonthlyReportConflictException("DRAFT_PAYLOAD_HASH_CONFLICT");
+        var uses = payload.Projection.Meals.SelectMany(x => x.Serving?.Dishes ?? [])
+            .SelectMany(x => x.IngredientUses).ToArray();
+        if (payload.Projection.Meals.Count == 0 || payload.Projection.Meals.Any(x =>
+                x.Serving is null || x.Serving.Dishes.Count == 0 || x.LatestSettlement is null ||
+                x.PinnedSettlement?.Id != x.LatestSettlement.Id ||
+                x.Serving.Dishes.Any(d => d.IngredientUses.Count == 0)) ||
+            uses.Any(x => x.SourceStatus != "COMPLETE" || x.Allocations.Count == 0 ||
+                x.Allocations.Any(a => a.Source is null)))
+            throw new MonthlyReportIncompleteException("REPORT_SOURCE_INCOMPLETE");
+        if (uses.Any(x => x.NutrientVersionId is null || x.NutrientVersion is null ||
+                x.Nutrition?.Status != "COMPLETE" || x.Nutrition.Kcal is null ||
+                x.Nutrition.ProteinG is null || x.Nutrition.FatG is null || x.Nutrition.CarbG is null) ||
+            payload.CompletenessStatus != "COMPLETE")
+            throw new MonthlyReportIncompleteException("REPORT_NUTRITION_INCOMPLETE");
+        var at = DateTimeOffset.UtcNow;
+        const string rounding = "monthly-sum-away-from-zero-v1";
+        var document = new MonthlyReportApprovalDocument(id, current.Id, current.Version,
+            current.InputsHash, payload.AlgorithmVersion, rounding, actor, at, request.Reason.Trim(), payload);
+        var json = MonthlyReportCalculator.CanonicalJson(document);
+        var approval = new MonthlyReportApproval { MonthlyReportId = id, DraftVersionId = current.Id,
+            DraftVersion = current.Version, InputsHash = current.InputsHash,
+            AlgorithmVersion = payload.AlgorithmVersion, RoundingVersion = rounding,
+            CanonicalPayloadJson = json, ApprovedHash = MonthlyReportCalculator.Hash(json),
+            ApprovedByUserId = actor, ApprovedAt = at, Reason = request.Reason.Trim() };
+        var changed = await db.MonthlyReports.Where(x => x.Id == id && x.CurrentVersion == current.Version &&
+            x.State == "DRAFT").ExecuteUpdateAsync(s => s.SetProperty(x => x.State, "APPROVED"), ct);
+        if (changed != 1) throw new MonthlyReportConflictException("EXPECTED_VERSION_CONFLICT");
+        db.MonthlyReportApprovals.Add(approval);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new("APPROVED", approval.ApprovedHash, document);
     }
 
     public async Task<MonthlyReportView> ReviseAsync(Guid id, MonthlyReportRevisionRequest request, string actor, CancellationToken ct)
@@ -107,7 +178,7 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
         var next = MakeVersion(id, current.Version + 1, current.Id, payload, actor);
         if (next.InputsHash == current.InputsHash)
             throw new MonthlyReportConflictException("UNCHANGED_INPUTS");
-        var changed = await db.MonthlyReports.Where(x => x.Id == id && x.CurrentVersion == current.Version)
+        var changed = await db.MonthlyReports.Where(x => x.Id == id && x.CurrentVersion == current.Version && x.State == "DRAFT")
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.CurrentVersion, next.Version), ct);
         if (changed != 1) throw new MonthlyReportConflictException("EXPECTED_VERSION_CONFLICT");
         db.MonthlyReportDraftVersions.Add(next);
@@ -139,10 +210,16 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
     }
 
     private async Task<(MonthlyReport Report, MonthlyReportDraftVersion Current)> GetCurrentAsync(
-        Guid id, int expectedVersion, string inputsHash, CancellationToken ct, bool allowRejected = false)
+        Guid id, int expectedVersion, string inputsHash, CancellationToken ct, bool allowRejected = false,
+        bool lockReport = true)
     {
-        var report = await db.MonthlyReports.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct)
+        var report = lockReport && Postgres
+            ? (await db.MonthlyReports.FromSqlInterpolated($"SELECT * FROM \"MonthlyReports\" WHERE \"Id\" = {id} FOR UPDATE")
+                .AsNoTracking().ToListAsync(ct)).SingleOrDefault()
+            : await db.MonthlyReports.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+        report = report
             ?? throw new KeyNotFoundException("Monthly report not found.");
+        if (report.State != "DRAFT") throw new MonthlyReportConflictException("REPORT_ALREADY_APPROVED");
         if (report.CurrentVersion != expectedVersion)
             throw new MonthlyReportConflictException("EXPECTED_VERSION_CONFLICT");
         var current = await db.MonthlyReportDraftVersions.AsNoTracking()
@@ -163,7 +240,7 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
             .SingleAsync(x => x.MonthlyReportId == id && x.Version == report.CurrentVersion, ct);
         var rejected = await db.MonthlyReportDraftEvents.AsNoTracking().AnyAsync(x => x.MonthlyReportId == id &&
             x.Version == report.CurrentVersion && x.Kind == "REJECTED", ct);
-        return View(report, version, rejected ? "REJECTED" : "DRAFT");
+        return View(report, version, rejected ? "REJECTED" : report.State);
     }
 
     private static MonthlyReportDraftVersion MakeVersion(Guid id, int number, Guid? prior,

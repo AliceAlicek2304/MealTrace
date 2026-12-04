@@ -931,6 +931,11 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ClientRequestId")
@@ -939,6 +944,74 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.ToTable("MonthlyReports", t =>
                         {
                             t.HasCheckConstraint("CK_MonthlyReports_CurrentVersion", "\"CurrentVersion\" >= 1");
+
+                            t.HasCheckConstraint("CK_MonthlyReports_State", "\"State\" IN ('DRAFT', 'APPROVED')");
+                        });
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportApproval", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AlgorithmVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ApprovedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("ApprovedHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CanonicalPayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("DraftVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("DraftVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("InputsHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("MonthlyReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("RoundingVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DraftVersionId")
+                        .IsUnique();
+
+                    b.HasIndex("MonthlyReportId")
+                        .IsUnique();
+
+                    b.ToTable("MonthlyReportApprovals", t =>
+                        {
+                            t.HasCheckConstraint("CK_MonthlyReportApprovals_DraftVersion", "\"DraftVersion\" >= 1");
                         });
                 });
 
@@ -2710,6 +2783,21 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("RecordedByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportApproval", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.MonthlyReportDraftVersion", null)
+                        .WithOne()
+                        .HasForeignKey("MealTrace.Domain.Entities.MonthlyReportApproval", "DraftVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.MonthlyReport", null)
+                        .WithOne()
+                        .HasForeignKey("MealTrace.Domain.Entities.MonthlyReportApproval", "MonthlyReportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportDraftEvent", b =>

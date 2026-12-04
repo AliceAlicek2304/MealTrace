@@ -8,7 +8,9 @@ public sealed record MonthlyReportCreateRequest(DateOnly PeriodStart, DateOnly P
     Guid[] ClassIds, string[] MealTypes, Guid? ClientRequestId = null);
 public sealed record MonthlyReportRevisionRequest(int ExpectedVersion, string InputsHash);
 public sealed record MonthlyReportRejectRequest(int ExpectedVersion, string InputsHash, string Reason);
-public sealed record NutrientSum(decimal KnownSum, int UnknownUses, decimal? UnroundedTotalIfKnown);
+public sealed record MonthlyReportApproveRequest(int ExpectedVersion, string InputsHash, string Reason);
+public sealed record NutrientSum(decimal KnownSum, int UnknownUses, decimal? UnroundedTotalIfKnown,
+    decimal? RoundedTotalIfKnown = null);
 public sealed record MonthlyReportTotals(int? SettledPortions, int? ServedDishPortions,
     int MissingSettlementMeals, int MissingServingMeals,
     NutrientSum Kcal, NutrientSum ProteinG, NutrientSum FatG, NutrientSum CarbG);
@@ -16,8 +18,17 @@ public sealed record MonthlyReportPayload(string AlgorithmVersion, ReportDraftPr
     MonthlyReportTotals Totals, string CompletenessStatus, IReadOnlyList<DraftIssue> Issues);
 public sealed record MonthlyReportView(Guid Id, int Version, string State, string InputsHash,
     string PayloadHash, MonthlyReportPayload Payload, DateTimeOffset CreatedAt);
+public sealed record MonthlyReportApprovalDocument(Guid ReportId, Guid DraftVersionId, int Version,
+    string InputsHash, string AlgorithmVersion, string RoundingVersion,
+    string ApprovedByUserId, DateTimeOffset ApprovedAt, string Reason, MonthlyReportPayload Payload);
+public sealed record MonthlyReportApprovedView(string State, string ApprovedHash,
+    MonthlyReportApprovalDocument Document);
 
 public sealed class MonthlyReportConflictException(string code) : Exception(code)
+{
+    public string Code { get; } = code;
+}
+public sealed class MonthlyReportIncompleteException(string code) : Exception(code)
 {
     public string Code { get; } = code;
 }
@@ -32,12 +43,14 @@ public static class MonthlyReportCalculator
         var missingActualUses = projection.Meals.Count == 0 || projection.Meals.Any(x =>
             x.Serving is null || x.Serving.Dishes.Count == 0 ||
             x.Serving.Dishes.Any(d => d.IngredientUses.Count == 0));
-        NutrientSum Sum(IEnumerable<decimal?> values)
+        NutrientSum Sum(IEnumerable<decimal?> values, int digits)
         {
             var all = values.ToArray();
             var known = all.Where(x => x.HasValue).Sum(x => x!.Value);
             var missing = all.Count(x => !x.HasValue);
-            return new(known, missing, !missingActualUses && missing == 0 ? known : null);
+            var complete = !missingActualUses && missing == 0;
+            return new(known, missing, complete ? known : null,
+                complete ? Math.Round(known, digits, MidpointRounding.AwayFromZero) : null);
         }
         var missingSettlements = projection.Meals.Count(x => x.LatestSettlement is null);
         var missingServings = projection.Meals.Count(x => x.Serving is null);
@@ -45,17 +58,16 @@ public static class MonthlyReportCalculator
             missingSettlements == 0 ? projection.Meals.Sum(x => x.LatestSettlement!.Count) : null,
             missingServings == 0 ? projection.Meals.SelectMany(x => x.Serving!.Dishes).Sum(x => x.ServedPortions) : null,
             missingSettlements, missingServings,
-            Sum(uses.Select(x => x.Nutrition?.Kcal)), Sum(uses.Select(x => x.Nutrition?.ProteinG)),
-            Sum(uses.Select(x => x.Nutrition?.FatG)), Sum(uses.Select(x => x.Nutrition?.CarbG)));
+            Sum(uses.Select(x => x.Nutrition?.Kcal), 0), Sum(uses.Select(x => x.Nutrition?.ProteinG), 1),
+            Sum(uses.Select(x => x.Nutrition?.FatG), 1), Sum(uses.Select(x => x.Nutrition?.CarbG), 1));
         var issues = projection.Issues.ToList();
-        issues.Add(new("MONTHLY_ROUNDING_UNRESOLVED", "No approved monthly rounding rule is configured."));
-        issues.Add(new("HISTORICAL_CORRECTION_UNRESOLVED", "Historical correction policy is not settled."));
         if (uses.Any(x => x.NutrientVersionId is null))
-            issues.Add(new("NULL_PIN_FALLBACK_UNRESOLVED", "Unpinned nutrient inputs are not inferred."));
-        var incomplete = missingActualUses || projection.Meals.Any(x => x.Issues.Count > 0 || x.LatestSettlement is null) ||
+            issues.Add(new("MISSING_NUTRIENT_VERSION", "Unpinned nutrient inputs are not inferred."));
+        var incomplete = missingActualUses || projection.Issues.Count > 0 ||
+            projection.Meals.Any(x => x.Issues.Count > 0 || x.LatestSettlement is null) ||
             uses.Any(x => x.SourceStatus != "COMPLETE" || x.Nutrition?.Status != "COMPLETE");
-        return new("actual-use-v1-unrounded", projection, totals,
-            incomplete ? "INCOMPLETE" : "UNRESOLVED", issues);
+        return new("actual-use-v2-monthly", projection, totals,
+            incomplete ? "INCOMPLETE" : "COMPLETE", issues);
     }
 
     public static string CanonicalJson<T>(T value) => JsonSerializer.Serialize(value);

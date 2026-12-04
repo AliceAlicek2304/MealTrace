@@ -40,7 +40,7 @@ public sealed class ReportDraftMigratedPostgresTests
             System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
         {
             if (_armed && command.CommandText.Contains("FROM \"Classes\"", StringComparison.Ordinal) &&
-                command.Transaction?.IsolationLevel == IsolationLevel.RepeatableRead)
+                command.Transaction?.IsolationLevel is IsolationLevel.RepeatableRead or IsolationLevel.ReadCommitted)
             {
                 _armed = false;
                 _seen.TrySetResult(true);
@@ -600,7 +600,7 @@ public sealed class ReportDraftMigratedPostgresTests
         Assert.Contains(use.Allocations, x => x.Source!.SourceEntryVersionId == seed.SourceV1 &&
             x.Source.SourceQuantity == 600m && x.Source.SourceUnit == "g" &&
             x.Source.SupplierVersion == 1 && x.Source.SupplierName == "Frozen Farm");
-        Assert.Contains(first.Payload.Issues, x => x.Code == "MONTHLY_ROUNDING_UNRESOLVED");
+        Assert.Contains(first.Payload.Issues, x => x.Code == "MISSING_NUTRIENT_VERSION");
         Assert.Equal(first.PayloadHash, MonthlyReportCalculator.Hash(MonthlyReportCalculator.CanonicalJson(first.Payload)));
 
         var retry = await client.PostAsJsonAsync("/api/admin/reports/drafts", request);
@@ -695,5 +695,181 @@ public sealed class ReportDraftMigratedPostgresTests
             Assert.Contains(seed.ServingV1.ToString(), persistedV1.CanonicalPayloadJson);
             Assert.Empty(await db.MonthlyReportDraftEvents.Where(x => x.MonthlyReportId == stale.Id).ToListAsync());
         }
+    }
+
+    private static async Task AppendCompleteServing(MigratedFactory factory, Seed seed, Guid? pin,
+        int version = 2)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+        var prior = await db.ServingVersions.AsNoTracking()
+            .Where(x => x.ServingId == seed.ServingId).OrderByDescending(x => x.Version)
+            .Select(x => x.Id).FirstAsync();
+        var serving = new ServingVersion { ServingId = seed.ServingId, Version = version,
+            PriorVersionId = prior, MenuVersionId = seed.MenuVersionId,
+            SettlementId = seed.SettlementV1, SnapshotToken = new string('C', 64),
+            ResponsibleStaffId = "staff-text", CorrectionReason = "Complete evidence" };
+        var dish = new ServedDish { ServingVersionId = serving.Id,
+            PlannedRecipeVersionId = seed.PlannedRecipeId,
+            ActualRecipeVersionId = seed.ActualRecipeId, ServedPortions = 8 };
+        var use = new IngredientUse { ServedDishId = dish.Id, IngredientId = seed.IngredientId,
+            NutrientVersionId = pin, Quantity = 12.5m, Unit = "g", WeightBasis = "gross" };
+        db.AddRange(serving, dish, use,
+            new SourceAllocation { IngredientUseId = use.Id, SourceEntryVersionId = seed.SourceV1,
+                Quantity = 7.5m, Unit = "g" },
+            new SourceAllocation { IngredientUseId = use.Id, SourceEntryVersionId = seed.Source2,
+                Quantity = 5m, Unit = "g" });
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<MonthlyReportView> CreateMonthlyDraft(HttpClient client,
+        MigratedFactory factory, Seed seed)
+    {
+        var response = await client.PostAsJsonAsync("/api/admin/reports/drafts",
+            new MonthlyReportCreateRequest(Day, Day, [seed.ClassA],
+                [await GetMealType(factory, seed.DayId)], Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<MonthlyReportView>())!;
+    }
+
+    [PostgresFact]
+    public async Task MonthlyApproval_ValidationRbacImmutableDocumentAndCorrections()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        var request = new MonthlyReportApproveRequest(1, new string('a', 64), "Reviewed evidence");
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/approve", request)).StatusCode);
+        await Authorize(client, seed.TeacherEmail, seed.Password);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/approve", request)).StatusCode);
+        await Authorize(client, seed.Email, seed.Password);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/approve",
+                request with { Reason = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/approve", request)).StatusCode);
+
+        var incompleteSource = await CreateMonthlyDraft(client, factory, seed);
+        var sourceResponse = await client.PostAsJsonAsync($"/api/admin/reports/{incompleteSource.Id}/approve",
+            request with { InputsHash = incompleteSource.InputsHash });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, sourceResponse.StatusCode);
+        Assert.Contains("REPORT_SOURCE_INCOMPLETE", await sourceResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/admin/reports/{incompleteSource.Id}?view=as-approved")).StatusCode);
+
+        await AppendCompleteServing(factory, seed, null);
+        var noPin = await CreateMonthlyDraft(client, factory, seed);
+        var noPinResponse = await client.PostAsJsonAsync($"/api/admin/reports/{noPin.Id}/approve",
+            request with { InputsHash = noPin.InputsHash });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, noPinResponse.StatusCode);
+        Assert.Contains("REPORT_NUTRITION_INCOMPLETE", await noPinResponse.Content.ReadAsStringAsync());
+
+        Guid missingMacroPin;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var nutrient = new IngredientVersion { IngredientId = seed.IngredientId, Version = 2,
+                EnergyKcalPer100G = 100, ProteinGPer100G = 10, CarbGPer100G = 2,
+                EdibleFraction = 1, SupersedesId = seed.NutrientVersionId };
+            db.IngredientVersions.Add(nutrient);
+            await db.SaveChangesAsync();
+            missingMacroPin = nutrient.Id;
+        }
+        await AppendCompleteServing(factory, seed, missingMacroPin, 3);
+        var missingMacro = await CreateMonthlyDraft(client, factory, seed);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{missingMacro.Id}/approve",
+                request with { InputsHash = missingMacro.InputsHash })).StatusCode);
+
+        await AppendCompleteServing(factory, seed, seed.NutrientVersionId, 4);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{missingMacro.Id}/approve",
+                request with { InputsHash = missingMacro.InputsHash })).StatusCode);
+        var draft = await CreateMonthlyDraft(client, factory, seed);
+        Assert.Equal("COMPLETE", draft.Payload.CompletenessStatus);
+        Assert.Equal(12.5m, draft.Payload.Totals.Kcal.UnroundedTotalIfKnown);
+        Assert.Equal(13m, draft.Payload.Totals.Kcal.RoundedTotalIfKnown);
+        Assert.Equal(1.25m, draft.Payload.Totals.ProteinG.UnroundedTotalIfKnown);
+        Assert.Equal(1.3m, draft.Payload.Totals.ProteinG.RoundedTotalIfKnown);
+        Assert.Equal(0.25m, draft.Payload.Totals.CarbG.UnroundedTotalIfKnown);
+        Assert.Equal(0.3m, draft.Payload.Totals.CarbG.RoundedTotalIfKnown);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+                request with { InputsHash = new string('b', 64) })).StatusCode);
+        var approvedResponse = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+            request with { InputsHash = draft.InputsHash });
+        Assert.Equal(HttpStatusCode.OK, approvedResponse.StatusCode);
+        var approved = (await approvedResponse.Content.ReadFromJsonAsync<MonthlyReportApprovedView>())!;
+        Assert.Equal("APPROVED", approved.State);
+        Assert.Equal(draft.InputsHash, approved.Document.InputsHash);
+        Assert.Contains(approved.Document.Payload.Projection.Meals[0].Serving!.Dishes[0]
+            .IngredientUses[0].Allocations, x => x.SourceEntryVersionId == seed.SourceV1);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+                request with { InputsHash = draft.InputsHash })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/revisions",
+                new MonthlyReportRevisionRequest(1, draft.InputsHash))).StatusCode);
+        var before = await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var correctedSupplier = new SupplierRevision { SupplierId = seed.SupplierId, Version = 2,
+                Name = "Corrected Farm", PriorVersionId = seed.SupplierV1 };
+            db.Add(correctedSupplier);
+            db.Add(new IngredientVersion { IngredientId = seed.IngredientId, Version = 3,
+                EnergyKcalPer100G = 130, ProteinGPer100G = 12, FatGPer100G = 6,
+                CarbGPer100G = 3, EdibleFraction = 1, SupersedesId = missingMacroPin });
+            await db.SaveChangesAsync();
+            db.Add(new IngredientSourceEntryVersion { SourceEntryId = seed.SourceEntryId,
+                Version = 2, PriorVersionId = seed.SourceV1,
+                SupplierRevisionId = correctedSupplier.Id, ReferenceDate = Day,
+                Quantity = 600, Unit = "g", DeliveryRef = "corrected" });
+            await db.SaveChangesAsync();
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE \"MonthlyReportApprovals\" SET \"Reason\" = 'tampered' WHERE \"MonthlyReportId\" = {draft.Id}"));
+        }
+        Assert.Equal(before, await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved"));
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var row = await db.MonthlyReportApprovals.AsNoTracking().SingleAsync(x => x.MonthlyReportId == draft.Id);
+            Assert.Equal(row.ApprovedHash, MonthlyReportCalculator.Hash(row.CanonicalPayloadJson));
+        }
+    }
+
+    [PostgresFact]
+    public async Task MonthlyApproval_SerializesConcurrentServingCorrection()
+    {
+        var barrier = new Barrier();
+        using var factory = new MigratedFactory(barrier);
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        await AppendCompleteServing(factory, seed, seed.NutrientVersionId);
+        await Authorize(client, seed.Email, seed.Password);
+        var draft = await CreateMonthlyDraft(client, factory, seed);
+        barrier.Arm();
+        var approvalTask = client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+            new MonthlyReportApproveRequest(1, draft.InputsHash, "Concurrent review"));
+        await barrier.Seen.WaitAsync(TimeSpan.FromSeconds(30));
+        try
+        {
+            var correctionTask = Task.Run(async () =>
+            {
+                await AppendCompleteServing(factory, seed, seed.NutrientVersionId, 3);
+            });
+            await Task.Delay(150);
+            Assert.False(correctionTask.IsCompleted);
+            barrier.Release();
+            Assert.Equal(HttpStatusCode.OK, (await approvalTask.WaitAsync(TimeSpan.FromSeconds(30))).StatusCode);
+            await correctionTask.WaitAsync(TimeSpan.FromSeconds(30));
+            var frozen = (await client.GetFromJsonAsync<MonthlyReportApprovedView>(
+                $"/api/admin/reports/{draft.Id}?view=as-approved"))!;
+            Assert.Equal(2, frozen.Document.Payload.Projection.Meals[0].Serving!.Version);
+        }
+        finally { barrier.Release(); }
     }
 }

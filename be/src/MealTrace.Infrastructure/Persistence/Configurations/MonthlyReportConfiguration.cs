@@ -12,8 +12,32 @@ internal sealed class MonthlyReportConfiguration : IEntityTypeConfiguration<Mont
         b.Property(x => x.ScopeJson).HasColumnType("text");
         b.Property(x => x.ScopeHash).HasMaxLength(64);
         b.Property(x => x.CreatedByUserId).HasMaxLength(128);
+        b.Property(x => x.State).HasMaxLength(16);
         b.HasIndex(x => x.ClientRequestId).IsUnique();
         b.ToTable(t => t.HasCheckConstraint("CK_MonthlyReports_CurrentVersion", "\"CurrentVersion\" >= 1"));
+        b.ToTable(t => t.HasCheckConstraint("CK_MonthlyReports_State", "\"State\" IN ('DRAFT', 'APPROVED')"));
+    }
+}
+
+internal sealed class MonthlyReportApprovalConfiguration : IEntityTypeConfiguration<MonthlyReportApproval>
+{
+    public void Configure(EntityTypeBuilder<MonthlyReportApproval> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<MonthlyReport>().WithOne().HasForeignKey<MonthlyReportApproval>(x => x.MonthlyReportId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<MonthlyReportDraftVersion>().WithOne().HasForeignKey<MonthlyReportApproval>(x => x.DraftVersionId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.MonthlyReportId).IsUnique();
+        b.HasIndex(x => x.DraftVersionId).IsUnique();
+        b.Property(x => x.InputsHash).HasMaxLength(64);
+        b.Property(x => x.AlgorithmVersion).HasMaxLength(64);
+        b.Property(x => x.RoundingVersion).HasMaxLength(64);
+        b.Property(x => x.CanonicalPayloadJson).HasColumnType("text");
+        b.Property(x => x.ApprovedHash).HasMaxLength(64);
+        b.Property(x => x.Reason).HasMaxLength(2000);
+        b.Property(x => x.ApprovedByUserId).HasMaxLength(128);
+        b.ToTable(t => t.HasCheckConstraint("CK_MonthlyReportApprovals_DraftVersion", "\"DraftVersion\" >= 1"));
     }
 }
 
