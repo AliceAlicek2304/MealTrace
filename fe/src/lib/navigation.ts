@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 
-export type Page = 'links' | 'accounts' | 'classes' | 'calendar' | 'portions' | 'absences' | 'meals' | 'profile'
+export type Page = 'links' | 'accounts' | 'classes' | 'attendance' | 'calendar' | 'portions' | 'absences' | 'meals' | 'kitchen' | 'profile'
 const permissions: Record<Page, string[]> = {
-  links: ['ADMIN', 'TEACHER', 'PARENT'], accounts: ['ADMIN'], classes: ['ADMIN', 'TEACHER'], calendar: ['ADMIN'],
+  links: ['ADMIN', 'TEACHER', 'PARENT'], accounts: ['ADMIN'], classes: ['ADMIN', 'TEACHER'], attendance: ['TEACHER'], calendar: ['ADMIN'],
   portions: ['ADMIN', 'TEACHER', 'KITCHEN_STAFF'], absences: ['PARENT'],
-  meals: ['ADMIN', 'KITCHEN_STAFF'], profile: [],
+  meals: ['ADMIN', 'KITCHEN_STAFF'], kitchen: ['ADMIN', 'KITCHEN_STAFF'], profile: [],
 }
 export function pageFromHash(): Page | null {
   const path = window.location.hash.slice(2)
@@ -16,7 +16,8 @@ export function canOpenPage(page: Page, roles: string[]) {
 export function defaultPage(roles: string[]): Page {
   if (roles.includes('ADMIN')) return 'portions'
   if (roles.includes('PARENT')) return 'absences'
-  if (roles.some(role => ['TEACHER', 'KITCHEN_STAFF'].includes(role))) return 'portions'
+  if (roles.includes('KITCHEN_STAFF')) return 'kitchen'
+  if (roles.includes('TEACHER')) return 'attendance'
   return 'profile'
 }
 export function usePageNavigation() {

@@ -108,6 +108,7 @@ app.MapAccountEndpoints();
 app.MapNotificationEndpoints();
 app.MapMealEndpoints();
 app.MapWorkflowEndpoints();
+app.MapTeacherAttendanceEndpoints();
 app.MapMealExceptionEndpoints();
 app.MapMealCalendarEndpoints();
 app.MapPortionAmendmentEndpoints();

@@ -497,6 +497,65 @@ h1 { color: #28374e; }
 .amendment-panel .list-toolbar { padding: 0; border: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
 .amendment-panel .list-toolbar .field { max-width: none; }
 .amendment-panel .list-toolbar > .button { grid-column: 1 / -1; }
+
+/* Kitchen planning prototypes for supplier, receiving, and nutrition workflows. */
+.kitchen-page > .lead { max-width: 760px; }
+.kitchen-demo-note { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin: -12px 0 20px; padding: 9px 12px; border: 1px solid #eadcb8; border-radius: 12px; background: #fff7df; color: #766032; font-size: 12px; font-weight: 800; }
+.kitchen-demo-note svg { flex: none; }
+.kitchen-stats { margin: 18px 0 22px; }
+.kitchen-stats > div { min-width: 0; padding: 18px 20px; }
+.kitchen-stats span { color: #6d7485; font-size: 12px; font-weight: 800; }
+.kitchen-stats strong { color: #344057; font: 800 28px 'Baloo 2', sans-serif; margin: 5px 0 2px; }
+.kitchen-stats small { display: block; color: #778196; font-size: 11px; line-height: 1.5; }
+.kitchen-panel { margin-top: 20px; overflow: hidden; }
+.kitchen-panel-head { gap: 16px; }
+.kitchen-panel-head p { margin-top: 5px; line-height: 1.5; }
+.kitchen-panel-head > .button { flex: none; }
+.kitchen-toolbar { align-items: flex-end; }
+.kitchen-toolbar .field { flex: 1 1 220px; max-width: 360px; }
+.kitchen-search { flex-basis: 320px !important; }
+.kitchen-search > span:first-child { display: block; }
+.kitchen-input-icon { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 2px solid #e8e0d8; border-radius: 11px; background: #fff; color: #8a779b; }
+.kitchen-input-icon:focus-within { outline: 3px solid #e0d2ff; border-color: #b9a2e8; }
+.kitchen-input-icon input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #334058; font: inherit; }
+.kitchen-input-icon input:focus-visible { outline: 0; }
+.kitchen-status { display: inline-flex; align-items: center; width: fit-content; max-width: 100%; padding: 5px 10px; border-radius: 999px; font-size: 11px; line-height: 1.35; font-weight: 900; white-space: nowrap; }
+.kitchen-status-passed { color: #28735f; background: #e2f6e9; }
+.kitchen-status-pending, .kitchen-status-review, .kitchen-status-waiting { color: #855f22; background: #fff2d3; }
+.kitchen-status-rejected { color: #a04439; background: #ffe8e2; }
+.kitchen-status-paused { color: #697288; background: #edf0f5; }
+.kitchen-action { gap: 6px; padding: 8px 11px; white-space: nowrap; font-size: 12px; }
+.kitchen-demo-chip { display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 8px 11px; border: 1px solid #d8ebdf; border-radius: 999px; background: #eff9f1; color: #36765f; font-size: 12px; font-weight: 900; }
+.kitchen-group-select { width: min(100%, 210px); }
+.kitchen-standard-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 20px 24px; background: #fff9ed; border-bottom: 1px solid #f1e9df; }
+.kitchen-standard-summary > div { display: grid; gap: 3px; min-width: 0; padding: 12px 14px; border: 1px solid #efe6d9; border-radius: 14px; background: #fffefa; }
+.kitchen-standard-summary span { color: #7a8294; font-size: 11px; font-weight: 800; }
+.kitchen-standard-summary strong { color: #344057; font: 800 19px 'Baloo 2', sans-serif; overflow-wrap: anywhere; }
+.kitchen-standard-summary strong small { display: inline; color: #7a8294; font: 700 10px 'Nunito', sans-serif; }
+.kitchen-standard-summary > div:first-child strong { font-size: 16px; }
+.kitchen-standard-summary > div:first-child small { color: #7a8294; font-size: 11px; }
+.kitchen-standard-table { padding: 20px 24px 24px; }
+.kitchen-standard-table h3 { margin: 0 0 12px; color: #45506a; font-size: 15px; }
+.kitchen-file-field small { color: #7a8294; font-size: 11px; font-weight: 700; line-height: 1.4; }
+.kitchen-checklist { display: grid; gap: 10px; margin: 0; padding: 15px 17px; border: 1px solid #e8e0d8; border-radius: 13px; }
+.kitchen-checklist legend { padding: 0 7px; color: #4f5d73; font-size: 12px; font-weight: 900; }
+.kitchen-checklist > label:not(.field) { display: flex; align-items: flex-start; gap: 9px; color: #49566e; font-size: 13px; font-weight: 700; line-height: 1.45; }
+.kitchen-checklist input[type='checkbox'] { width: 17px; height: 17px; margin: 1px 0 0; accent-color: #7955b1; }
+.kitchen-macro-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kitchen-form-hint { margin: -4px 0 0; color: #788196; font-size: 12px; line-height: 1.5; }
+.kitchen-form-error { color: #a04439; font-weight: 800; }
+@media (max-width: 700px) {
+  .kitchen-panel-head > .button { width: 100%; justify-content: center; }
+  .kitchen-toolbar .field, .kitchen-search { flex-basis: 100% !important; max-width: none; }
+  .kitchen-standard-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px; }
+  .kitchen-standard-table { padding: 18px 16px; }
+}
+@media (max-width: 460px) {
+  .kitchen-stats { grid-template-columns: 1fr; gap: 10px; }
+  .kitchen-stats > div { padding: 14px 16px; }
+  .kitchen-standard-summary { grid-template-columns: 1fr 1fr; }
+  .kitchen-macro-fields { grid-template-columns: 1fr; }
+}
 .amendment-overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .amendment-overview article { min-width: 0; display: grid; gap: 8px; padding: 16px; border: 1px solid #e6dfd5; border-radius: 14px; background: #fffaf2; }
 .amendment-overview article > span { font-size: 12px; color: #66758a; }
@@ -557,4 +616,45 @@ h1 { color: #28374e; }
   .record-details-toggle { display: block; margin: 10px 12px 0; min-height: 44px; padding: 8px 12px; border: 1px solid #e4d8f3; border-radius: 10px; background: #f7f2fc; color: #7251a4; font-size: 12px; font-weight: 700; }
   .table-wrap .responsive-table:not(.records-expanded) td[data-secondary='true'] { display: none; }
   .amendment-panel .record-details-toggle { margin-left: 0; }
+}
+
+/* Teacher roll-call is separate from meal portions. */
+.attendance-page > .lead { max-width: 760px; }
+.attendance-scope-note { display: flex; align-items: flex-start; gap: 8px; width: fit-content; max-width: 100%; margin: -12px 0 20px; padding: 9px 12px; border: 1px solid #eadcb8; border-radius: 12px; background: #fff7df; color: #766032; font-size: 12px; font-weight: 800; line-height: 1.5; }
+.attendance-scope-note svg { flex: none; margin-top: 1px; }
+.attendance-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 18px 0 22px; }
+.attendance-stats > div { min-width: 0; padding: 18px 20px; }
+.attendance-stats span { color: #6d7485; font-size: 12px; font-weight: 800; }
+.attendance-stats strong { display: block; margin: 5px 0 2px; color: #344057; font: 800 28px 'Baloo 2', sans-serif; }
+.attendance-stats small { display: block; color: #778196; font-size: 11px; line-height: 1.5; }
+.attendance-panel { margin-top: 20px; overflow: hidden; }
+.attendance-head { gap: 16px; }
+.attendance-head p { margin-top: 5px; line-height: 1.5; }
+.attendance-head > .button { flex: none; }
+.attendance-toolbar { align-items: flex-end; }
+.attendance-toolbar .field { flex: 1 1 190px; max-width: 320px; }
+.attendance-search { flex-basis: 300px !important; }
+.attendance-search > span:first-child { display: block; }
+.attendance-input { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 2px solid #e8e0d8; border-radius: 11px; background: #fff; color: #8a779b; }
+.attendance-input:focus-within { outline: 3px solid #e0d2ff; border-color: #b9a2e8; }
+.attendance-input input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #334058; font: inherit; }
+.attendance-status { width: 100%; min-width: 160px; min-height: 42px; padding: 8px 11px; border: 1px solid #e8e0d8; border-radius: 10px; font: 800 13px 'Nunito', sans-serif; }
+.attendance-status-UNMARKED { color: #657184; background: #f3f4f6; }
+.attendance-status-PRESENT { color: #28735f; background: #e2f6e9; }
+.attendance-status-LATE { color: #855f22; background: #fff2d3; }
+.attendance-status-ABSENT { color: #a04439; background: #ffe8e2; }
+.attendance-note { width: 100%; min-width: 140px; min-height: 40px; padding: 8px 10px; border: 1px solid #e8e0d8; border-radius: 10px; color: #334058; font: 700 12px 'Nunito', sans-serif; }
+.attendance-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 24px; border-top: 1px solid #f1e9df; background: #fffaf2; }
+.attendance-actions p { margin: 0; font-size: 12px; font-weight: 800; }
+.attendance-saved { color: #28735f; }
+.attendance-unsaved { color: #7a8294; }
+@media (max-width: 760px) {
+  .attendance-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .attendance-stats > div { padding: 14px 16px; }
+  .attendance-head > .button { width: 100%; justify-content: center; }
+  .attendance-toolbar .field, .attendance-search { flex-basis: 100% !important; max-width: none; }
+  .attendance-actions { align-items: stretch; flex-direction: column; padding: 14px 16px; }
+}
+@media (max-width: 460px) {
+  .attendance-stats { grid-template-columns: 1fr; }
 }
