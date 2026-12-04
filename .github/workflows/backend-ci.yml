@@ -66,14 +66,35 @@ jobs:
             exit 1
           fi
           port="${BASH_REMATCH[1]}"
-          PGPASSWORD="$pg_auth_token" \
-            MEALTRACE_TEST_DATABASE="$POSTGRES_DB" \
-            MEALTRACE_TEST_USER="$POSTGRES_USER" \
-            MEALTRACE_TEST_CONNECTION="Host=127.0.0.1;Port=$port;Database=$POSTGRES_DB;Username=$POSTGRES_USER;Password=$pg_auth_token;Pooling=false;SSL Mode=Disable" \
-            dotnet test be/MealTrace.sln --configuration Release --no-build --no-restore \
-              --logger "trx;LogFileName=backend.trx" \
-              --logger "console;verbosity=normal" \
-              --results-directory "${{ runner.temp }}/mealtrace-test-results"
+          export MEALTRACE_TEST_DATABASE="$POSTGRES_DB"
+          export MEALTRACE_TEST_USER="$POSTGRES_USER"
+          export MEALTRACE_TEST_CONNECTION="Host=127.0.0.1;Port=$port;Database=$POSTGRES_DB;Username=$POSTGRES_USER;Password=$pg_auth_token;Pooling=false;SSL Mode=Disable"
+          export ConnectionStrings__MealTrace="$MEALTRACE_TEST_CONNECTION"
+          export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+          export Jwt__Key="$(openssl rand -base64 48)"
+
+          dotnet tool restore
+          dotnet ef database update --project be/src/MealTrace.Infrastructure \
+            --startup-project be/src/MealTrace.Api --configuration Release --no-build
+
+          mapfile -t expected_migrations < <(find be/src/MealTrace.Infrastructure/Persistence/Migrations \
+            -maxdepth 1 -type f ! -name '*.Designer.cs' -regextype posix-extended \
+            -regex '.*/[0-9]{14}_[^/]+\.cs' -printf '%f\n' | sed 's/\.cs$//' | sort)
+          history="$(docker exec "$postgres_id" psql -X -v ON_ERROR_STOP=1 \
+            -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
+            'SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY "MigrationId"')"
+          mapfile -t applied_migrations <<< "$history"
+          if (( ${#expected_migrations[@]} != 26 || ${#applied_migrations[@]} != 26 )) || \
+             ! diff -u <(printf '%s\n' "${expected_migrations[@]}") \
+               <(printf '%s\n' "${applied_migrations[@]}"); then
+            echo "::error::Expected exactly 26 applied migrations and zero pending migrations."
+            exit 1
+          fi
+
+          dotnet test be/MealTrace.sln --configuration Release --no-build --no-restore \
+            --logger "trx;LogFileName=backend.trx" \
+            --logger "console;verbosity=normal" \
+            --results-directory "${{ runner.temp }}/mealtrace-test-results"
 
       - name: Upload backend TRX
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
