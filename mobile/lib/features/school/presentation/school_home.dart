@@ -13,6 +13,7 @@ import 'school_forms.dart';
 import 'school_page.dart';
 import 'student_import_history_page.dart';
 import 'student_import_page.dart';
+import 'teacher_attendance_page.dart';
 
 typedef SchoolSection = ({
   SchoolOperation operation,
@@ -45,6 +46,11 @@ class _SchoolHomeState extends State<SchoolHome> {
   List<SchoolSection> get sections {
     final roles = widget.auth.user!.roles;
     return <SchoolSection>[
+      (
+        operation: SchoolOperation.teacherAttendance,
+        title: 'Điểm danh trẻ',
+        icon: Icons.how_to_reg_outlined,
+      ),
       (
         operation: SchoolOperation.workflowDays,
         title: 'Sổ suất',
@@ -151,6 +157,12 @@ class _SchoolHomeState extends State<SchoolHome> {
             )
           : section.operation == SchoolOperation.reviewableParentLinks
           ? ParentLinkReviewPage(
+              repository: widget.repository,
+              roles: widget.auth.user!.roles,
+              onUnauthorized: widget.auth.invalidateSession,
+            )
+          : section.operation == SchoolOperation.teacherAttendance
+          ? TeacherAttendancePage(
               repository: widget.repository,
               roles: widget.auth.user!.roles,
               onUnauthorized: widget.auth.invalidateSession,
@@ -468,8 +480,10 @@ class _SchoolHomeState extends State<SchoolHome> {
                         dark,
                       );
                       final subtitle = switch (section.operation) {
+                        SchoolOperation.teacherAttendance =>
+                          'Ghi nhận hiện diện theo lớp/ngày',
                         SchoolOperation.workflowDays =>
-                          'Quản lý điểm danh & suất ăn',
+                          'Theo dõi số suất theo ngày',
                         SchoolOperation.reviewableParentLinks =>
                           'Xác nhận kết nối phụ huynh',
                         SchoolOperation.scopedStudents =>
@@ -2030,6 +2044,7 @@ class _SchoolHomeState extends State<SchoolHome> {
     );
   }
   if (const {
+    SchoolOperation.teacherAttendance,
     SchoolOperation.children,
     SchoolOperation.students,
     SchoolOperation.scopedStudents,
