@@ -26,6 +26,13 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate BM04 evidence tooling
+        run: node --test be/scripts/bm04-evidence/validate.test.mjs
+
       - name: Restore backend
         run: dotnet restore be/MealTrace.sln
 
@@ -95,6 +102,9 @@ jobs:
             --logger "trx;LogFileName=backend.trx" \
             --logger "console;verbosity=normal" \
             --results-directory "${{ runner.temp }}/mealtrace-test-results"
+
+          MEALTRACE_CI_TRX="${{ runner.temp }}/mealtrace-test-results/backend.trx" \
+            node be/scripts/bm04-evidence/ci-trx-gate.mjs
 
       - name: Upload backend TRX
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}

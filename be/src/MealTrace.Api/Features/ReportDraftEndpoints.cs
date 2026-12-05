@@ -1,7 +1,9 @@
-using MealTrace.Application.Features.Reports.Draft;
-using MealTrace.Application.Abstractions.Repositories;
-using MealTrace.Domain.Security;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using MealTrace.Application.Abstractions.Repositories;
+using MealTrace.Application.Features.Reports.Draft;
+using MealTrace.Domain.Security;
+using Microsoft.EntityFrameworkCore;
 
 namespace MealTrace.Api.Features;
 
@@ -33,7 +35,7 @@ public static class ReportDraftEndpoints
             }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_SCOPE", detail = ex.Message }); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001")
+            catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_DRAFT_WRITE" }); }
         }).WithName("CreateMonthlyReportDraft")
             .Produces<MonthlyReportView>(StatusCodes.Status201Created);
@@ -66,7 +68,7 @@ public static class ReportDraftEndpoints
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_REVISION", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001")
+            catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_DRAFT_WRITE" }); }
         }).WithName("ReviseMonthlyReportDraft")
             .Produces<MonthlyReportView>(StatusCodes.Status201Created);
@@ -77,7 +79,7 @@ public static class ReportDraftEndpoints
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_REJECTION", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001")
+            catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_DRAFT_WRITE" }); }
             catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when
                 (ex.InnerException is Npgsql.PostgresException { SqlState: "23505",
@@ -94,7 +96,7 @@ public static class ReportDraftEndpoints
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
             catch (MonthlyReportIncompleteException ex)
             { return Results.UnprocessableEntity(new { code = ex.Code }); }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState is "40001" or "40P01")
+            catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_REPORT_CHANGE" }); }
             catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when
                 (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
@@ -115,13 +117,20 @@ public static class ReportDraftEndpoints
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
             catch (MonthlyReportIncompleteException ex)
             { return Results.UnprocessableEntity(new { code = ex.Code }); }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState is "40001" or "40P01")
+            catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_REPORT_CHANGE" }); }
         }).WithName("RecomputeMonthlyReport")
             .Produces<MonthlyReportRecomputedView>(StatusCodes.Status201Created);
         return app;
     }
 
+    private static bool IsTransientConcurrencyConflict(Exception exception) =>
+        exception is Npgsql.PostgresException { SqlState: "40001" or "40P01" } ||
+        exception is DbUpdateException { InnerException: Npgsql.PostgresException { SqlState: "40001" or "40P01" } };
+
     private static string Actor(HttpContext http) =>
-        http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.Identity?.Name ?? "admin";
+        http.User.FindFirstValue(JwtRegisteredClaimNames.Sub) ??
+        http.User.FindFirstValue(ClaimTypes.NameIdentifier) ??
+        http.User.Identity?.Name ??
+        "admin";
 }
