@@ -186,7 +186,7 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
             request.Reason.Length > 2000)
             throw new ArgumentException("Expected version, SHA-256 inputs hash, and reason are required.");
         await using var tx = await db.Database.BeginTransactionAsync(
-            Postgres ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable, ct);
+            Postgres ? IsolationLevel.ReadCommitted : IsolationLevel.Serializable, ct);
         var (report, current) = await GetCurrentAsync(id, request.ExpectedVersion, request.InputsHash, ct,
             lockReport: true);
         if (await db.MonthlyReports.AsNoTracking().AnyAsync(x =>
@@ -202,7 +202,6 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
                 SELECT * FROM "MealDays"
                 WHERE "Date" >= {scope.PeriodStart} AND "Date" <= {scope.PeriodEnd}
                   AND "MealType" = ANY({scope.MealTypes})
-                  AND NOT "IsCancelled"
                 ORDER BY "Id"
                 FOR UPDATE
                 """).AsNoTracking().Select(x => x.Id).ToArrayAsync(ct);

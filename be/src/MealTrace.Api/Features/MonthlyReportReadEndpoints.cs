@@ -17,7 +17,8 @@ public static class MonthlyReportReadEndpoints
         MonthlyReportPayload Payload, string? Reason = null, DateTimeOffset? ValidAt = null,
         DateTimeOffset? KnownAt = null, MonthlyReportComparison? Comparison = null,
         string? ReferenceStatus = null, string? ApprovedBy = null,
-        DateTimeOffset? ApprovedAt = null, string? ApprovedHash = null);
+        DateTimeOffset? ApprovedAt = null, string? ApprovedHash = null,
+        string? RoundingVersion = null);
     public sealed record InspectorScopeRequest(Guid UserId, Guid ClassId, DateOnly FromDate,
         DateOnly ThroughDate);
     public sealed record ScopedMonthlyReportResponse(string View, string SourceHash, bool Redacted,
@@ -70,7 +71,8 @@ public static class MonthlyReportReadEndpoints
             var bytes = MonthlyReportCsvExport.Write(frozen.View, frozen.Hash,
                 frozen.Actor, frozen.At, Redact(frozen.Payload), frozen.ReferenceStatus,
                 frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash,
-                frozen.Reason, frozen.ValidAt, frozen.KnownAt, frozen.Comparison);
+                frozen.Reason, frozen.ValidAt, frozen.KnownAt, frozen.Comparison,
+                frozen.RoundingVersion);
             return Results.File(bytes, "text/csv; charset=utf-8", $"mealtrace-{frozen.View.ToLowerInvariant()}-{id}.csv");
         }).WithName("ExportScopedMonthlyReportCsv")
             .Produces<Stream>(StatusCodes.Status200OK, "text/csv");
@@ -85,7 +87,8 @@ public static class MonthlyReportReadEndpoints
             var bytes = MonthlyReportPdfExport.Write(frozen.View, frozen.Hash,
                 frozen.Actor, frozen.At, Redact(frozen.Payload), frozen.Reason,
                 frozen.ValidAt, frozen.KnownAt, frozen.ReferenceStatus,
-                frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash, frozen.Comparison);
+                frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash, frozen.Comparison,
+                frozen.RoundingVersion);
             return Results.File(bytes, "application/pdf", $"mealtrace-{frozen.View.ToLowerInvariant()}-{id}.pdf");
         }).WithName("ExportScopedMonthlyReportPdf")
             .Produces<Stream>(StatusCodes.Status200OK, "application/pdf");
@@ -157,20 +160,24 @@ public static class MonthlyReportReadEndpoints
         if (view == "recomputed")
         {
             var recomputed = await repository.ReadRecomputedAsync(id, artifactId!.Value, ct);
-            return recomputed is null ? null : new("RECOMPUTED", recomputed.Hash,
+            if (recomputed is null) return null;
+            var approval = await repository.ReadApprovedAsync(id, ct)
+                ?? throw new InvalidOperationException("Recomputed approval missing.");
+            return new("RECOMPUTED", recomputed.Hash,
                 recomputed.Document.RecomputedByUserId, recomputed.Document.RecomputedAt,
                 recomputed.Document.Payload, recomputed.Document.Reason,
                 recomputed.Document.ValidAt, recomputed.Document.KnownAt,
                 recomputed.Document.Comparison, recomputed.Document.ReferenceStatus,
                 recomputed.Document.ApprovedByUserId, recomputed.Document.ApprovedAt,
-                recomputed.Document.ApprovedHash);
+                recomputed.Document.ApprovedHash, approval.Document.RoundingVersion);
         }
         var approved = await repository.ReadApprovedAsync(id, ct);
         return approved is null ? null : new("AS_APPROVED", approved.ApprovedHash,
             approved.Document.ApprovedByUserId, approved.Document.ApprovedAt,
             approved.Document.Payload, approved.Document.Reason,
             ApprovedBy: approved.Document.ApprovedByUserId,
-            ApprovedAt: approved.Document.ApprovedAt, ApprovedHash: approved.ApprovedHash);
+            ApprovedAt: approved.Document.ApprovedAt, ApprovedHash: approved.ApprovedHash,
+            RoundingVersion: approved.Document.RoundingVersion);
     }
 
     private static async Task<bool> CanReadAsync(Guid id, HttpContext http,

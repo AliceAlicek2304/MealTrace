@@ -11,7 +11,7 @@ public static class MonthlyReportCsvExport
         string? approvedBy = null, DateTimeOffset? approvedAt = null,
         string? approvedHash = null, string? reason = null,
         DateTimeOffset? validAt = null, DateTimeOffset? knownAt = null,
-        MonthlyReportComparison? comparison = null)
+        MonthlyReportComparison? comparison = null, string? roundingVersion = null)
     {
         var scope = payload.Projection.Scope;
         var headers = new[] { "view", "kind", "periodStart", "periodEnd", "classId", "mealType",
@@ -19,6 +19,9 @@ public static class MonthlyReportCsvExport
             "ingredientUseId", "nutrientVersionId", "weightBasis", "sourceVersionId",
             "supplierRevisionId", "supplierName", "referenceDate", "lotRef", "sourceReason",
             "quantity", "unit", "kcal", "proteinG", "fatG", "carbG",
+            "kcalPer100G", "proteinPer100G", "fatPer100G", "carbPer100G",
+            "edibleFraction", "gramsPerMl", "grossGrams", "densityApplied", "edibleGrams",
+            "algorithmVersion", "roundingVersion",
             "actor", "eventAt", "hash", "referenceStatus", "approvedBy", "approvedAt", "approvedHash",
             "reason", "validAt", "knownAt", "comparisonKind", "approvedValue", "recomputedValue", "delta" };
         var rows = new List<IReadOnlyList<Cell>>();
@@ -29,7 +32,8 @@ public static class MonthlyReportCsvExport
             string? referenceDate = null, string? lotRef = null, string? sourceReason = null,
             decimal? quantity = null, string? unit = null, decimal? kcal = null, decimal? protein = null,
             decimal? fat = null, decimal? carb = null, string? comparisonKind = null,
-            string? approvedValue = null, string? recomputedValue = null, decimal? delta = null) =>
+            string? approvedValue = null, string? recomputedValue = null, decimal? delta = null,
+            ActualUseNutritionResult? nutrition = null) =>
         [
             Cell.Text(view), Cell.Text(kind), Cell.Text(scope.PeriodStart.ToString("yyyy-MM-dd")),
             Cell.Text(scope.PeriodEnd.ToString("yyyy-MM-dd")), Cell.Text(classId), Cell.Text(mealType),
@@ -39,6 +43,12 @@ public static class MonthlyReportCsvExport
             Cell.Text(supplierName), Cell.Text(referenceDate), Cell.Text(lotRef),
             Cell.Text(sourceReason), Cell.Number(quantity), Cell.Text(unit),
             Cell.Number(kcal), Cell.Number(protein), Cell.Number(fat), Cell.Number(carb),
+            Cell.Number(nutrition?.KcalPer100G), Cell.Number(nutrition?.ProteinPer100G),
+            Cell.Number(nutrition?.FatPer100G), Cell.Number(nutrition?.CarbPer100G),
+            Cell.Number(nutrition?.EdibleFraction), Cell.Number(nutrition?.GramsPerMl),
+            Cell.Number(nutrition?.GrossGrams), Cell.Number(nutrition?.DensityApplied),
+            Cell.Number(nutrition?.EdibleGrams), Cell.Text(payload.AlgorithmVersion),
+            Cell.Text(roundingVersion),
             Cell.Text(actor), Cell.Text(eventAt.ToUniversalTime().ToString("O")), Cell.Text(hash),
             Cell.Text(referenceStatus), Cell.Text(approvedBy),
             Cell.Text(approvedAt?.ToUniversalTime().ToString("O")), Cell.Text(approvedHash),
@@ -64,7 +74,8 @@ public static class MonthlyReportCsvExport
                     use.Id.ToString(), use.NutrientVersionId?.ToString(), use.WeightBasis,
                     quantity: use.Quantity, unit: use.Unit,
                     kcal: use.Nutrition?.Kcal, protein: use.Nutrition?.ProteinG,
-                    fat: use.Nutrition?.FatG, carb: use.Nutrition?.CarbG));
+                    fat: use.Nutrition?.FatG, carb: use.Nutrition?.CarbG,
+                    nutrition: use.Nutrition));
                 foreach (var allocation in use.Allocations)
                     rows.Add(Row("SOURCE_TRACE", meal.ClassId.ToString(), meal.MealType,
                         meal.Date.ToString("yyyy-MM-dd"), servingId, pinnedSettlementId, latestSettlementId,

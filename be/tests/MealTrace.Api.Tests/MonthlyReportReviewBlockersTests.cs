@@ -307,7 +307,8 @@ public sealed class MonthlyReportReviewBlockersTests
 
         var bytes = MonthlyReportCsvExport.Write("RECOMPUTED", new string('c', 64), "actor-recompute", knownAt,
             v2, "UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE", "actor-approve", validAt, new string('a', 64),
-            "Audit comparison reason", validAt, knownAt, comparison);
+            "Audit comparison reason", validAt, knownAt, comparison,
+            "monthly-sum-away-from-zero-v1");
         var csv = Encoding.UTF8.GetString(bytes);
 
         Assert.Contains("\"servingVersionId\"", csv);
@@ -330,6 +331,22 @@ public sealed class MonthlyReportReviewBlockersTests
         Assert.Contains("\"L1\"", csv);
         Assert.Contains("\"2026-12-01\"", csv);
         Assert.Contains(",1200,\"g\"", csv);
+        var lines = csv.TrimStart('\uFEFF').Split('\n');
+        var headers = lines[0].TrimEnd('\r').Split(',').Select(x => x.Trim('"')).ToArray();
+        var nutrientInput = lines.Single(x => x.Contains("\"NUTRIENT_INPUT\"", StringComparison.Ordinal) &&
+            x.Contains(Id(91).ToString(), StringComparison.Ordinal)).TrimEnd('\r').Split(',');
+        string Field(string name) => nutrientInput[Array.IndexOf(headers, name)].Trim('"');
+        Assert.Equal("1200", Field("quantity"));
+        Assert.Equal("g", Field("unit"));
+        Assert.Equal("gross", Field("weightBasis"));
+        Assert.Equal("100", Field("kcalPer100G"));
+        Assert.Equal("10", Field("proteinPer100G"));
+        Assert.Equal("5", Field("fatPer100G"));
+        Assert.Equal("2", Field("carbPer100G"));
+        Assert.Equal("1", Field("edibleFraction"));
+        Assert.Equal("1200", Field("kcal"));
+        Assert.Equal(v2.AlgorithmVersion, Field("algorithmVersion"));
+        Assert.Equal("monthly-sum-away-from-zero-v1", Field("roundingVersion"));
     }
 
     [Fact]

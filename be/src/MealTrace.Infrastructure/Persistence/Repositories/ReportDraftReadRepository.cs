@@ -69,10 +69,10 @@ internal sealed class ReportDraftReadRepository(MealTraceDbContext db) : IReport
         var sourceVersions = await db.IngredientSourceEntryVersions.AsNoTracking()
             .Where(x => entryIds.Contains(x.SourceEntryId) && x.RecordedAt <= known)
             .ToListAsync(ct);
-        var chosenSources = sourceVersions.GroupBy(x => x.SourceEntryId).ToDictionary(g => g.Key,
-                g => g.OrderByDescending(x => x.Version).ThenByDescending(x => x.RecordedAt).First());
+        var sourceHistory = sourceVersions.GroupBy(x => x.SourceEntryId).ToDictionary(g => g.Key,
+            g => g.OrderByDescending(x => x.Version).ThenByDescending(x => x.RecordedAt).ToArray());
         var knownSourcesById = sourceVersions.ToDictionary(x => x.Id);
-        var supplierRevisionIds = chosenSources.Values.Select(x => x.SupplierRevisionId).Distinct().ToArray();
+        var supplierRevisionIds = sourceVersions.Select(x => x.SupplierRevisionId).Distinct().ToArray();
         var sourceSuppliers = await db.SupplierRevisions.AsNoTracking()
             .Where(x => supplierRevisionIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         if (sourceSuppliers.Count != supplierRevisionIds.Length)
@@ -89,14 +89,16 @@ internal sealed class ReportDraftReadRepository(MealTraceDbContext db) : IReport
         foreach (var (mealDate, allocation) in mealAllocations)
         {
             var entryId = original[allocation.SourceEntryVersionId].SourceEntryId;
-            if (!chosenSources.TryGetValue(entryId, out var source) ||
-                !sourceSuppliers.TryGetValue(source.SupplierRevisionId, out var originalSupplier) ||
+            var effectiveSourceCutoffDate = validSchoolDate < mealDate ? validSchoolDate : mealDate;
+            if (!sourceHistory.TryGetValue(entryId, out var revisions))
+                throw new MonthlyReportIncompleteException("HISTORICAL_SOURCE_UNAVAILABLE");
+            var source = revisions.FirstOrDefault(x => x.ReferenceDate <= effectiveSourceCutoffDate);
+            if (source is null)
+                throw new MonthlyReportIncompleteException("HISTORICAL_SOURCE_NOT_VALID_AT");
+            if (!sourceSuppliers.TryGetValue(source.SupplierRevisionId, out var originalSupplier) ||
                 !chosenSuppliers.TryGetValue(originalSupplier.SupplierId, out var supplier) ||
                 !sourceEntries.TryGetValue(entryId, out var entry))
                 throw new MonthlyReportIncompleteException("HISTORICAL_SOURCE_UNAVAILABLE");
-            var effectiveSourceCutoffDate = validSchoolDate < mealDate ? validSchoolDate : mealDate;
-            if (source.ReferenceDate > effectiveSourceCutoffDate)
-                throw new MonthlyReportIncompleteException("HISTORICAL_SOURCE_NOT_VALID_AT");
             var cursor = source;
             var visited = new HashSet<Guid>();
             while (cursor.Id != allocation.SourceEntryVersionId)

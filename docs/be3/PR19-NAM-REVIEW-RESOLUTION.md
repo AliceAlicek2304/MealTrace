@@ -150,3 +150,31 @@ Nhánh PR #20 (`codex/fg-revision-pr19`, `5986347e`) được giữ nguyên hoà
 2. **Cập nhật & rebase PR #20 lên `main`** → bỏ phần trùng `ReportDraftEndpoints.cs` (thừa hưởng bản đã lọc `23505` + `Location` + `no-store`), hoàn tất các mục Mục C (`REMEDIATION-TICKETS.md`, `W06-05` `"fake"`, pin `requiresPostgres`, mở rộng `ReportDraftEndpointTests.cs`, `ci-trx-gate.mjs`) → **merge PR #20**.
 3. **Rebase PR #21 và PR #22 lên `main`** → chạy lại PostgreSQL tests với 31 migrations → **merge #21, #22**.
 4. **Rebase PR #23 lên `main`** (giữ bản sửa `42P18` `2469cfa`) → thêm `no-store`/`nosniff` cho `MonthlyReportDiscoveryEndpoints.cs` và cập nhật `FE-INTEGRATION-HANDOFF.md` → chạy lại `MonthlyReportDiscoveryTests` + PostgreSQL tests → **merge PR #23**.
+
+---
+
+## PR #25 final review corrections (2026-12-06, local only)
+
+### Review status and decision
+
+- PR #25: Nam's submitted review is `CHANGES_REQUESTED` (`6204481438`). His later clarification (`7441792811`) called the snapshot issue major/should-fix; his PostgreSQL 18 reduced-SQL reproduction (`7441917815`) confirmed stale reads under `REPEATABLE READ`. That reproduction did not exercise C#. Migration #31 and existing lock order were accepted. Security-header middleware remains non-blocking without a demonstrated regression.
+- PR #19: Hung's latest `CHANGES_REQUESTED` review is `6204928338` (the earlier `6204362617` review was dismissed). Its two blockers are historical source selection and self-contained CSV/PDF evidence. This local change addresses both; neither review has been re-submitted or approved upstream.
+
+### Approval snapshot and PostgreSQL locks
+
+- Root cause: `GetCurrentAsync` established the `REPEATABLE READ` MVCC snapshot before approval locked scoped `MealDays` and `Servings`; a child revision committed in that gap could be omitted without `40001`.
+- `ApproveAsync` now uses PostgreSQL `READ COMMITTED`, with the existing `MonthlyReports` → `MealDays` ordered by Id → `Servings` ordered by Id lock chain. Cancelled days are also locked, so a concurrent uncancellation cannot escape the existing-day lock set. `RecomputeAsync` keeps its read-only `REPEATABLE READ` snapshot. Inputs hash, expected version, stale settlement, and scope uniqueness checks remain in place.
+- The real `ServingService.AddServingVersionAsync` HTTP path committed V3 while approval was paused after its report lock and before day locks. Approval then returned `409 STALE_INPUTS`, with no approved row. A second real-service test paused approval after scoped locks, observed PostgreSQL `pg_stat_activity.wait_event_type = 'Lock'` on the `ServingVersions` insert, then released approval; the frozen document retained V2 and V3 committed afterward. This verifies the actual `ServingVersions.ServingId` FK key-share conflict with `Servings FOR UPDATE`, rather than assuming it. `PortionSettlements.MealDayId` and `Servings.MealDayId` have FKs to `MealDays`, whose `FOR UPDATE` conflicts with their insert key-share locks on existing days. A newly inserted `MealDay` is a separate phantom scope case; monthly calendar policy should govern such additions.
+- `SERIALIZABLE` would add SSI serialization failures and retry/conflict pressure, including for independent changes. For the existing scoped child-write paths, `READ COMMITTED` plus verified FK/row-lock behavior gives a fresh validation read and the smaller change.
+
+### Historical source and exports
+
+- `ReadTemporalAsync` selects the newest source revision satisfying both `RecordedAt <= KnownAt` and `ReferenceDate <= min(valid school date, meal date)` for each allocation. It retains the append-only lineage walk and still returns explicit missingness when no valid source revision exists. PostgreSQL regression: V1 valid for the meal, V2 recorded before `KnownAt` but with a later `ReferenceDate`; recomputation selects V1 and never claims V2 was valid on the meal date.
+- CSV `NUTRIENT_INPUT` now includes actual-use quantity/unit/weight basis, nutrient revision, per-100g factors, edible fraction, density and derived gram measures, and unrounded per-use contributions. Both CSV and PDF include `AlgorithmVersion` and the frozen approval's `RoundingVersion`; PDF also prints those factors and contributions. Existing receipt/lot/supplier trace, recomputed comparison, correction reason, valid/known timestamps, and approval hash are retained. The focused CSV test checks factor and version values by column; existing PDF and PostgreSQL export tests check file generation, trace and recomputed metadata.
+
+### Verification and open policy decisions
+
+- Isolated PostgreSQL 18.6, all 31 existing migrations applied: **6 PASS, 0 FAIL, 0 SKIP** focused tests (pre-lock real-service race; post-lock FK wait; duplicate-scope approval; frozen recomputation/export; multi-date recomputation; historical source revision), plus **1 PASS, 0 FAIL, 0 SKIP** repeat of the frozen export endpoint after its final assertions. Directly impacted unit export tests: **2 PASS, 0 FAIL, 0 SKIP**. No full suite or Golden DB rebuild. All 30 BM04 cases remain `NOT_RUN`. Migration code and chain unchanged.
+- PO/Hung decision 1: for a mid-month `validAt`, should later meals use that same cutoff (and later receipts fail closed), or should the API reject a `validAt` before `PeriodEnd`? Current behavior is the former.
+- PO/Hung decision 2: should a nutrient revision effective after an actual meal time, but before that meal day's end, apply to that meal? Current day-end rule says yes; the contract has no meal-time cutoff. No policy change was made here.
+- Next action: PO/Hung settle those two `validAt` semantics, then request review of the local corrections before any upstream PR update.

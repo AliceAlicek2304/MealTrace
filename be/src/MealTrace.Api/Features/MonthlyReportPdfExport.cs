@@ -43,7 +43,7 @@ public static class MonthlyReportPdfExport
         DateTimeOffset? validAt = null, DateTimeOffset? knownAt = null,
         string? referenceStatus = null, string? approvedBy = null,
         DateTimeOffset? approvedAt = null, string? approvedHash = null,
-        MonthlyReportComparison? comparison = null)
+        MonthlyReportComparison? comparison = null, string? roundingVersion = null)
     {
         EnsureFontResolver();
         using var pdf = new PdfDocument();
@@ -131,6 +131,7 @@ public static class MonthlyReportPdfExport
         Line($"Carbohydrate (g): {N(payload.Totals.CarbG.RoundedTotalIfKnown)}");
         Line($"{(view == "AS_APPROVED" ? "Người duyệt / Approved by" : "Người tính lại / Recomputed by")}: {actor}; time: {eventAt.ToUniversalTime():O}");
         Line($"SHA-256: {hash}");
+        Line($"Algorithm version: {payload.AlgorithmVersion}; rounding version: {roundingVersion}");
         if (view == "RECOMPUTED")
             Line($"Approved by: {approvedBy}; approved at: {approvedAt?.ToUniversalTime():O}; approved SHA-256: {approvedHash}");
         if (reason is not null) Line($"Lý do / Reason: {reason}");
@@ -155,6 +156,12 @@ public static class MonthlyReportPdfExport
             foreach (var use in meal.Serving?.Dishes.SelectMany(x => x.IngredientUses) ?? [])
             {
                 Line($"Input {use.Id}; nutrient revision {use.NutrientVersionId}; weight basis {use.WeightBasis}; quantity {N(use.Quantity)} {use.Unit}");
+                if (use.Nutrition is { } nutrition)
+                {
+                    Line($"Factors per 100g: kcal {N(nutrition.KcalPer100G)}; protein {N(nutrition.ProteinPer100G)}; fat {N(nutrition.FatPer100G)}; carb {N(nutrition.CarbPer100G)}; edible fraction {N(nutrition.EdibleFraction)}; grams/ml {N(nutrition.GramsPerMl)}");
+                    Line($"Use weights: gross {N(nutrition.GrossGrams)}g; density {N(nutrition.DensityApplied)}; edible {N(nutrition.EdibleGrams)}g");
+                    Line($"Use contribution: kcal {N(nutrition.Kcal)}; protein {N(nutrition.ProteinG)}g; fat {N(nutrition.FatG)}g; carb {N(nutrition.CarbG)}g");
+                }
                 foreach (var allocation in use.Allocations)
                     Line($"Source {allocation.SourceEntryVersionId}; supplier revision {allocation.Source?.SupplierRevisionId}; supplier {allocation.Source?.SupplierName}; receipt {allocation.Source?.ReferenceDate:yyyy-MM-dd}; lot {allocation.Source?.LotRef}; quantity {N(allocation.Quantity)} {allocation.Unit}");
             }
