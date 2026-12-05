@@ -36,7 +36,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Code");
 
-                    b.ToTable("AcademicYears", null, t =>
+                    b.ToTable("AcademicYears", t =>
                         {
                             t.HasCheckConstraint("CK_AcademicYear_Dates", "\"EndDate\" >= \"StartDate\"");
                         });
@@ -68,7 +68,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId", "PerformedAt");
 
-                    b.ToTable("AccountPasswordResetAudits", (string)null);
+                    b.ToTable("AccountPasswordResetAudits");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.Enrollment", b =>
@@ -125,7 +125,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ClassId", "StartDate", "EndDate");
 
-                    b.ToTable("Enrollments", null, t =>
+                    b.ToTable("Enrollments", t =>
                         {
                             t.HasCheckConstraint("CK_Enrollment_Dates", "\"EndDate\" IS NULL OR \"EndDate\" > \"StartDate\"");
                         });
@@ -147,7 +147,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Ingredients", (string)null);
+                    b.ToTable("Ingredients");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.IngredientEstimate", b =>
@@ -179,7 +179,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CreatedByUserId");
 
-                    b.ToTable("IngredientEstimates", (string)null);
+                    b.ToTable("IngredientEstimates");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.IngredientSourceEntry", b =>
@@ -203,7 +203,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("IngredientId");
 
-                    b.ToTable("IngredientSourceEntries", (string)null);
+                    b.ToTable("IngredientSourceEntries");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.IngredientSourceEntryVersion", b =>
@@ -268,7 +268,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("SourceEntryId", "Version")
                         .IsUnique();
 
-                    b.ToTable("IngredientSourceEntryVersions", null, t =>
+                    b.ToTable("IngredientSourceEntryVersions", t =>
                         {
                             t.HasCheckConstraint("CK_IngredientSourceEntryVersions_Quantity", "\"Quantity\" > 0");
 
@@ -323,7 +323,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ServedDishId");
 
-                    b.ToTable("IngredientUses", null, t =>
+                    b.ToTable("IngredientUses", t =>
                         {
                             t.HasCheckConstraint("CK_IngredientUses_MissingQuantity_Nonnegative", "\"MissingQuantity\" IS NULL OR \"MissingQuantity\" >= 0");
 
@@ -404,7 +404,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("IngredientId", "Version")
                         .IsUnique();
 
-                    b.ToTable("IngredientVersions", null, t =>
+                    b.ToTable("IngredientVersions", t =>
                         {
                             t.HasCheckConstraint("CK_IngredientVersions_Interval", "\"EffectiveTo\" IS NULL OR \"EffectiveTo\" > \"EffectiveFrom\"");
                         });
@@ -428,7 +428,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("GrantedById");
 
-                    b.ToTable("InspectorGrants", (string)null);
+                    b.ToTable("InspectorGrants");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MealAbsence", b =>
@@ -469,7 +469,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("StudentId", "FromDate", "ToDate");
 
-                    b.ToTable("MealAbsences", (string)null);
+                    b.ToTable("MealAbsences");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MealCalendarAudit", b =>
@@ -516,7 +516,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SchoolYear", "RecordedAt");
 
-                    b.ToTable("MealCalendarAudits", (string)null);
+                    b.ToTable("MealCalendarAudits");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MealCalendarException", b =>
@@ -541,7 +541,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasKey("SchoolYear", "Date");
 
-                    b.ToTable("MealCalendarExceptions", (string)null);
+                    b.ToTable("MealCalendarExceptions");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MealDay", b =>
@@ -585,7 +585,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("Date", "MealType")
                         .IsUnique();
 
-                    b.ToTable("MealDays", (string)null);
+                    b.ToTable("MealDays");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MealEvidence", b =>
@@ -621,7 +621,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("MealDayId");
 
-                    b.ToTable("MealEvidence", (string)null);
+                    b.ToTable("MealEvidence");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MealRegistration", b =>
@@ -670,7 +670,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("MealDayId", "StudentId", "Sequence")
                         .IsUnique();
 
-                    b.ToTable("MealRegistrations", (string)null);
+                    b.ToTable("MealRegistrations");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MealSchedule", b =>
@@ -691,7 +691,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasKey("SchoolYear");
 
-                    b.ToTable("MealSchedules", (string)null);
+                    b.ToTable("MealSchedules");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.Menu", b =>
@@ -716,7 +716,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("MealDayId")
                         .IsUnique();
 
-                    b.ToTable("Menus", (string)null);
+                    b.ToTable("Menus");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MenuDish", b =>
@@ -737,7 +737,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RecipeVersionId");
 
-                    b.ToTable("MenuDishes", (string)null);
+                    b.ToTable("MenuDishes");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MenuItem", b =>
@@ -765,7 +765,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("MenuVersionId", "RecipeVersionId")
                         .IsUnique();
 
-                    b.ToTable("MenuItems", null, t =>
+                    b.ToTable("MenuItems", t =>
                         {
                             t.HasCheckConstraint("CK_MenuItems_PlannedPortions", "\"PlannedPortions\" IS NULL OR \"PlannedPortions\" >= 1");
                         });
@@ -816,7 +816,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RecordedByUserId");
 
-                    b.ToTable("MenuNutritionSnapshots", (string)null);
+                    b.ToTable("MenuNutritionSnapshots");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MenuTransition", b =>
@@ -853,7 +853,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("MenuVersionId", "Sequence")
                         .IsUnique();
 
-                    b.ToTable("MenuTransitions", null, t =>
+                    b.ToTable("MenuTransitions", t =>
                         {
                             t.HasCheckConstraint("CK_MenuTransitions_Sequence", "\"Sequence\" >= 1");
 
@@ -896,7 +896,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("MenuId", "Version")
                         .IsUnique();
 
-                    b.ToTable("MenuVersions", null, t =>
+                    b.ToTable("MenuVersions", t =>
                         {
                             t.HasCheckConstraint("CK_MenuVersions_Version", "\"Version\" >= 1");
                         });
@@ -941,7 +941,12 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("ClientRequestId")
                         .IsUnique();
 
-                    b.ToTable("MonthlyReports", null, t =>
+                    b.HasIndex("ScopeHash")
+                        .IsUnique()
+                        .HasDatabaseName("IX_MonthlyReports_ScopeHash_Approved")
+                        .HasFilter("\"State\" = 'APPROVED'");
+
+                    b.ToTable("MonthlyReports", t =>
                         {
                             t.HasCheckConstraint("CK_MonthlyReports_CurrentVersion", "\"CurrentVersion\" >= 1");
 
@@ -1009,7 +1014,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("MonthlyReportId")
                         .IsUnique();
 
-                    b.ToTable("MonthlyReportApprovals", null, t =>
+                    b.ToTable("MonthlyReportApprovals", t =>
                         {
                             t.HasCheckConstraint("CK_MonthlyReportApprovals_DraftVersion", "\"DraftVersion\" >= 1");
                         });
@@ -1050,7 +1055,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("MonthlyReportId", "Version", "Kind")
                         .IsUnique();
 
-                    b.ToTable("MonthlyReportDraftEvents", (string)null);
+                    b.ToTable("MonthlyReportDraftEvents");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportDraftVersion", b =>
@@ -1107,7 +1112,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("MonthlyReportId", "Version")
                         .IsUnique();
 
-                    b.ToTable("MonthlyReportDraftVersions", null, t =>
+                    b.ToTable("MonthlyReportDraftVersions", t =>
                         {
                             t.HasCheckConstraint("CK_MonthlyReportDraftVersions_Version", "\"Version\" >= 1");
                         });
@@ -1149,9 +1154,12 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("MonthlyReportId");
 
-                    b.HasIndex("UserId", "MonthlyReportId", "ClassId");
+                    b.HasIndex("UserId", "MonthlyReportId", "ClassId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_MonthlyReportInspectorScopes_Active_User_Report_Class")
+                        .HasFilter("\"RevokedAt\" IS NULL");
 
-                    b.ToTable("MonthlyReportInspectorScopes", (string)null);
+                    b.ToTable("MonthlyReportInspectorScopes");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportRecomputation", b =>
@@ -1205,7 +1213,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("MonthlyReportId");
 
-                    b.ToTable("MonthlyReportRecomputations", (string)null);
+                    b.ToTable("MonthlyReportRecomputations");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.NutrientReferenceRange", b =>
@@ -1280,7 +1288,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("AgeGroup", "Nutrient");
 
-                    b.ToTable("NutrientReferenceRanges", null, t =>
+                    b.ToTable("NutrientReferenceRanges", t =>
                         {
                             t.HasCheckConstraint("CK_NutrientReferenceRanges_Basis", "\"Basis\" IS NULL OR \"Basis\" IN ('perMeal', 'daily')");
 
@@ -1374,7 +1382,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "RequestedAt");
 
-                    b.ToTable("ParentLinkRequests", (string)null);
+                    b.ToTable("ParentLinkRequests");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.ParentSignupOtp", b =>
@@ -1414,7 +1422,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("ChallengeId")
                         .IsUnique();
 
-                    b.ToTable("ParentSignupOtps", (string)null);
+                    b.ToTable("ParentSignupOtps");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.ParentStudent", b =>
@@ -1429,7 +1437,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("StudentId");
 
-                    b.ToTable("ParentStudents", (string)null);
+                    b.ToTable("ParentStudents");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.PortionAmendment", b =>
@@ -1488,7 +1496,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BaseSettlementId", "RequestedAt");
 
-                    b.ToTable("PortionAmendments", (string)null);
+                    b.ToTable("PortionAmendments");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.PortionAmendmentResolution", b =>
@@ -1521,7 +1529,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("AppliedSettlementId");
 
-                    b.ToTable("PortionAmendmentResolutions", (string)null);
+                    b.ToTable("PortionAmendmentResolutions");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.PortionSettlement", b =>
@@ -1578,7 +1586,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("\"ClassId\" IS NOT NULL");
 
-                    b.ToTable("PortionSettlements", (string)null);
+                    b.ToTable("PortionSettlements");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.Recipe", b =>
@@ -1593,7 +1601,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Recipes", (string)null);
+                    b.ToTable("Recipes");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.RecipeIngredient", b =>
@@ -1630,7 +1638,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RecipeVersionId");
 
-                    b.ToTable("RecipeIngredients", null, t =>
+                    b.ToTable("RecipeIngredients", t =>
                         {
                             t.HasCheckConstraint("CK_RecipeIngredients_Unit", "\"Unit\" IS NULL OR \"Unit\" IN ('g', 'ml')");
 
@@ -1676,7 +1684,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("RecipeId", "Version")
                         .IsUnique();
 
-                    b.ToTable("RecipeVersions", null, t =>
+                    b.ToTable("RecipeVersions", t =>
                         {
                             t.HasCheckConstraint("CK_RecipeVersions_Rounding", "(\"RoundingKcalDecimals\" IS NULL OR \"RoundingKcalDecimals\" BETWEEN 0 AND 3) AND (\"RoundingMacroDecimals\" IS NULL OR \"RoundingMacroDecimals\" BETWEEN 0 AND 3)");
 
@@ -1720,7 +1728,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SettlementId");
 
-                    b.ToTable("ReportSnapshots", (string)null);
+                    b.ToTable("ReportSnapshots");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.SchoolClass", b =>
@@ -1742,7 +1750,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("SchoolYear", "Name")
                         .IsUnique();
 
-                    b.ToTable("Classes", (string)null);
+                    b.ToTable("Classes");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.ServedDish", b =>
@@ -1775,7 +1783,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ServingVersionId");
 
-                    b.ToTable("ServedDishes", null, t =>
+                    b.ToTable("ServedDishes", t =>
                         {
                             t.HasCheckConstraint("CK_ServedDishes_ServedPortions_Positive", "\"ServedPortions\" > 0");
                         });
@@ -1803,7 +1811,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("MealDayId", "ClassId")
                         .IsUnique();
 
-                    b.ToTable("Servings", (string)null);
+                    b.ToTable("Servings");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.ServingPhoto", b =>
@@ -1906,7 +1914,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("ServingId", "ClientPhotoId")
                         .IsUnique();
 
-                    b.ToTable("ServingPhotos", (string)null);
+                    b.ToTable("ServingPhotos");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.ServingPhotoReview", b =>
@@ -1941,7 +1949,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("ServingPhotoId", "ReviewVersion")
                         .IsUnique();
 
-                    b.ToTable("ServingPhotoReviews", (string)null);
+                    b.ToTable("ServingPhotoReviews");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.ServingVersion", b =>
@@ -2008,7 +2016,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("ServingId", "Version")
                         .IsUnique();
 
-                    b.ToTable("ServingVersions", (string)null);
+                    b.ToTable("ServingVersions");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.SettlementAcknowledgement", b =>
@@ -2050,7 +2058,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("MealDayId", "AcknowledgedBy", "SnapshotToken")
                         .IsUnique();
 
-                    b.ToTable("SettlementAcknowledgements", (string)null);
+                    b.ToTable("SettlementAcknowledgements");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.SettlementDecision", b =>
@@ -2090,7 +2098,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasKey("PortionSettlementId", "StudentId");
 
-                    b.ToTable("SettlementDecisions", (string)null);
+                    b.ToTable("SettlementDecisions");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.SettlementStudent", b =>
@@ -2109,7 +2117,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("StudentId");
 
-                    b.ToTable("SettlementStudents", (string)null);
+                    b.ToTable("SettlementStudents");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.SourceAllocation", b =>
@@ -2142,7 +2150,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("IngredientUseId", "SourceEntryVersionId")
                         .IsUnique();
 
-                    b.ToTable("SourceAllocations", null, t =>
+                    b.ToTable("SourceAllocations", t =>
                         {
                             t.HasCheckConstraint("CK_SourceAllocations_Quantity_Positive", "\"Quantity\" > 0");
                         });
@@ -2187,7 +2195,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("StudentCode")
                         .IsUnique();
 
-                    b.ToTable("Students", (string)null);
+                    b.ToTable("Students");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.StudentImportBatch", b =>
@@ -2239,7 +2247,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ImportedAt", "Id");
 
-                    b.ToTable("StudentImportBatches", (string)null);
+                    b.ToTable("StudentImportBatches");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.StudentImportBatchItem", b =>
@@ -2269,7 +2277,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("StudentId");
 
-                    b.ToTable("StudentImportBatchItem", (string)null);
+                    b.ToTable("StudentImportBatchItem");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.Supplier", b =>
@@ -2288,7 +2296,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CreatedByUserId");
 
-                    b.ToTable("Suppliers", (string)null);
+                    b.ToTable("Suppliers");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.SupplierRevision", b =>
@@ -2339,7 +2347,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("SupplierId", "Version")
                         .IsUnique();
 
-                    b.ToTable("SupplierRevisions", null, t =>
+                    b.ToTable("SupplierRevisions", t =>
                         {
                             t.HasCheckConstraint("CK_SupplierRevisions_Version", "\"Version\" >= 1");
                         });
@@ -2357,7 +2365,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ClassId");
 
-                    b.ToTable("TeacherAssignments", (string)null);
+                    b.ToTable("TeacherAssignments");
                 });
 
             modelBuilder.Entity("MealTrace.Infrastructure.Identity.ApplicationUser", b =>
@@ -3021,7 +3029,7 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.OwnsMany("MealTrace.Domain.Entities.PortionAmendment.Students#MealTrace.Domain.Entities.PortionAmendmentStudent", "Students", b1 =>
+                    b.OwnsMany("MealTrace.Domain.Entities.PortionAmendmentStudent", "Students", b1 =>
                         {
                             b1.Property<Guid>("Id")
                                 .ValueGeneratedOnAdd()
