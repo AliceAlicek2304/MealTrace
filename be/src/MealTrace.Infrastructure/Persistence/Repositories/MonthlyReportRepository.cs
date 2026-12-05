@@ -21,9 +21,9 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
         var reports = Postgres
             ? db.MonthlyReports.FromSqlInterpolated($"""
                 SELECT * FROM "MonthlyReports" WHERE
-                  ({start} IS NULL OR "ScopeJson"::jsonb->>'PeriodStart' = {start}) AND
-                  ({end} IS NULL OR "ScopeJson"::jsonb->>'PeriodEnd' = {end}) AND
-                  ({classId} IS NULL OR ("ScopeJson"::jsonb->'ClassIds') ? {classId})
+                  (CAST({start} AS text) IS NULL OR "ScopeJson"::jsonb->>'PeriodStart' = CAST({start} AS text)) AND
+                  (CAST({end} AS text) IS NULL OR "ScopeJson"::jsonb->>'PeriodEnd' = CAST({end} AS text)) AND
+                  (CAST({classId} AS text) IS NULL OR ("ScopeJson"::jsonb->'ClassIds') ? CAST({classId} AS text))
                 """)
             : db.MonthlyReports.FromSqlInterpolated($"""
                 SELECT * FROM "MonthlyReports" WHERE

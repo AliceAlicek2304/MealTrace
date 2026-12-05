@@ -164,4 +164,70 @@ public sealed class MonthlyReportDiscoveryTests
         Assert.NotNull(detail);
         Assert.Equal(saved.InputsHash, detail.InputsHash);
     }
+
+    [PostgresFact]
+    public async Task DiscoveryHandlesOmittedOptionalFiltersEmptyResultsAndPagingOnPrivatePostgres()
+    {
+        using var factory = new AuthTestFactory(postgres: true);
+        using var client = factory.CreateClient();
+        var users = await factory.SeedUsersAsync();
+        await Authorize(client, users.AdminEmail, users.Password);
+
+        // Empty table with no optional filters (previously threw PostgreSQL 42P18)
+        var initialEmpty = (await client.GetFromJsonAsync<MonthlyReportPage>("/api/admin/reports"))!;
+        Assert.Equal(0, initialEmpty.Total);
+        Assert.Empty(initialEmpty.Items);
+
+        Guid secondClass;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var room = new SchoolClass { Name = "Second PG", SchoolYear = "2026-2027" };
+            db.Classes.Add(room);
+            await db.SaveChangesAsync();
+            secondClass = room.Id;
+        }
+
+        var first = await Create(client, First, users.ClassId);
+        var second = await Create(client, Second, users.ClassId);
+        var third = await Create(client, First, secondClass);
+
+        // No optional filters
+        var all = (await client.GetFromJsonAsync<MonthlyReportPage>("/api/admin/reports?page=1&pageSize=20"))!;
+        Assert.Equal(3, all.Total);
+        Assert.Equal(3, all.Items.Count);
+
+        // Omit periodStart only
+        var omitStart = (await client.GetFromJsonAsync<MonthlyReportPage>(
+            $"/api/admin/reports?periodEnd=2026-11-01&classId={users.ClassId}"))!;
+        Assert.Equal(1, omitStart.Total);
+        Assert.Equal(first.Id, Assert.Single(omitStart.Items).Id);
+
+        // Omit periodEnd only
+        var omitEnd = (await client.GetFromJsonAsync<MonthlyReportPage>(
+            $"/api/admin/reports?periodStart=2026-12-01&classId={users.ClassId}"))!;
+        Assert.Equal(1, omitEnd.Total);
+        Assert.Equal(second.Id, Assert.Single(omitEnd.Items).Id);
+
+        // Omit classId only
+        var omitClass = (await client.GetFromJsonAsync<MonthlyReportPage>(
+            "/api/admin/reports?periodStart=2026-11-01&periodEnd=2026-11-01"))!;
+        Assert.Equal(2, omitClass.Total);
+        Assert.Equal(new[] { first.Id, third.Id }.Order(), omitClass.Items.Select(x => x.Id).Order());
+
+        // Paging with no optional filters
+        var p1 = (await client.GetFromJsonAsync<MonthlyReportPage>("/api/admin/reports?page=1&pageSize=2"))!;
+        var p2 = (await client.GetFromJsonAsync<MonthlyReportPage>("/api/admin/reports?page=2&pageSize=2"))!;
+        var p3 = (await client.GetFromJsonAsync<MonthlyReportPage>("/api/admin/reports?page=3&pageSize=2"))!;
+        Assert.Equal(3, p1.Total);
+        Assert.Equal(2, p1.Items.Count);
+        Assert.Single(p2.Items);
+        Assert.Empty(p3.Items);
+        Assert.Equal(3, p1.Items.Concat(p2.Items).Select(x => x.Id).Distinct().Count());
+
+        // Empty result with filter
+        var noMatch = (await client.GetFromJsonAsync<MonthlyReportPage>("/api/admin/reports?state=APPROVED"))!;
+        Assert.Equal(0, noMatch.Total);
+        Assert.Empty(noMatch.Items);
+    }
 }
