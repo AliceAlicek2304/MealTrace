@@ -28,9 +28,10 @@ public static class ReportDraftEndpoints
         reports.MapPost("/drafts", async (MonthlyReportCreateRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
+            if (!TryActor(http, out var actor)) return Results.Unauthorized();
             try
             {
-                var result = await repository.CreateAsync(request, Actor(http), ct);
+                var result = await repository.CreateAsync(request, actor, ct);
                 return Results.Created($"/api/admin/reports/{result.Id}", result);
             }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_SCOPE", detail = ex.Message }); }
@@ -63,8 +64,9 @@ public static class ReportDraftEndpoints
         reports.MapPost("/{id:guid}/revisions", async (Guid id, MonthlyReportRevisionRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
+            if (!TryActor(http, out var actor)) return Results.Unauthorized();
             try { return Results.Created($"/api/admin/reports/{id}",
-                await repository.ReviseAsync(id, request, Actor(http), ct)); }
+                await repository.ReviseAsync(id, request, actor, ct)); }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_REVISION", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
@@ -75,7 +77,8 @@ public static class ReportDraftEndpoints
         reports.MapPost("/{id:guid}/reject", async (Guid id, MonthlyReportRejectRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
-            try { return Results.Ok(await repository.RejectAsync(id, request, Actor(http), ct)); }
+            if (!TryActor(http, out var actor)) return Results.Unauthorized();
+            try { return Results.Ok(await repository.RejectAsync(id, request, actor, ct)); }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_REJECTION", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
@@ -90,7 +93,8 @@ public static class ReportDraftEndpoints
         reports.MapPost("/{id:guid}/approve", async (Guid id, MonthlyReportApproveRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
-            try { return Results.Ok(await repository.ApproveAsync(id, request, Actor(http), ct)); }
+            if (!TryActor(http, out var actor)) return Results.Unauthorized();
+            try { return Results.Ok(await repository.ApproveAsync(id, request, actor, ct)); }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_APPROVAL", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
@@ -107,9 +111,10 @@ public static class ReportDraftEndpoints
             MonthlyReportRecomputeRequest request, IMonthlyReportRepository repository,
             HttpContext http, CancellationToken ct) =>
         {
+            if (!TryActor(http, out var actor)) return Results.Unauthorized();
             try
             {
-                var result = await repository.RecomputeAsync(id, request, Actor(http), ct);
+                var result = await repository.RecomputeAsync(id, request, actor, ct);
                 return Results.Created($"/api/reports/{id}/recomputations/{result.Document.ArtifactId}", result);
             }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_RECOMPUTATION", detail = ex.Message }); }
@@ -124,13 +129,26 @@ public static class ReportDraftEndpoints
         return app;
     }
 
-    private static bool IsTransientConcurrencyConflict(Exception exception) =>
-        exception is Npgsql.PostgresException { SqlState: "40001" or "40P01" } ||
-        exception is DbUpdateException { InnerException: Npgsql.PostgresException { SqlState: "40001" or "40P01" } };
+    private static bool IsTransientConcurrencyConflict(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is Npgsql.PostgresException { SqlState: "40001" or "40P01" })
+                return true;
+        }
+        return false;
+    }
 
-    private static string Actor(HttpContext http) =>
-        http.User.FindFirstValue(JwtRegisteredClaimNames.Sub) ??
-        http.User.FindFirstValue(ClaimTypes.NameIdentifier) ??
-        http.User.Identity?.Name ??
-        "admin";
+    private static bool TryActor(HttpContext http, out string actor)
+    {
+        var candidate = http.User.FindFirstValue(JwtRegisteredClaimNames.Sub)
+            ?? http.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            actor = string.Empty;
+            return false;
+        }
+        actor = candidate.Trim();
+        return true;
+    }
 }

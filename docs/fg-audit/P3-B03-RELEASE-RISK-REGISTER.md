@@ -16,6 +16,6 @@
 ## Evidence integrity checks (`validate.mjs` + `ci-trx-gate.mjs`)
 
 - **Enforced automatically on `codex/fg-revision-pr19`:**
-  - `ci-trx-gate.mjs` blocks unexpected `SKIPPED` (`PostgresFact` skip) and `FAILED`/`BLOCKED` rows in `backend.trx`, allows only `BackendBaselineTests.CaptureWorkflowPostgresBaseline`, and requires PG tests to pass.
-  - `validate.mjs` confines paths against traversal/hardlinks/symlinks, enforces artifact SHA-256 & claim reconciliation, rejects `pull_request` merge-commit provenance without matching `checkoutSha === releaseSha`, and enforces `requiresPostgres` cases to map at least one `backend` test.
+  - `ci-trx-gate.mjs` confines `--trx`/`MEALTRACE_CI_TRX` to `cwd`/`RUNNER_TEMP`, enforces `--min-passed 200`, blocks unexpected `SKIPPED` (`PostgresFact` skip) and `FAILED`/`BLOCKED` rows in `backend.trx`, allows only `BackendBaselineTests.CaptureWorkflowPostgresBaseline`, and requires 10 cross-workflow `[PostgresFact]` tests (WF-01..WF-06) to pass.
+  - `validate.mjs` confines paths against traversal/hardlinks/symlinks, enforces artifact SHA-256 & claim reconciliation, requires lowercase `eventName` in `['push','workflow_dispatch','release','pull_request']` (rejecting missing/unknown/uppercase/`pull_request_target`) and `checkoutSha === releaseSha` in release mode, and enforces `requiresPostgres` cases to map at least one `backing: "postgres"` `backend` test (`W02-01`/`W02-04` fake-backed cannot be confirmed).
 - **Residual manual collector responsibility:** `validate.mjs` verifies offline file digests and provenance consistency, not GitHub API authenticity or `git merge-base --is-ancestor` against local git history; operator must verify run URL & commit ancestry at RC sign-off.

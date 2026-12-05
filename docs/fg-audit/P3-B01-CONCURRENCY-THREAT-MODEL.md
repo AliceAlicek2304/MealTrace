@@ -1,6 +1,6 @@
 # P3-B01 Concurrency and Adversarial Threat Model (PR #19 Revision)
 
-**Status:** UPDATED TO PR #19 (`51212c4`) + `codex/fg-revision-pr19` low-risk endpoint fix. Six migrated PostgreSQL test cases exist in [ReportDraftMigratedPostgresTests.cs](../../be/tests/MealTrace.Api.Tests/ReportDraftMigratedPostgresTests.cs); architectural `LOCK TABLE ... IN SHARE MODE` contention and `RecomputeAsync` idempotency remain open tickets.
+**Status:** UPDATED TO PR #19 (`51212c4`) + `codex/fg-revision-pr19` endpoint hardening. Seven `[PostgresFact]` migrated PostgreSQL test cases (8 tests total in [ReportDraftMigratedPostgresTests.cs](../../be/tests/MealTrace.Api.Tests/ReportDraftMigratedPostgresTests.cs)) passed 8/8 on isolated PG18 on `codex/fg-revision-pr19`; architectural `LOCK TABLE ... IN SHARE MODE` contention and `RecomputeAsync` idempotency remain open tickets.
 
 ## Actual concurrency implementation in `51212c4`
 
@@ -19,8 +19,8 @@
 | 2. Stale approval after correction or v2 revision | **FIXED IN PR #19** (`ExpectedVersion`, `InputsHash`, live rehash check `STALE_INPUTS`). | Covered by `MonthlyApproval_ValidationRbacImmutableDocumentAndCorrections`. |
 | 3. Missing physical source approved via `SourceRef` | **FIXED IN PR #19** (`422 REPORT_SOURCE_INCOMPLETE`). | Covered by `MonthlyApproval_ValidationRbacImmutableDocumentAndCorrections`. |
 | 4. Null macro converted to zero | **FIXED IN PR #19** (`422 REPORT_NUTRITION_INCOMPLETE`, null propagates). | Covered by `MonthlyApproval_ValidationRbacImmutableDocumentAndCorrections` (`missingMacroPin`). |
-| 5. Unauthorized access / Inspector approval / JWT `sub` | **FIXED IN PR #19 + `codex/fg-revision-pr19`** (`MonthlyReportReadEndpoints` + `ReportDraftEndpoints` Admin-only; JWT `"sub"` actor resolution fixed in `ReportDraftEndpoints.cs`). | Covered by `MonthlySlice3_RecomputeFrozenExportsAndInspectorScope` + `ReportDraftEndpointTests`. |
+| 5. Unauthorized access / Inspector approval / JWT `sub` | **FIXED IN PR #19 + `codex/fg-revision-pr19`** (`MonthlyReportReadEndpoints` + `ReportDraftEndpoints` Admin-only; `TryActor` resolves JWT `"sub"`/`NameIdentifier` and fails closed with `401` when missing — unsafe `"admin"` fallback removed). | Covered by `MonthlySlice3_RecomputeFrozenExportsAndInspectorScope` + `ReportDraftEndpointTests` (3/3 PASS). |
 | 6. Direct SQL changes approved bytes or deletes draft history | **PARTIALLY FIXED / OPEN** (`MonthlyReportApprovals`, `MonthlyReportRecomputations`, `MonthlyReports` when `APPROVED` have DB triggers; `MonthlyReportDraftVersions`/`MonthlyReportDraftEvents` lack DB triggers; `DRAFT` delete trigger returns `NEW`). | `TKT-02` in [Remediation tickets](REMEDIATION-TICKETS.md). |
-| 7. Wrapped `40001`/`40P01` leaks 500 from `SaveChangesAsync` | **FIXED ON `codex/fg-revision-pr19`** (`IsTransientConcurrencyConflict` in `ReportDraftEndpoints.cs`). | Covered by `ReportDraftEndpointTests`. |
+| 7. Direct/wrapped `40001`/`40P01` leaks 500 from `SaveChangesAsync` | **FIXED ON `codex/fg-revision-pr19`** (`IsTransientConcurrencyConflict` in `ReportDraftEndpoints.cs` walks full inner-exception chain for `40001`/`40P01` -> `409`). | Covered by `ReportDraftEndpointTests` (3/3 PASS). |
 | 8. Duplicate drafts (`ClientRequestId == null`) / duplicate recomputations on retry | **OPEN** | `TKT-01` in [Remediation tickets](REMEDIATION-TICKETS.md). |
 | 9. Historical FK cascades / missing relational retention FKs | **OPEN** (`Cascade` on `MonthlyReportInspectorScopes -> InspectorGrants`, `RecipeVersion`, `RecipeIngredient`, `ReportSnapshot`, `SettlementAcknowledgement`, `SettlementStudent`). | `TKT-04` in [Remediation tickets](REMEDIATION-TICKETS.md). |

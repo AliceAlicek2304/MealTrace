@@ -23,5 +23,5 @@
 ## Migration baseline verified in `51212c4`
 
 - Total migrations: **30** (`20260930031430_InitialCreate` through `20261204122942_MonthlyReportRecomputedInspectorScope`), including `20261129120000_ServingVersionGraph`, `20261130192444_ServingGraphIntegrityConstraints`, `20261202122951_ServingPhotoEvidence`, and `20261203000000_ServingGraphPostPhotoReconciliation`.
-- `.github/workflows/backend-ci.yml:76-92` now executes `dotnet ef database update` against private PG18 and diffs `__EFMigrationsHistory` against all 30 migration files.
+- `.github/workflows/backend-ci.yml:83-99` executes `dotnet ef database update` against private PG18 and diffs `__EFMigrationsHistory` against all 30 migration files. Local isolated PG18 verification on `codex/fg-revision-pr19` confirmed all 30 migrations apply cleanly and `8/8` `ReportDraftMigratedPostgresTests` pass.
 - Any future schema closure (`TKT-01`, `TKT-02`, `TKT-04`) **must** be a forward additive migration (`#31+`) after review; never alter existing migration files or historical FKs in place.

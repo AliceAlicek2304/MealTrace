@@ -1,16 +1,22 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using MealTrace.Application.Abstractions.Repositories;
 using MealTrace.Application.Features.Reports.Draft;
 using MealTrace.Domain.Entities;
+using MealTrace.Domain.Security;
 using MealTrace.Infrastructure.Identity;
 using MealTrace.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using static MealTrace.Api.Tests.AuthenticationTests;
 
@@ -114,6 +120,55 @@ public sealed class ReportDraftEndpointTests
             new MonthlyReportRecomputeRequest(1, new string('a', 64), DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow, "Concurrent test"));
         Assert.Equal(HttpStatusCode.Conflict, recomputeConflict.StatusCode);
         Assert.Equal("CONCURRENT_REPORT_CHANGE", (await recomputeConflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        stub.NextFailure = FakePostgresException("40P01");
+        var directDeadlock = await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/reject",
+            new MonthlyReportRejectRequest(1, new string('a', 64), "Concurrent deadlock test"));
+        Assert.Equal(HttpStatusCode.Conflict, directDeadlock.StatusCode);
+        Assert.Equal("CONCURRENT_DRAFT_WRITE", (await directDeadlock.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+    }
+
+    private sealed class MissingSubAdminAuthHandler(
+        IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger,
+        UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Role, RoleNames.Admin)], "MissingSub");
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), "MissingSub")));
+        }
+    }
+
+    [Fact]
+    public async Task MonthlyWriteEndpoints_FailClosedWith401_WhenAdminTokenLacksActorIdClaim()
+    {
+        var stub = new StubMonthlyReportRepository();
+        using var baseFactory = new AuthTestFactory();
+        var seeded = await baseFactory.SeedUsersAsync();
+        using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IMonthlyReportRepository>();
+                services.AddSingleton<IMonthlyReportRepository>(stub);
+                services.AddAuthentication(options =>
+                {
+                    options.DefaultAuthenticateScheme = "MissingSub";
+                    options.DefaultChallengeScheme = "MissingSub";
+                }).AddScheme<AuthenticationSchemeOptions, MissingSubAdminAuthHandler>("MissingSub", _ => { });
+            }));
+        using var client = factory.CreateClient();
+
+        var create = await client.PostAsJsonAsync("/api/admin/reports/drafts",
+            new MonthlyReportCreateRequest(new(2026, 11, 1), new(2026, 11, 30), [seeded.ClassId], ["Lunch"], Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.Unauthorized, create.StatusCode);
+        Assert.Null(stub.LastActor);
+
+        var approve = await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/approve",
+            new MonthlyReportApproveRequest(1, new string('a', 64), "Should not run"));
+        Assert.Equal(HttpStatusCode.Unauthorized, approve.StatusCode);
+        Assert.Null(stub.LastActor);
     }
 
     [Fact]
