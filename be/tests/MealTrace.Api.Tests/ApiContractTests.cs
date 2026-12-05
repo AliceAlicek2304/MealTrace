@@ -56,6 +56,15 @@ public sealed class ApiContractTests
                         Assert.Equal("binary", response.Value.Content["text/csv"].Schema.Format);
                         continue;
                     }
+                    if (path.Key is "/api/reports/{id}/csv" or "/api/reports/{id}/pdf")
+                    {
+                        var mediaType = path.Key.EndsWith("/csv") ? "text/csv" : "application/pdf";
+                        Assert.Single(response.Value.Content);
+                        Assert.True(response.Value.Content.ContainsKey(mediaType));
+                        Assert.Equal("string", response.Value.Content[mediaType].Schema.Type);
+                        Assert.Equal("binary", response.Value.Content[mediaType].Schema.Format);
+                        continue;
+                    }
                     if (path.Key is "/api/parent/students/{studentId}/photos/{photoId}/content" or "/api/admin/photos/{id}/content")
                     {
                         Assert.True(response.Value.Content.ContainsKey("image/jpeg"));
@@ -68,7 +77,8 @@ public sealed class ApiContractTests
                     }
                     Assert.True(response.Value.Content.ContainsKey("application/json"), $"Missing schema: {operation.Key} {path.Key} ({response.Key})");
                     var schema = response.Value.Content["application/json"].Schema;
-                    Assert.True(schema.Reference is not null || schema.Items?.Reference is not null,
+                    Assert.True(schema.Reference is not null || schema.Items?.Reference is not null ||
+                        schema.OneOf is { Count: 2 } && schema.OneOf.All(item => item.Reference is not null),
                         $"Untyped schema: {operation.Key} {path.Key}");
                 }
             }
