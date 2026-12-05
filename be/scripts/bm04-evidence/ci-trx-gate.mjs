@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
-import { open, realpath } from 'node:fs/promises'
-import { isAbsolute, relative, resolve, sep, win32 } from 'node:path'
+import { open, readdir, realpath } from 'node:fs/promises'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { readTrx } from './trx.mjs'
@@ -81,12 +81,38 @@ export function evaluateCiTrx(records, options = {}) {
   }
 }
 
+async function walkTrustedPath(canonicalRoot, parts) {
+  let current = canonicalRoot
+  for (const part of parts) {
+    if (part === '.') continue
+    const entries = await readdir(current, { withFileTypes: true })
+    const match = entries.find(entry =>
+      process.platform === 'win32'
+        ? entry.name.toLowerCase() === part.toLowerCase()
+        : entry.name === part
+    )
+    if (!match) {
+      const error = new Error('TRX file does not exist')
+      error.code = 'ENOENT'
+      throw error
+    }
+    current = await realpath(join(current, basename(match.name)))
+    if (!isWithin(canonicalRoot, current)) {
+      throw new Error('TRX path escapes trusted roots (working directory or RUNNER_TEMP)')
+    }
+  }
+  if (current === canonicalRoot) {
+    throw new Error('TRX path escapes trusted roots (working directory or RUNNER_TEMP)')
+  }
+  return current
+}
+
 export async function resolveTrustedTrxPath(target, trustedRoots) {
   if (!target || typeof target !== 'string' || target.trim().length === 0) {
-    throw new Error('Set MEALTRACE_CI_TRX or pass --trx pointing to the generated backend.trx file')
+    throw new Error('Set MEALTRACE_CI_TRX or place backend.trx in the working directory')
   }
   for (const ch of target) {
-    if (ch.charCodeAt(0) < 32) throw new Error('Invalid control character in TRX path')
+    if (ch.codePointAt(0) < 32) throw new Error('Invalid control character in TRX path')
   }
   if (target.split(/[\\/]/).includes('..')) {
     throw new Error('Parent directory traversal is not allowed in TRX path')
@@ -94,20 +120,25 @@ export async function resolveTrustedTrxPath(target, trustedRoots) {
   if (!Array.isArray(trustedRoots) || trustedRoots.length === 0) {
     throw new Error('At least one trusted root directory is required')
   }
-  const canonicalRoots = []
-  for (const root of trustedRoots) {
-    if (typeof root === 'string' && root.trim().length > 0) {
-      canonicalRoots.push(await realpath(resolve(root)))
-    }
-  }
-  if (canonicalRoots.length === 0) throw new Error('No valid trusted root directory available')
+  const validRawRoots = trustedRoots
+    .filter(root => typeof root === 'string' && root.trim().length > 0)
+    .map(root => resolve(root))
+  const rootPairs = await Promise.all(
+    validRawRoots.map(async rawRoot => ({ rawRoot, canonicalRoot: await realpath(rawRoot) }))
+  )
+  if (rootPairs.length === 0) throw new Error('No valid trusted root directory available')
 
-  const resolved = resolve(canonicalRoots[0], target)
-  const canonical = await realpath(resolved)
-  const confined = canonicalRoots.some(root => canonical !== root && isWithin(root, canonical))
-  if (!confined) {
+  const resolved = resolve(rootPairs[0].canonicalRoot, target)
+  const matched = rootPairs.find(({ rawRoot, canonicalRoot }) =>
+    (resolved !== canonicalRoot && isWithin(canonicalRoot, resolved)) ||
+    (resolved !== rawRoot && isWithin(rawRoot, resolved))
+  )
+  if (!matched) {
     throw new Error('TRX path escapes trusted roots (working directory or RUNNER_TEMP)')
   }
+  const baseRoot = isWithin(matched.canonicalRoot, resolved) ? matched.canonicalRoot : matched.rawRoot
+  const parts = relative(baseRoot, resolved).split(sep).filter(Boolean)
+  const canonical = await walkTrustedPath(matched.canonicalRoot, parts)
   if (!canonical.toLowerCase().endsWith('.trx')) {
     throw new Error('TRX path must reference a .trx file')
   }
@@ -129,6 +160,20 @@ async function readTrustedTrxBytes(target, trustedRoots) {
   }
 }
 
+function parseMinPassed(raw) {
+  if (raw === undefined) return 0
+  if (!/^\d+$/.test(raw)) throw new Error('Invalid --min-passed value')
+  return Number(raw)
+}
+
+function getTrustedRoots() {
+  const roots = [process.cwd()]
+  if (process.env.RUNNER_TEMP && process.env.RUNNER_TEMP.trim().length > 0) {
+    roots.push(process.env.RUNNER_TEMP)
+  }
+  return roots
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -138,31 +183,16 @@ async function main() {
       'require-passed': { type: 'string', multiple: true },
     },
   })
-  const trustedRoots = [process.cwd()]
-  if (process.env.RUNNER_TEMP && process.env.RUNNER_TEMP.trim().length > 0) {
-    trustedRoots.push(process.env.RUNNER_TEMP)
+  // The operator's environment authorizes custom TRX files. CLI arguments may
+  // select the approved file without granting access to a different one.
+  const configuredTrx = process.env.MEALTRACE_CI_TRX?.trim() || ''
+  const approvedTrx = resolve(process.cwd(), configuredTrx || 'backend.trx')
+  if (values.trx && resolve(process.cwd(), values.trx) !== approvedTrx) {
+    throw new Error('--trx must match backend.trx or the operator-configured MEALTRACE_CI_TRX')
   }
 
-  const configuredTrx = process.env.MEALTRACE_CI_TRX
-  if (configuredTrx && values.trx && resolve(process.cwd(), values.trx) !== resolve(process.cwd(), configuredTrx)) {
-    throw new Error('--trx must match operator-configured MEALTRACE_CI_TRX')
-  }
-  const target = configuredTrx ?? values.trx
-  if (!configuredTrx && values.trx && (isAbsolute(values.trx) || win32.isAbsolute(values.trx))) {
-    const canonical = await resolveTrustedTrxPath(values.trx, trustedRoots)
-    if (!isWithin(await realpath(process.cwd()), canonical) &&
-        !(process.env.RUNNER_TEMP && isWithin(await realpath(process.env.RUNNER_TEMP), canonical))) {
-      throw new Error('Absolute --trx path escapes trusted roots')
-    }
-  }
-
-  let minPassed = 0
-  if (values['min-passed'] !== undefined) {
-    if (!/^\d+$/.test(values['min-passed'])) throw new Error('Invalid --min-passed value')
-    minPassed = Number(values['min-passed'])
-  }
-
-  const bytes = await readTrustedTrxBytes(target, trustedRoots)
+  const minPassed = parseMinPassed(values['min-passed'])
+  const bytes = await readTrustedTrxBytes(approvedTrx, getTrustedRoots())
   const xml = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   const records = readTrx(xml)
   const summary = evaluateCiTrx(records, {

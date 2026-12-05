@@ -655,16 +655,36 @@ test('CI TRX gate enforces path confinement, cross-workflow PG tests, minPassed,
 
   const ws = await workspace(t)
   const outside = await workspace(t)
-  await ws.write('sample.trx', trx)
+  await ws.write('backend.trx', trx)
+  await ws.write('other.trx', trx)
   await outside.write('escape.trx', trx)
 
-  const escapeResult = spawnSync(process.execPath, [ciGateCli, '--trx', outside.path('escape.trx')], {
+  const cliUnauthorized = spawnSync(process.execPath, [ciGateCli, '--trx', outside.path('escape.trx')], {
     cwd: ws.path('.'), encoding: 'utf8', env: { ...process.env, MEALTRACE_CI_TRX: '', RUNNER_TEMP: '' },
   })
-  assert.equal(escapeResult.status, 2)
-  assert.match(escapeResult.stderr, /escapes trusted roots/)
+  assert.equal(cliUnauthorized.status, 2)
+  assert.match(cliUnauthorized.stderr, /operator-configured MEALTRACE_CI_TRX/)
 
-  const runnerTempResult = spawnSync(process.execPath, [ciGateCli], {
+  const cliOtherFile = spawnSync(process.execPath, [ciGateCli, '--trx', 'other.trx'], {
+    cwd: ws.path('.'), encoding: 'utf8', env: { ...process.env, MEALTRACE_CI_TRX: '', RUNNER_TEMP: '' },
+  })
+  assert.equal(cliOtherFile.status, 2)
+  assert.match(cliOtherFile.stderr, /operator-configured MEALTRACE_CI_TRX/)
+
+  const envEscape = spawnSync(process.execPath, [ciGateCli], {
+    cwd: ws.path('.'), encoding: 'utf8',
+    env: { ...process.env, MEALTRACE_CI_TRX: outside.path('escape.trx'), RUNNER_TEMP: '' },
+  })
+  assert.equal(envEscape.status, 2)
+  assert.match(envEscape.stderr, /escapes trusted roots/)
+
+  const defaultResult = spawnSync(process.execPath, [ciGateCli], {
+    cwd: ws.path('.'), encoding: 'utf8', env: { ...process.env, MEALTRACE_CI_TRX: '', RUNNER_TEMP: '' },
+  })
+  assert.equal(defaultResult.status, 1)
+  assert.match(defaultResult.stderr, /Unexpected skipped CI tests/)
+
+  const runnerTempResult = spawnSync(process.execPath, [ciGateCli, '--trx', outside.path('escape.trx')], {
     cwd: ws.path('.'), encoding: 'utf8',
     env: { ...process.env, MEALTRACE_CI_TRX: outside.path('escape.trx'), RUNNER_TEMP: outside.path('.') },
   })
