@@ -69,7 +69,8 @@ public static class MonthlyReportReadEndpoints
             if (frozen is null) return Results.NotFound();
             var bytes = MonthlyReportCsvExport.Write(frozen.View, frozen.Hash,
                 frozen.Actor, frozen.At, Redact(frozen.Payload), frozen.ReferenceStatus,
-                frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash);
+                frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash,
+                frozen.Reason, frozen.ValidAt, frozen.KnownAt, frozen.Comparison);
             return Results.File(bytes, "text/csv; charset=utf-8", $"mealtrace-{frozen.View.ToLowerInvariant()}-{id}.csv");
         }).WithName("ExportScopedMonthlyReportCsv")
             .Produces<Stream>(StatusCodes.Status200OK, "text/csv");
@@ -84,7 +85,7 @@ public static class MonthlyReportReadEndpoints
             var bytes = MonthlyReportPdfExport.Write(frozen.View, frozen.Hash,
                 frozen.Actor, frozen.At, Redact(frozen.Payload), frozen.Reason,
                 frozen.ValidAt, frozen.KnownAt, frozen.ReferenceStatus,
-                frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash);
+                frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash, frozen.Comparison);
             return Results.File(bytes, "application/pdf", $"mealtrace-{frozen.View.ToLowerInvariant()}-{id}.pdf");
         }).WithName("ExportScopedMonthlyReportPdf")
             .Produces<Stream>(StatusCodes.Status200OK, "application/pdf");
