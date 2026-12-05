@@ -1,6 +1,6 @@
 # MealTrace Mobile
 
-Ứng dụng Flutter chỉ dành cho Android, dùng chung REST API trong `be/`. Có đăng nhập, tài khoản và giao diện cho các API nghiệp vụ hiện có của Admin, Giáo viên, Bếp và Phụ huynh, gồm nguyên liệu, công thức/dinh dưỡng và truy vết báo cáo. Giao diện riêng cho mobile: điều hướng dưới, truy cập nhanh theo vai trò, danh sách thẻ, tìm kiếm trực tiếp, bộ lọc nâng cao và form tiếng Việt có nút lưu cố định. Xem [phạm vi](docs/web-parity.md).
+Ứng dụng Flutter chỉ dành cho Android, dùng chung REST API trong `be/`. Có đăng nhập, tài khoản và các luồng đã có trên web cho Admin, Giáo viên, Bếp và Phụ huynh. Giáo viên có thể điểm danh theo lớp/ngày, độc lập với số suất ăn và báo vắng của phụ huynh. Giao diện riêng cho mobile: điều hướng dưới, truy cập nhanh theo vai trò, danh sách thẻ, tìm kiếm trực tiếp, bộ lọc nâng cao và form tiếng Việt có nút lưu cố định. Xem [phạm vi](docs/web-parity.md).
 
 ## Cấu trúc
 

@@ -93,6 +93,8 @@ enum SchoolOperation {
   reportAbsence,
   replaceAbsence,
   cancelAbsence,
+  teacherAttendance,
+  saveTeacherAttendance,
   workflowDays,
   createMealDay,
   portions,
@@ -217,6 +219,8 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.portions ||
   SchoolOperation.amendments ||
   SchoolOperation.amendmentDetail => portionRoles,
+  SchoolOperation.teacherAttendance ||
+  SchoolOperation.saveTeacherAttendance => const ['TEACHER'],
   SchoolOperation.reviewLinkClasses ||
   SchoolOperation.bulkReviewParentLinks ||
   SchoolOperation.revokeParentLink ||
