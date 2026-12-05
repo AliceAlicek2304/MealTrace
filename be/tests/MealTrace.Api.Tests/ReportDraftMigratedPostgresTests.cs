@@ -877,6 +877,104 @@ public sealed class ReportDraftMigratedPostgresTests
     }
 
     [PostgresFact]
+    public async Task MonthlyExport_ApprovedArtifactsAndRejectedDraftAreSeparated()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        await Authorize(client, seed.Email, seed.Password);
+        var rejected = await CreateMonthlyDraft(client, factory, seed);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/reports/{rejected.Id}/csv")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/reports/{rejected.Id}/pdf")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{rejected.Id}/reject",
+                new MonthlyReportRejectRequest(1, rejected.InputsHash, "Missing source"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/reports/{rejected.Id}/csv")).StatusCode);
+
+        await AppendCompleteServing(factory, seed, seed.NutrientVersionId);
+        var draft = await CreateMonthlyDraft(client, factory, seed);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+                new MonthlyReportApproveRequest(1, new string('a', 64), "Stale"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+                new MonthlyReportApproveRequest(1, draft.InputsHash, "Reviewed"))).StatusCode);
+        var csv = await client.GetByteArrayAsync($"/api/reports/{draft.Id}/csv");
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, csv[..3]);
+        Assert.Contains("AS_APPROVED", Encoding.UTF8.GetString(csv));
+        var pdf = await client.GetByteArrayAsync($"/api/reports/{draft.Id}/pdf");
+        Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(pdf[..5]));
+        using var stream = new MemoryStream(pdf);
+        using var parsed = PdfSharp.Pdf.IO.PdfReader.Open(stream, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        Assert.True(parsed.PageCount >= 1);
+        Assert.Equal(csv, await client.GetByteArrayAsync($"/api/reports/{draft.Id}/csv"));
+    }
+
+    [PostgresFact]
+    public async Task MonthlyInspector_GrantScopeRevocationExpiryAndWrongRole()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        await AppendCompleteServing(factory, seed, seed.NutrientVersionId);
+        await Authorize(client, seed.Email, seed.Password);
+        var draft = await CreateMonthlyDraft(client, factory, seed);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+                new MonthlyReportApproveRequest(1, draft.InputsHash, "Reviewed"))).StatusCode);
+        Guid inspectorId;
+        var email = "inspector" + Guid.NewGuid().ToString("N") + "@test.local";
+        using (var scope = factory.Services.CreateScope())
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var admin = await manager.FindByEmailAsync(seed.Email);
+            var inspector = new ApplicationUser { FullName = "Inspector", UserName = email,
+                Email = email, EmailConfirmed = true };
+            Assert.True((await manager.CreateAsync(inspector, seed.Password)).Succeeded);
+            inspectorId = inspector.Id;
+            db.InspectorGrants.Add(new InspectorGrant { UserId = inspectorId,
+                ExpiresOn = Day.AddDays(30), GrantedById = admin!.Id });
+            await db.SaveChangesAsync();
+        }
+        await Authorize(client, seed.TeacherEmail, seed.Password);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.GetAsync($"/api/reports/{draft.Id}/csv")).StatusCode);
+        await Authorize(client, email, seed.Password);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.GetAsync($"/api/reports/{draft.Id}/csv")).StatusCode);
+        await Authorize(client, seed.Email, seed.Password);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/inspector-scopes",
+                new MonthlyReportReadEndpoints.InspectorScopeRequest(inspectorId, seed.ClassB, Day, Day))).StatusCode);
+        var grant = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/inspector-scopes",
+            new MonthlyReportReadEndpoints.InspectorScopeRequest(inspectorId, seed.ClassA, Day, Day));
+        Assert.Equal(HttpStatusCode.Created, grant.StatusCode);
+        var scopeId = (await grant.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await Authorize(client, email, seed.Password);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/reports/{draft.Id}/csv")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.GetAsync($"/api/reports/{Guid.NewGuid()}/csv")).StatusCode);
+        await Authorize(client, seed.Email, seed.Password);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.DeleteAsync($"/api/admin/reports/{draft.Id}/inspector-scopes/{scopeId}")).StatusCode);
+        await Authorize(client, email, seed.Password);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.GetAsync($"/api/reports/{draft.Id}/csv")).StatusCode);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            await db.InspectorGrants.Where(x => x.UserId == inspectorId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.ExpiresOn, Day.AddDays(-1)));
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.GetAsync($"/api/reports/{draft.Id}/csv")).StatusCode);
+    }
+
+    [PostgresFact]
     public async Task MonthlySlice3_RecomputeFrozenExportsAndInspectorScope()
     {
         using var factory = new MigratedFactory(new Barrier());
