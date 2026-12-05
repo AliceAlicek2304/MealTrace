@@ -7,11 +7,13 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { markdown, validate } from './validate.mjs'
+import { DEFAULT_REQUIRE_PASSED, evaluateCiTrx } from './ci-trx-gate.mjs'
 import { readTrx } from './trx.mjs'
 
 const here = new URL('./', import.meta.url)
 const original = JSON.parse(await readFile(new URL('mapping.json', here), 'utf8'))
 const cli = fileURLToPath(new URL('validate.mjs', here))
+const ciGateCli = fileURLToPath(new URL('ci-trx-gate.mjs', here))
 const trx = await readFile(new URL('fixtures/SAMPLE-backend.trx', here), 'utf8')
 const releaseSha = '1'.repeat(40)
 const otherSha = '2'.repeat(40)
@@ -47,7 +49,7 @@ async function completeEvidence(ws) {
   for (const row of mapping.cases) {
     if (row.ci) {
       row.mappingState = 'confirmed'
-      row.tests = [{ job: 'backend', identity: `SAMPLE.${row.id}` }]
+      row.tests = [{ job: 'backend', identity: `SAMPLE.${row.id}`, ...(row.requiresPostgres ? { backing: 'postgres' } : {}) }]
       results.push({ identity: row.tests[0].identity, status: 'PASSED' })
     } else {
       entries.push({ id: row.id, kind: row.evidenceSource, status: 'PASSED', environment: 'staging',
@@ -573,4 +575,119 @@ test('the CLI only accepts input files selected by the operator', async t => {
     '--out', 'report'], { cwd: ws.path('.'), encoding: 'utf8', env: { ...process.env, MEALTRACE_BM04_MANIFEST: 'manifest.json' } })
   assert.equal(result.status, 2)
   assert.match(result.stderr, /operator-configured MEALTRACE_BM04_MANIFEST/)
+})
+
+test('rejects pull_request merge-commit provenance, missing/unknown eventName and mismatched checkoutSha in release mode', async t => {
+  const ws = await workspace(t)
+  const payload = JSON.stringify({ version: 1, results: [{ identity: 'SAMPLE.W04-01', status: 'PASSED' }] })
+  const run = await addRun(ws, payload, 'ci-results-v1', {
+    sample: false,
+    releaseSha,
+    eventName: 'pull_request',
+    source: 'https://github.com/AliceAlicek2304/MealTrace/actions/runs/99/pull/19/merge',
+  })
+  await ws.write('manifest.json', { version: 1, sample: false, releaseSha, runs: [run] })
+  let report = await ws.run({ sample: false, manifestPath: ws.path('manifest.json') })
+  assert.match(report.errors.join(' | '), /requires explicit checkoutSha/)
+
+  for (const badEvent of [undefined, 'pull_request_target', 'PULL_REQUEST', 'PUSH', 'schedule', 123]) {
+    const prov = {
+      version: 1, sample: false, releaseSha, job: 'backend', runId: '100', runAttempt: 1,
+      format: 'ci-results-v1', artifactSha256: digest(payload),
+      source: 'https://github.com/AliceAlicek2304/MealTrace/actions/runs/100',
+      ...(badEvent !== undefined ? { eventName: badEvent } : {}),
+    }
+    await ws.write(run.provenance, prov)
+    report = await ws.run({ sample: false, manifestPath: ws.path('manifest.json') })
+    assert.match(report.errors.join(' | '), /Invalid or disallowed CI eventName|Missing or disallowed CI eventName/)
+  }
+
+  await ws.write(run.provenance, {
+    version: 1, sample: false, releaseSha, job: 'backend', runId: '100', runAttempt: 1,
+    format: 'ci-results-v1', artifactSha256: digest(payload),
+    source: 'https://github.com/AliceAlicek2304/MealTrace/actions/runs/100',
+    eventName: 'push', checkoutSha: otherSha,
+  })
+  report = await ws.run({ sample: false, manifestPath: ws.path('manifest.json') })
+  assert.match(report.errors.join(' | '), /Checkout SHA mismatch/)
+})
+
+test('enforces requiresPostgres cases to map a postgres-backed backend test before confirmation', async t => {
+  const ws = await workspace(t)
+  for (const [id, backing] of [['W02-01', 'fake'], ['W02-04', 'fake'], ['W04-02', 'sqlite']]) {
+    const mapping = structuredClone(original)
+    const target = mapping.cases.find(row => row.id === id)
+    target.mappingState = 'confirmed'
+    target.tests = [{ job: 'backend', identity: `SAMPLE.${id}`, backing }]
+    await ws.write('mapping.json', mapping)
+    await assert.rejects(ws.run({ mappingPath: ws.path('mapping.json') }), /cannot be confirmed without a backend postgres-backed test/)
+  }
+  const mapping = structuredClone(original)
+  const target = mapping.cases.find(row => row.id === 'W04-02')
+  target.requiresPostgres = true
+  target.tests = [{ job: 'frontend', identity: 'fe/src/App.test.tsx :: renders', backing: 'frontend' }]
+  await ws.write('mapping.json', mapping)
+  await assert.rejects(ws.run({ mappingPath: ws.path('mapping.json') }), /cannot be confirmed without a backend postgres-backed test|must map at least one backend test/)
+})
+
+test('CI TRX gate enforces path confinement, cross-workflow PG tests, minPassed, and rejects skips', async t => {
+  const baseline = 'MealTrace.Api.Tests.BackendBaselineTests.CaptureWorkflowPostgresBaseline'
+  const allRequired = DEFAULT_REQUIRE_PASSED.map(identity => ({ identity, status: 'PASSED' }))
+
+  const valid = evaluateCiTrx([...allRequired, { identity: baseline, status: 'SKIPPED' }], { minPassed: 10 })
+  assert.equal(valid.ok, true)
+  assert.equal(valid.allowedSkippedCount, 1)
+
+  const narrowed = evaluateCiTrx(allRequired, { minPassed: 200 })
+  assert.equal(narrowed.ok, false)
+  assert.match(narrowed.errors.join(' | '), /below required minimum 200/)
+
+  const unexpectedSkip = evaluateCiTrx([
+    ...allRequired.slice(0, -1),
+    { identity: DEFAULT_REQUIRE_PASSED.at(-1), status: 'SKIPPED' },
+  ])
+  assert.equal(unexpectedSkip.ok, false)
+  assert.match(unexpectedSkip.errors.join(' | '), /Unexpected skipped CI tests/)
+
+  const missingPg = evaluateCiTrx(allRequired.slice(1))
+  assert.equal(missingPg.ok, false)
+  assert.match(missingPg.errors.join(' | '), /Missing or non-passing required PostgreSQL CI tests/)
+
+  const ws = await workspace(t)
+  const outside = await workspace(t)
+  await ws.write('backend.trx', trx)
+  await ws.write('other.trx', trx)
+  await outside.write('escape.trx', trx)
+
+  const cliUnauthorized = spawnSync(process.execPath, [ciGateCli, '--trx', outside.path('escape.trx')], {
+    cwd: ws.path('.'), encoding: 'utf8', env: { ...process.env, MEALTRACE_CI_TRX: '', RUNNER_TEMP: '' },
+  })
+  assert.equal(cliUnauthorized.status, 2)
+  assert.match(cliUnauthorized.stderr, /operator-configured MEALTRACE_CI_TRX/)
+
+  const cliOtherFile = spawnSync(process.execPath, [ciGateCli, '--trx', 'other.trx'], {
+    cwd: ws.path('.'), encoding: 'utf8', env: { ...process.env, MEALTRACE_CI_TRX: '', RUNNER_TEMP: '' },
+  })
+  assert.equal(cliOtherFile.status, 2)
+  assert.match(cliOtherFile.stderr, /operator-configured MEALTRACE_CI_TRX/)
+
+  const envEscape = spawnSync(process.execPath, [ciGateCli], {
+    cwd: ws.path('.'), encoding: 'utf8',
+    env: { ...process.env, MEALTRACE_CI_TRX: outside.path('escape.trx'), RUNNER_TEMP: '' },
+  })
+  assert.equal(envEscape.status, 2)
+  assert.match(envEscape.stderr, /escapes trusted roots/)
+
+  const defaultResult = spawnSync(process.execPath, [ciGateCli], {
+    cwd: ws.path('.'), encoding: 'utf8', env: { ...process.env, MEALTRACE_CI_TRX: '', RUNNER_TEMP: '' },
+  })
+  assert.equal(defaultResult.status, 1)
+  assert.match(defaultResult.stderr, /Unexpected skipped CI tests/)
+
+  const runnerTempResult = spawnSync(process.execPath, [ciGateCli, '--trx', outside.path('escape.trx')], {
+    cwd: ws.path('.'), encoding: 'utf8',
+    env: { ...process.env, MEALTRACE_CI_TRX: outside.path('escape.trx'), RUNNER_TEMP: outside.path('.') },
+  })
+  assert.equal(runnerTempResult.status, 1)
+  assert.match(runnerTempResult.stderr, /Unexpected skipped CI tests/)
 })
