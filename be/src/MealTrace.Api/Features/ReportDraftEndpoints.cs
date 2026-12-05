@@ -35,7 +35,8 @@ public static class ReportDraftEndpoints
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
             catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001")
             { return Results.Conflict(new { code = "CONCURRENT_DRAFT_WRITE" }); }
-        }).WithName("CreateMonthlyReportDraft");
+        }).WithName("CreateMonthlyReportDraft")
+            .Produces<MonthlyReportView>(StatusCodes.Status201Created);
         reports.MapGet("/{id:guid}", async (Guid id, string? view,
             IMonthlyReportRepository repository, CancellationToken ct) =>
         {
@@ -48,13 +49,15 @@ public static class ReportDraftEndpoints
             }
             var result = await repository.ReadAsync(id, ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
-        }).WithName("ReadMonthlyReportDraft");
+        }).WithName("ReadMonthlyReportDraft")
+            .Produces<MonthlyReportView>(StatusCodes.Status200OK);
         reports.MapGet("/{id:guid}/versions/{version:int}", async (Guid id, int version,
             IMonthlyReportRepository repository, CancellationToken ct) =>
         {
             var result = await repository.ReadVersionAsync(id, version, ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
-        }).WithName("ReadMonthlyReportDraftVersion");
+        }).WithName("ReadMonthlyReportDraftVersion")
+            .Produces<MonthlyReportView>(StatusCodes.Status200OK);
         reports.MapPost("/{id:guid}/revisions", async (Guid id, MonthlyReportRevisionRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
@@ -65,7 +68,8 @@ public static class ReportDraftEndpoints
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
             catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001")
             { return Results.Conflict(new { code = "CONCURRENT_DRAFT_WRITE" }); }
-        }).WithName("ReviseMonthlyReportDraft");
+        }).WithName("ReviseMonthlyReportDraft")
+            .Produces<MonthlyReportView>(StatusCodes.Status201Created);
         reports.MapPost("/{id:guid}/reject", async (Guid id, MonthlyReportRejectRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
@@ -79,7 +83,8 @@ public static class ReportDraftEndpoints
                 (ex.InnerException is Npgsql.PostgresException { SqlState: "23505",
                     ConstraintName: "IX_MonthlyReportDraftEvents_MonthlyReportId_Version_Kind" })
             { return Results.Conflict(new { code = "DRAFT_REJECTED" }); }
-        }).WithName("RejectMonthlyReportDraft");
+        }).WithName("RejectMonthlyReportDraft")
+            .Produces<MonthlyReportView>(StatusCodes.Status200OK);
         reports.MapPost("/{id:guid}/approve", async (Guid id, MonthlyReportApproveRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
@@ -94,7 +99,8 @@ public static class ReportDraftEndpoints
             catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when
                 (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
             { return Results.Conflict(new { code = "REPORT_ALREADY_APPROVED" }); }
-        }).WithName("ApproveMonthlyReport");
+        }).WithName("ApproveMonthlyReport")
+            .Produces<MonthlyReportApprovedView>(StatusCodes.Status200OK);
         reports.MapPost("/{id:guid}/recomputations", async (Guid id,
             MonthlyReportRecomputeRequest request, IMonthlyReportRepository repository,
             HttpContext http, CancellationToken ct) =>
@@ -111,7 +117,8 @@ public static class ReportDraftEndpoints
             { return Results.UnprocessableEntity(new { code = ex.Code }); }
             catch (Npgsql.PostgresException ex) when (ex.SqlState is "40001" or "40P01")
             { return Results.Conflict(new { code = "CONCURRENT_REPORT_CHANGE" }); }
-        }).WithName("RecomputeMonthlyReport");
+        }).WithName("RecomputeMonthlyReport")
+            .Produces<MonthlyReportRecomputedView>(StatusCodes.Status201Created);
         return app;
     }
 

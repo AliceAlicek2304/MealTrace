@@ -20,6 +20,15 @@ public static class MonthlyReportReadEndpoints
         DateTimeOffset? ApprovedAt = null, string? ApprovedHash = null);
     public sealed record InspectorScopeRequest(Guid UserId, Guid ClassId, DateOnly FromDate,
         DateOnly ThroughDate);
+    public sealed record ScopedMonthlyReportResponse(string View, string SourceHash, bool Redacted,
+        string Actor, DateTimeOffset At, string? Reason, DateTimeOffset? ValidAt,
+        DateTimeOffset? KnownAt, string? ReferenceStatus, string? ApprovedBy,
+        DateTimeOffset? ApprovedAt, string? ApprovedHash, MonthlyReportPayload Payload,
+        MonthlyReportComparison? Comparison);
+    public sealed record ScopedMonthlyReportTraceResponse(string View, string SourceHash,
+        ReportDraftPreview Projection);
+    public sealed record InspectorScopeResponse(Guid Id, Guid UserId, Guid MonthlyReportId,
+        Guid ClassId, DateOnly FromDate, DateOnly ThroughDate);
 
     public static IEndpointRouteBuilder MapMonthlyReportReadEndpoints(this IEndpointRouteBuilder app)
     {
@@ -31,13 +40,12 @@ public static class MonthlyReportReadEndpoints
             if (!ValidView(view, artifactId)) return Results.BadRequest(new { code = "INVALID_REPORT_VIEW" });
             if (!await CanReadAsync(id, http, db, ct)) return Results.Forbid();
             var frozen = await LoadAsync(id, view, artifactId, repository, ct);
-            return frozen is null ? Results.NotFound() : Results.Ok(new {
-                frozen.View, SourceHash = frozen.Hash, Redacted = true, frozen.Actor,
-                frozen.At, frozen.Reason, frozen.ValidAt, frozen.KnownAt, frozen.ReferenceStatus,
-                frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash,
-                Payload = Redact(frozen.Payload), frozen.Comparison
-            });
-        }).WithName("ReadScopedMonthlyReport");
+            return frozen is null ? Results.NotFound() : Results.Ok(new ScopedMonthlyReportResponse(
+                frozen.View, frozen.Hash, true, frozen.Actor, frozen.At, frozen.Reason,
+                frozen.ValidAt, frozen.KnownAt, frozen.ReferenceStatus, frozen.ApprovedBy,
+                frozen.ApprovedAt, frozen.ApprovedHash, Redact(frozen.Payload), frozen.Comparison));
+        }).WithName("ReadScopedMonthlyReport")
+            .Produces<ScopedMonthlyReportResponse>(StatusCodes.Status200OK);
         group.MapGet("/{id:guid}/trace", async (Guid id, string? view, Guid? artifactId,
             HttpContext http, MealTraceDbContext db, IMonthlyReportRepository repository,
             CancellationToken ct) =>
@@ -45,11 +53,10 @@ public static class MonthlyReportReadEndpoints
             if (!ValidView(view, artifactId)) return Results.BadRequest(new { code = "INVALID_REPORT_VIEW" });
             if (!await CanReadAsync(id, http, db, ct)) return Results.Forbid();
             var frozen = await LoadAsync(id, view, artifactId, repository, ct);
-            return frozen is null ? Results.NotFound() : Results.Ok(new {
-                frozen.View, SourceHash = frozen.Hash,
-                Projection = Redact(frozen.Payload).Projection
-            });
-        }).WithName("ReadScopedMonthlyReportTrace");
+            return frozen is null ? Results.NotFound() : Results.Ok(new ScopedMonthlyReportTraceResponse(
+                frozen.View, frozen.Hash, Redact(frozen.Payload).Projection));
+        }).WithName("ReadScopedMonthlyReportTrace")
+            .Produces<ScopedMonthlyReportTraceResponse>(StatusCodes.Status200OK);
         group.MapGet("/{id:guid}/csv", async (Guid id, string? view, Guid? artifactId,
             HttpContext http, MealTraceDbContext db, IMonthlyReportRepository repository,
             CancellationToken ct) =>
@@ -62,7 +69,8 @@ public static class MonthlyReportReadEndpoints
                 frozen.Actor, frozen.At, Redact(frozen.Payload), frozen.ReferenceStatus,
                 frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash);
             return Results.File(bytes, "text/csv; charset=utf-8", $"mealtrace-{frozen.View.ToLowerInvariant()}-{id}.csv");
-        }).WithName("ExportScopedMonthlyReportCsv");
+        }).WithName("ExportScopedMonthlyReportCsv")
+            .Produces<Stream>(StatusCodes.Status200OK, "text/csv");
         group.MapGet("/{id:guid}/pdf", async (Guid id, string? view, Guid? artifactId,
             HttpContext http, MealTraceDbContext db, IMonthlyReportRepository repository,
             CancellationToken ct) =>
@@ -76,7 +84,8 @@ public static class MonthlyReportReadEndpoints
                 frozen.ValidAt, frozen.KnownAt, frozen.ReferenceStatus,
                 frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash);
             return Results.File(bytes, "application/pdf", $"mealtrace-{frozen.View.ToLowerInvariant()}-{id}.pdf");
-        }).WithName("ExportScopedMonthlyReportPdf");
+        }).WithName("ExportScopedMonthlyReportPdf")
+            .Produces<Stream>(StatusCodes.Status200OK, "application/pdf");
 
         var admin = app.MapGroup("/api/admin/reports").RequireAuthorization(p => p.RequireRole(RoleNames.Admin));
         admin.MapPost("/{id:guid}/inspector-scopes", async (Guid id, InspectorScopeRequest request,
@@ -102,8 +111,10 @@ public static class MonthlyReportReadEndpoints
             db.MonthlyReportInspectorScopes.Add(row);
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/admin/reports/{id}/inspector-scopes/{row.Id}",
-                new { row.Id, row.UserId, row.MonthlyReportId, row.ClassId, row.FromDate, row.ThroughDate });
-        }).WithName("GrantMonthlyReportInspectorScope");
+                new InspectorScopeResponse(row.Id, row.UserId, row.MonthlyReportId,
+                    row.ClassId, row.FromDate, row.ThroughDate));
+        }).WithName("GrantMonthlyReportInspectorScope")
+            .Produces<InspectorScopeResponse>(StatusCodes.Status201Created);
         admin.MapDelete("/{id:guid}/inspector-scopes/{scopeId:guid}", async (Guid id,
             Guid scopeId, MealTraceDbContext db, CancellationToken ct) =>
         {
@@ -111,7 +122,8 @@ public static class MonthlyReportReadEndpoints
                 x.MonthlyReportId == id && x.RevokedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, DateTimeOffset.UtcNow), ct);
             return changed == 1 ? Results.NoContent() : Results.NotFound();
-        }).WithName("RevokeMonthlyReportInspectorScope");
+        }).WithName("RevokeMonthlyReportInspectorScope")
+            .Produces(StatusCodes.Status204NoContent);
         return app;
     }
 
