@@ -129,7 +129,7 @@ public sealed class ReportDraftMigratedPostgresTests
         var known = db.Database.GetMigrations().OrderBy(x => x, StringComparer.Ordinal).ToArray();
         Assert.Contains("20261130192444_ServingGraphIntegrityConstraints", known);
         Assert.Contains("20261202122951_ServingPhotoEvidence", known);
-        Assert.Equal(29, known.Length);
+        Assert.Equal(30, known.Length);
         Assert.Contains("20261204122942_MonthlyReportRecomputedInspectorScope", known);
         var applied = (await db.Database.GetAppliedMigrationsAsync())
             .OrderBy(x => x, StringComparer.Ordinal).ToArray();
