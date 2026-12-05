@@ -24,6 +24,7 @@ if (jwtKey.Length < 32) throw new InvalidOperationException("Jwt:Key must contai
 builder.Services.AddApplication();
 builder.Services.AddScoped<MealTrace.Application.Abstractions.ICurrentActor, MealTrace.Api.Authentication.HttpCurrentActor>();
 builder.Services.AddInfrastructure(connectionString, builder.Environment.IsDevelopment());
+builder.Services.AddPhotoStorage(builder.Configuration, builder.Environment.ContentRootPath);
 builder.Services.AddNotifications(builder.Configuration);
 builder.Services.AddMealTraceAuthentication(builder.Configuration, jwtKey);
 builder.Services.AddAuthorization();
@@ -52,6 +53,8 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
+    options.OperationFilter<AuditOpenApiFilter>();
+    options.OperationFilter<EvidenceOpenApiFilter>();
     options.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "MealTrace API",
@@ -83,6 +86,8 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy => poli
     .WithOrigins(builder.Configuration["Frontend:Origin"] ?? "http://localhost:5173")
     .AllowAnyHeader().AllowAnyMethod()));
 
+builder.Services.AddHostedService<MealTrace.Api.Workers.MealSettlementWorker>();
+
 var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
@@ -100,6 +105,7 @@ else
 app.UseRouting();
 app.UseCors("Frontend");
 app.UseRateLimiter();
+app.UseAuditErrors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/api/health", () => Results.Ok(new MealTrace.Application.Dtos.Common.HealthResponse("ok", "MealTrace API"))).Produces<MealTrace.Application.Dtos.Common.HealthResponse>();
@@ -107,6 +113,7 @@ app.MapAuthEndpoints();
 app.MapAccountEndpoints();
 app.MapNotificationEndpoints();
 app.MapMealEndpoints();
+app.MapReportDraftEndpoints();
 app.MapWorkflowEndpoints();
 app.MapTeacherAttendanceEndpoints();
 app.MapMealExceptionEndpoints();
@@ -116,6 +123,8 @@ app.MapStudentAdministrationEndpoints();
 app.MapParentLinkEndpoints();
 app.MapStudentImportEndpoints();
 app.MapKitchenEndpoints();
+app.MapEvidenceEndpoints();
+app.MapAuditEndpoints();
 app.Run();
 
 public partial class Program;

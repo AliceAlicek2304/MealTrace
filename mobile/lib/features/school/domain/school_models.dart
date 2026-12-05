@@ -1,4 +1,57 @@
+import 'dart:typed_data';
+
+const servingPhotoMaxBytes = 10 * 1024 * 1024;
+
 enum SchoolOperation {
+  suppliers,
+  supplierHistory,
+  createSupplier,
+  reviseSupplier,
+  sourceReceipts,
+  sourceHistory,
+  createSourceReceipt,
+  reviseSourceReceipt,
+  recipeCatalog,
+  recipeVersions,
+  menus,
+  menuDetail,
+  menuHistory,
+  createMenu,
+  reviseMenu,
+  submitMenu,
+  reviewMenu,
+  publishMenu,
+  menuNutrition,
+  parentMenus,
+  createServing,
+  servingLookup,
+  servingDetail,
+  correctServing,
+  servingHistory,
+  uploadServingPhoto,
+  servingPhoto,
+  parentPhotos,
+  parentPhotoContent,
+  createEstimate,
+  estimate,
+  estimateCsv,
+  auditLogs,
+  auditDetail,
+  auditEntity,
+  auditExport,
+  ingredients,
+  createIngredient,
+  ingredientVersion,
+  createRecipe,
+  recipeVersion,
+  nutrition,
+  reportLineage,
+  userDetail,
+  sendTestNotification,
+  kitchenSettlements,
+  kitchenDiff,
+  kitchenHistory,
+  acknowledgeKitchen,
   studentImportHistory,
   studentImportBatch,
   previewStudentImport,
@@ -115,10 +168,14 @@ class SchoolRecord {
 }
 
 class SchoolResult {
-  SchoolResult({required this.summary, required List<SchoolRecord> records})
-    : records = List.unmodifiable(records);
+  SchoolResult({
+    required this.summary,
+    required List<SchoolRecord> records,
+    this.bytes,
+  }) : records = List.unmodifiable(records);
   final SchoolRecord summary;
   final List<SchoolRecord> records;
+  final Uint8List? bytes;
   int get total => summary.number('total', records.length);
   int get pageSize => summary.number('pageSize', 25);
 }
@@ -150,6 +207,9 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.createParentLink ||
   SchoolOperation.cancelParentLink ||
   SchoolOperation.children ||
+  SchoolOperation.parentMenus ||
+  SchoolOperation.parentPhotos ||
+  SchoolOperation.parentPhotoContent ||
   SchoolOperation.absences ||
   SchoolOperation.reportAbsence ||
   SchoolOperation.replaceAbsence ||
@@ -175,12 +235,53 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.exceptionHistory ||
   SchoolOperation.recordException ||
   SchoolOperation.requestAmendment => staffRoles,
-  SchoolOperation.meals || SchoolOperation.mealDetail => kitchenRoles,
+  SchoolOperation.kitchenSettlements ||
+  SchoolOperation.servingDetail ||
+  SchoolOperation.servingLookup ||
+  SchoolOperation.servingHistory ||
+  SchoolOperation.servingPhoto ||
+  SchoolOperation.suppliers ||
+  SchoolOperation.supplierHistory ||
+  SchoolOperation.createSupplier ||
+  SchoolOperation.reviseSupplier ||
+  SchoolOperation.sourceReceipts ||
+  SchoolOperation.sourceHistory ||
+  SchoolOperation.createSourceReceipt ||
+  SchoolOperation.reviseSourceReceipt ||
+  SchoolOperation.recipeCatalog ||
+  SchoolOperation.recipeVersions ||
+  SchoolOperation.menus ||
+  SchoolOperation.menuDetail ||
+  SchoolOperation.menuHistory ||
+  SchoolOperation.createMenu ||
+  SchoolOperation.reviseMenu ||
+  SchoolOperation.submitMenu ||
+  SchoolOperation.menuNutrition ||
+  SchoolOperation.createEstimate ||
+  SchoolOperation.estimate ||
+  SchoolOperation.estimateCsv ||
+  SchoolOperation.ingredients ||
+  SchoolOperation.createIngredient ||
+  SchoolOperation.ingredientVersion ||
+  SchoolOperation.createRecipe ||
+  SchoolOperation.recipeVersion ||
+  SchoolOperation.nutrition ||
+  SchoolOperation.kitchenDiff ||
+  SchoolOperation.kitchenHistory ||
+  SchoolOperation.meals ||
+  SchoolOperation.mealDetail => kitchenRoles,
+  SchoolOperation.acknowledgeKitchen ||
+  SchoolOperation.createServing ||
+  SchoolOperation.correctServing ||
+  SchoolOperation.uploadServingPhoto => const ['KITCHEN_STAFF'],
   _ => adminRoles,
 };
 
 bool canExecute(SchoolOperation op, List<String> roles) =>
-    rolesFor(op).isEmpty || rolesFor(op).any(roles.contains);
+    !(rolesFor(op).length == 1 &&
+        rolesFor(op).first == 'KITCHEN_STAFF' &&
+        roles.contains('ADMIN')) &&
+    (rolesFor(op).isEmpty || rolesFor(op).any(roles.contains));
 
 String schoolToday() => DateTime.now()
     .toUtc()

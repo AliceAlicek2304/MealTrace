@@ -465,6 +465,7 @@ public sealed class AuthenticationTests
     {
         private readonly SqliteConnection _connection = new("Data Source=:memory:");
         private readonly string _key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+        private readonly string _photoStorageRoot = Path.Combine(Path.GetTempPath(), "mealtrace-photo-tests", Guid.NewGuid().ToString("N"));
         private readonly Dictionary<string, string?> _previousEnvironment = new();
         private readonly string? _postgresConnection;
         private readonly string? _schema;
@@ -472,6 +473,8 @@ public sealed class AuthenticationTests
         private readonly MealTrace.Application.Abstractions.Notifications.IRegistrationOtpSender? _otpSender;
         private readonly TimeProvider? _clock;
         private readonly Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor? _commands;
+
+        public string PhotoStorageRoot => _photoStorageRoot;
 
         public AuthTestFactory(bool postgres = false, TimeProvider? clock = null,
             Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor? commands = null,
@@ -495,10 +498,11 @@ public sealed class AuthenticationTests
             else _connection.Open();
             foreach (var setting in new Dictionary<string, string>
             {
-                ["ConnectionStrings__MealTrace"] = "Host=localhost;Database=unused;Username=unused;Password=unused",
+                ["ConnectionStrings__MealTrace"] = _postgresConnection ?? "Host=localhost;Database=unused;Username=unused;Password=unused",
                 ["Jwt__Key"] = _key,
                 ["Jwt__Issuer"] = "MealTrace.Api.Tests",
                 ["Jwt__Audience"] = "MealTrace.Api.Tests",
+                ["PhotoStorage__RootPath"] = _photoStorageRoot,
             })
             {
                 _previousEnvironment[setting.Key] = Environment.GetEnvironmentVariable(setting.Key);
@@ -511,10 +515,11 @@ public sealed class AuthenticationTests
             builder.UseEnvironment("Testing");
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:MealTrace"] = "Host=localhost;Database=unused;Username=unused;Password=unused",
+                ["ConnectionStrings:MealTrace"] = _postgresConnection ?? "Host=localhost;Database=unused;Username=unused;Password=unused",
                 ["Jwt:Key"] = _key,
                 ["Jwt:Issuer"] = "MealTrace.Api.Tests",
                 ["Jwt:Audience"] = "MealTrace.Api.Tests",
+                ["PhotoStorage:RootPath"] = _photoStorageRoot,
             }));
             builder.ConfigureServices(services =>
             {
@@ -571,6 +576,10 @@ public sealed class AuthenticationTests
                 _connection.Dispose();
                 foreach (var setting in _previousEnvironment)
                     Environment.SetEnvironmentVariable(setting.Key, setting.Value);
+                if (Directory.Exists(_photoStorageRoot))
+                {
+                    try { Directory.Delete(_photoStorageRoot, recursive: true); } catch (IOException) { }
+                }
                 if (_postgresConnection is not null)
                 {
                     // Only the randomly generated test schema is removed; never delete the database.

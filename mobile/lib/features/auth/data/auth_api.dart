@@ -68,10 +68,14 @@ class AuthApi {
     } on AuthFailure {
       rethrow;
     } on TimeoutException {
-      throw const AuthFailure('Kết nối quá thời gian. Vui lòng thử lại.');
+      throw const AuthFailure(
+        'Kết nối quá thời gian. Vui lòng thử lại.',
+        networkUnavailable: true,
+      );
     } on http.ClientException {
       throw const AuthFailure(
         'Không kết nối được máy chủ. Kiểm tra mạng và thử lại.',
+        networkUnavailable: true,
       );
     } on FormatException {
       throw const AuthFailure('Phản hồi máy chủ không hợp lệ.');

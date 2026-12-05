@@ -1,0 +1,32 @@
+using MealTrace.Domain.Entities;
+
+namespace MealTrace.Application.Features.Reports.Draft;
+
+public sealed record ReportDraftRequest(DateOnly PeriodStart, DateOnly PeriodEnd, Guid[] ClassIds, string[] MealTypes);
+public sealed record DraftIssue(string Code, string Detail, Guid? EntityId = null);
+public sealed record DraftSource(Guid SourceEntryVersionId, Guid SourceEntryId, int Version, Guid IngredientId,
+    Guid SupplierRevisionId, string SupplierName, string? SupplierReference, DateOnly ReferenceDate,
+    string? DeliveryRef, string? LotRef);
+public sealed record DraftReadData(IReadOnlyList<SchoolClass> Classes, IReadOnlyList<MealDay> Days,
+    IReadOnlyList<PortionSettlement> Settlements, IReadOnlyList<Serving> Servings,
+    IReadOnlyDictionary<Guid, DraftSource> Sources);
+public sealed record DraftAllocationLine(Guid Id, Guid SourceEntryVersionId, decimal Quantity, string Unit,
+    DraftSource? Source);
+public sealed record DraftUseLine(Guid Id, Guid IngredientId, Guid? NutrientVersionId, decimal Quantity,
+    string Unit, string WeightBasis, IReadOnlyList<DraftAllocationLine> Allocations,
+    decimal? MissingQuantity, string? MissingReason, string SourceStatus, string NutritionStatus,
+    IReadOnlyList<DraftIssue> Issues);
+public sealed record DraftDishLine(Guid Id, Guid PlannedRecipeVersionId, Guid ActualRecipeVersionId,
+    int ServedPortions, string? SubstitutionReason, IReadOnlyList<DraftUseLine> IngredientUses,
+    IReadOnlyList<DraftIssue> Issues);
+public sealed record DraftSettlementLine(Guid Id, int Version, int Count, int KitchenAdjustment,
+    string SettledBy, DateTimeOffset SettledAt);
+public sealed record DraftServingLine(Guid Id, Guid ServingId, int Version, Guid MenuVersionId,
+    Guid SettlementId, string SnapshotToken, string ResponsibleStaffId, DateTimeOffset RecordedAt,
+    IReadOnlyList<DraftDishLine> Dishes);
+public sealed record DraftMealLine(Guid MealDayId, DateOnly Date, string MealType, Guid ClassId,
+    DraftSettlementLine? PinnedSettlement, DraftSettlementLine? LatestSettlement,
+    DraftServingLine? Serving, int? MealLevelServedPortions, string MealLevelServedPortionsStatus,
+    IReadOnlyList<DraftIssue> Issues);
+public sealed record ReportDraftPreview(string State, string NutritionStatus, ReportDraftRequest Scope,
+    IReadOnlyList<DraftMealLine> Meals, IReadOnlyList<DraftIssue> Issues);

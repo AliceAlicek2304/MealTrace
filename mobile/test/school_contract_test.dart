@@ -8,6 +8,72 @@ import 'support/school_fixtures.dart';
 /// Checks the mobile commands against the authoritative BE request records.
 /// This does not require a running API or send notifications to real people.
 void main() {
+  test('Android routes match BE, with only the documented workflow gaps', () {
+    String normalized(String path) =>
+        path.replaceAll(RegExp(r'\{[^}]+\}'), '{}');
+    final covered = schoolRoutes.values
+        .map((route) => '${route.method} ${normalized('/api${route.path}')}')
+        .toSet();
+    covered.addAll([
+      'POST /api/auth/login',
+      'POST /api/auth/register/otp',
+      'POST /api/auth/register',
+      'GET /api/auth/me', 'POST /api/auth/logout',
+      // Search variants retain the same business UI and support the full dataset.
+      'GET /api/parent/absences',
+      'GET /api/meal-days',
+      'GET /api/kitchen/settlements',
+    ]);
+    final features = Directory('../be/src/MealTrace.Api/Features');
+    const deferred = {
+      // Photo moderation is done in Web.
+      'GET /api/admin/photos',
+      'GET /api/admin/photos/{}/content',
+      'POST /api/admin/photos/{}/review',
+      'GET /api/kitchen/nutrition-references',
+      'POST /api/admin/nutrition-references',
+    };
+    final backend = <String>{};
+    for (final file in features.listSync().whereType<File>()) {
+      if (!file.path.endsWith('.cs')) continue;
+      final source = file.readAsStringSync();
+      final name = file.uri.pathSegments.last;
+      final groups = <String, String>{
+        'app': '',
+        'kitchen': '/api/kitchen',
+        'admin': '/api/admin',
+        'parent': '/api/parent/students',
+        if (name == 'AuditEndpoints.cs') 'group': '/api/admin/audit-logs',
+      };
+      final registrations = RegExp(
+        r'var\s+(\w+)\s*=\s*(\w+)\.MapGroup\("([^"]*)"\)|(\w+)\.Map(Get|Post|Put|Delete|Patch)\(\s*"([^"]*)"',
+      );
+      for (final match in registrations.allMatches(source)) {
+        if (match[1] != null) {
+          final prefix = groups[match[2]];
+          expect(prefix, isNotNull, reason: 'Unknown endpoint group in $name');
+          groups[match[1]!] = '$prefix${match[3]}';
+          continue;
+        }
+        final prefix = groups[match[4]];
+        expect(prefix, isNotNull, reason: 'Unknown endpoint group in $name');
+        backend.add(
+          '${match[5]!.toUpperCase()} ${normalized('$prefix${match[6]}')}',
+        );
+      }
+    }
+    expect(backend.length, greaterThan(75));
+    expect(
+      covered.difference(backend),
+      isEmpty,
+      reason: 'Android routes absent in BE',
+    );
+    expect(
+      backend.difference(covered),
+      deferred,
+      reason: 'APIs without Android coverage',
+    );
+  });
   const requests = {
     SchoolOperation.createUser: 'Accounts/AccountInput.cs',
     SchoolOperation.updateUser: 'Accounts/AccountInput.cs',
@@ -61,51 +127,4 @@ void main() {
       expect(input.keys.toSet(), properties.difference(omitted));
     });
   }
-  test('Every mobile route uses an existing endpoint suffix in BE source', () {
-    final files = Directory(
-      '../be/src/MealTrace.Api/Features',
-    ).listSync().whereType<File>();
-    final sources = files
-        .map((file) => file.readAsStringSync())
-        .join('\n')
-        .replaceAll(':guid', '')
-        .replaceAll(':int', '');
-    for (final route in schoolRoutes.values) {
-      // BE groups add /api, /admin, /auth or /meal-days prefixes.
-      final suffix = route.path.replaceAll('{dayId}', '{id}');
-      final candidates = [
-        '/api${route.path}',
-        suffix,
-        suffix.replaceFirst('/admin', ''),
-        suffix.replaceFirst('/auth', ''),
-        suffix.replaceFirst('/meal-days', ''),
-      ];
-      if (route.path.contains('/link-requests/') ||
-          route.path.contains('/student-link-requests/')) {
-        candidates.add(
-          route.path
-              .replaceFirst('/parent/link-requests', '')
-              .replaceFirst('/student-link-requests', ''),
-        );
-      }
-      if (route.path.contains('/students/import/')) {
-        candidates.add(route.path.replaceFirst('/admin/students/import', ''));
-      }
-      if (route.path.contains('/amendments')) {
-        candidates.addAll([
-          '/meal-days/{dayId}/amendments',
-          '/{requestId}',
-          '/{requestId}/review',
-        ]);
-      }
-      if (route.path.contains('/meal-calendar/')) {
-        candidates.add(route.path.replaceFirst('/admin/meal-calendar', ''));
-      }
-      expect(
-        candidates.any((path) => sources.contains('"$path"')),
-        true,
-        reason: route.path,
-      );
-    }
-  });
 }

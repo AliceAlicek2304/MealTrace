@@ -1,11 +1,9 @@
-import { ParentLinksPage } from './features/workflow/ParentLinksPage'
-import { useEffect, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CalendarDays, ChefHat, ClipboardCheck, Leaf, LogOut, ShieldCheck, UserRound, Users, School, ClipboardList, CalendarOff, Menu } from 'lucide-react'
 import { Modal } from './components/Modal'
 import { api, apiErrorMessage, getAccessToken, setAccessToken } from './lib/api'
 import { canOpenPage, defaultPage, pageFromHash, usePageNavigation } from './lib/navigation'
-import { AccountsPage } from './features/access/AccountsPage'
 import type { CurrentUser, LoginResponse } from './features/access/authApi'
 import { LoginPage } from './features/access/LoginPage'
 import { ProfilePage } from './features/access/ProfilePage'
@@ -166,6 +164,9 @@ function PageContent({ page, user, isAdmin, isTeacher, canRegisterStudents, canS
   isMealStaff: boolean
   onPasswordChanged: () => void
 }>) {
+  const profile = <ProfilePage user={user} onPasswordChanged={onPasswordChanged} />
+  if (page && !canOpenPage(page, user.roles)) return profile
+  const isAdmin = user.roles.includes('ADMIN')
   switch (page) {
     case 'accounts': if (isAdmin) return <AccountsPage />; break
     case 'classes': if (canRegisterStudents) return <ClassesPage isAdmin={isAdmin} />; break
@@ -178,5 +179,4 @@ function PageContent({ page, user, isAdmin, isTeacher, canRegisterStudents, canS
     case 'links': if (isParent || canRegisterStudents) return <ParentLinksPage roles={user.roles} />; break
     default: break
   }
-  return <ProfilePage user={user} onPasswordChanged={onPasswordChanged} />
 }

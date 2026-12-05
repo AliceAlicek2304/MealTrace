@@ -11,8 +11,9 @@ using MealTrace.Application.Dtos.Students;
 
 namespace MealTrace.Infrastructure.Persistence.Repositories;
 
-internal sealed class WorkflowRepository(MealTraceDbContext db) : IWorkflowRepository
+internal sealed class WorkflowRepository(MealTraceDbContext db, TimeProvider clock) : IWorkflowRepository
 {
+    private DateOnly Today => SchoolTime.Today(clock.GetUtcNow());
     public async Task<List<AcademicYearResponse>> ListAcademicYearsAsync()
     {
         return await PersistenceErrors.ExecuteAsync(async () =>
@@ -328,7 +329,7 @@ internal sealed class WorkflowRepository(MealTraceDbContext db) : IWorkflowRepos
         return await PersistenceErrors.ExecuteAsync(async () =>
         {
             var query = db.MealDays.AsNoTracking().Where(x => date == null || x.Date == date);
-            return await query.OrderByDescending(x => x.Date).ThenBy(x => x.MealType).ThenBy(x => x.Id).Skip((number - 1) * 25).Take(25).Select(x => new WorkflowMealDaySummary
+            return await query.OrderByDescending(x => x.Date == Today).ThenBy(x => x.Date).ThenBy(x => x.MealType).ThenBy(x => x.Id).Skip((number - 1) * 25).Take(25).Select(x => new WorkflowMealDaySummary
             {
                 Id = x.Id,
                 Date = x.Date,
@@ -353,6 +354,19 @@ internal sealed class WorkflowRepository(MealTraceDbContext db) : IWorkflowRepos
         return await PersistenceErrors.ExecuteAsync(async () =>
         {
             return await db.TeacherAssignments.AsNoTracking().Where(x => x.UserId == userId).Select(x => x.ClassId).ToArrayAsync(ct);
+        });
+    }
+    public async Task<List<Guid>> ListPendingSettlementMealDayIdsAsync(DateTimeOffset now, CancellationToken ct = default)
+    {
+        var utcNow = now.ToUniversalTime();
+        return await PersistenceErrors.ExecuteAsync(async () =>
+        {
+            return await db.MealDays.AsNoTracking()
+                .Where(x => !x.IsCancelled && x.SettledAt == null && x.CutoffAt <= utcNow)
+                .OrderBy(x => x.CutoffAt)
+                .ThenBy(x => x.Id)
+                .Select(x => x.Id)
+                .ToListAsync(ct);
         });
     }
     public async Task<bool> HasSettlementAsync(Guid id, CancellationToken ct)
@@ -383,6 +397,11 @@ internal sealed class WorkflowRepository(MealTraceDbContext db) : IWorkflowRepos
             return await db.TeacherAssignments.AnyAsync(x => x.UserId == userId && x.ClassId == classId);
         });
     }
+
+    public Task<bool> TeacherCanManageStudentAsync(Guid studentId, Guid userId, DateOnly date) =>
+        PersistenceErrors.ExecuteAsync(() => EnrollmentQueries.OnDate(db, date)
+            .AnyAsync(enrollment => enrollment.StudentId == studentId &&
+                db.TeacherAssignments.Any(assignment => assignment.UserId == userId && assignment.ClassId == enrollment.ClassId)));
 
     public void AddAcademicYear(AcademicYear value) => db.AcademicYears.Add(value);
     public void AddMealAbsence(MealAbsence value) => db.MealAbsences.Add(value);

@@ -35,7 +35,7 @@ export function AcademicYears() {
   return <section className="panel workflow-lists"><div className="panel-head"><div><h2>Năm học dùng chung</h2><p>Nhập lịch trường một lần cho năm đầu. Các lớp dùng chung; năm sau sao chép lịch cũ, kiểm tra và lưu. Mốc đã lưu cần đối chiếu dữ liệu trước khi thay đổi.</p></div>
     <button type="button" className="button primary" disabled={preview.isPending || years.isPending || years.isError} onClick={() => open({ code: '', startDate: null, endDate: null })}>Tạo năm học</button></div>
     <FilterPanel activeCount={search ? 1 : 0}><div className="list-toolbar"><label className="field">Tìm năm học<input placeholder="Ví dụ: 2026-2027" value={search} onChange={e => setSearch(e.target.value)} /></label></div></FilterPanel>
-    <QueryState loading={years.isPending} error={years.isError} loadingMessage="Đang tải…" errorMessage={years.isError ? apiErrorMessage(years.error) : ''}><div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">Năm học</th><th scope="col">Bắt đầu</th><th scope="col">Kết thúc</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead><tbody>
+    <QueryState loading={years.isPending} error={years.isError} loadingMessage="Đang tải…" errorMessage={years.isError ? apiErrorMessage(years.error) : ''} onRetry={() => void years.refetch()}><div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">Năm học</th><th scope="col">Bắt đầu</th><th scope="col">Kết thúc</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead><tbody>
       {years.data?.filter(year => year.code.includes(search.trim())).map(year => <tr key={year.code}><td><strong>{year.code}</strong></td><td>{year.startDate ?? '—'}</td><td>{year.endDate ?? '—'}</td><td>{year.startDate ? 'Đã thiết lập' : 'Chưa thiết lập'}</td><td>
       {!year.startDate ? <button type="button" className="button secondary" disabled={preview.isPending} onClick={() => open(year)}>Thiết lập ngày</button> :
         <button type="button" className="button secondary" disabled={preview.isPending} onClick={() => preview.mutate(year.code)}>Tạo năm tiếp theo</button>}</td></tr>)}
@@ -47,7 +47,7 @@ export function AcademicYears() {
         <label className="field">Ngày bắt đầu<input type="date" required disabled={save.isPending} value={start} onChange={e => setStart(e.target.value)} /></label>
         <label className="field">Ngày kết thúc<input type="date" required min={start} disabled={save.isPending} value={end} onChange={e => setEnd(e.target.value)} /></label>
         {sourceCode && <label className="form-help"><input type="checkbox" required disabled={save.isPending} /> Tôi đã kiểm tra ngày bắt đầu và kết thúc theo lịch trường.</label>}
-        <div className="form-actions"><button type="button" className="button secondary" disabled={save.isPending} onClick={() => setTarget(null)}>Hủy</button><button type="submit" className="button primary" disabled={save.isPending}>Lưu mốc năm học</button></div>
+        <div className="form-actions"><button type="button" className="button secondary" disabled={save.isPending} onClick={() => setTarget(null)}>Hủy</button><button type="submit" className="button primary" data-compact-label="Lưu năm học" aria-label="Lưu mốc năm học" disabled={save.isPending}>Lưu mốc năm học</button></div>
       </form></Modal>}
   </section>
 }
