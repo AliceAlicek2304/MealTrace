@@ -29,6 +29,8 @@ for (const [workflow, owner, count, ciCount, mainStoryCases] of workflows) {
 
 const statuses = ['VERIFIED', 'MISSING', 'BLOCKED', 'FAILED', 'SKIPPED', 'MANUAL_DEVICE_REQUIRED']
 const outcomes = new Set(['PASSED', 'FAILED', 'SKIPPED', 'BLOCKED'])
+const allowedBackings = new Set(['postgres', 'sqlite', 'fake', 'frontend', 'mobile'])
+const allowedReleaseEvents = new Set(['push', 'workflow_dispatch', 'release', 'pull_request'])
 const shaPattern = /^(?!0{40}$)[a-f0-9]{40}$/
 const isText = value => typeof value === 'string' && value.trim().length > 0
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -92,8 +94,16 @@ function validateMapping(mapping) {
       `Invalid mapping state for ${id}`)
     requireValid(Array.isArray(row.tests) && row.tests.every(test =>
       isObject(test) && isText(test.job) && isText(test.identity)), `Invalid test identities for ${id}`)
-    for (const test of row.tests) checkFields(test, ['job', 'identity'], id)
-    requireValid(!row.requiresPostgres || (row.tests.length === 0 && row.mappingState === 'unresolved') ||
+    for (const test of row.tests) {
+      checkFields(test, ['job', 'identity', 'backing'], id)
+      if (Object.hasOwn(test, 'backing')) {
+        requireValid(allowedBackings.has(test.backing), `Invalid test backing for ${id}`)
+      }
+    }
+    requireValid(!row.requiresPostgres || row.mappingState !== 'confirmed' ||
+      row.tests.some(test => test.job === 'backend' && test.backing === 'postgres'),
+    `PostgreSQL-required case ${id} cannot be confirmed without a backend postgres-backed test`)
+    requireValid(!row.requiresPostgres || row.tests.length === 0 ||
       row.tests.some(test => test.job === 'backend'),
     `PostgreSQL-required case ${id} must map at least one backend test`)
     requireValid(new Set(row.tests.map(testKey)).size === row.tests.length &&
@@ -293,11 +303,17 @@ async function collectEvidence(manifestPath, releaseSha, sample, mapping) {
       requireValid([job, runId, source].every(isText) && Number.isSafeInteger(runAttempt) && runAttempt > 0 &&
         ['trx', 'ci-results-v1'].includes(format) && /^[a-f0-9]{64}$/.test(artifactSha256),
       `Invalid run provenance in ${run.provenance}`)
+      if (Object.hasOwn(provenance, 'eventName')) {
+        requireValid(typeof eventName === 'string' && allowedReleaseEvents.has(eventName),
+          `Invalid or disallowed CI eventName in ${run.provenance}`)
+      }
       if (Object.hasOwn(provenance, 'checkoutSha')) {
         requireValid(shaPattern.test(checkoutSha ?? '') && checkoutSha === releaseSha,
           `Checkout SHA mismatch in ${run.provenance}`)
       }
       if (!sample) {
+        requireValid(typeof eventName === 'string' && allowedReleaseEvents.has(eventName),
+          `Missing or disallowed CI eventName in ${run.provenance}`)
         requireValid(eventName !== 'pull_request' || Object.hasOwn(provenance, 'checkoutSha'),
           `Pull request CI run in ${run.provenance} requires explicit checkoutSha matching releaseSha`)
         requireValid(!/(?:^|\/)pull\/\d+\/merge\b|refs\/pull\//i.test(source),

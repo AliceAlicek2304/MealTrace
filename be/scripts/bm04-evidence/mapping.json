@@ -40,11 +40,13 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ParentLinkTests.PostgreSqlApprovalRequiresSchoolReviewBeforeChildAccess"
+          "identity": "MealTrace.Api.Tests.ParentLinkTests.PostgreSqlApprovalRequiresSchoolReviewBeforeChildAccess",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ParentLinkTests.DecisionsPreserveOwnershipAndEligibility"
+          "identity": "MealTrace.Api.Tests.ParentLinkTests.DecisionsPreserveOwnershipAndEligibility",
+          "backing": "sqlite"
         },
         {
           "job": "mobile",
@@ -83,11 +85,13 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.StudentImportTests.InvalidOrUnauthorizedImportsNeverWrite"
+          "identity": "MealTrace.Api.Tests.StudentImportTests.InvalidOrUnauthorizedImportsNeverWrite",
+          "backing": "sqlite"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.StudentImportTests.PostgreSqlImportsOnlyChildrenWithEnrollmentAndCannotReplay"
+          "identity": "MealTrace.Api.Tests.StudentImportTests.PostgreSqlImportsOnlyChildrenWithEnrollmentAndCannotReplay",
+          "backing": "postgres"
         },
         {
           "job": "frontend",
@@ -117,6 +121,7 @@
       "owner": "Hùng",
       "workflow": "WF-02",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "K draft/submit→A approve/publish200; reject có reason/resubmit new version; published v1 retained",
       "requirements": "FR-05/13/23 / M3",
@@ -125,11 +130,13 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.MenuVersionsFollowDraftSubmitReviewPublishAndKeepRejectedHistory"
+          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.MenuVersionsFollowDraftSubmitReviewPublishAndKeepRejectedHistory",
+          "backing": "fake"
         },
         {
           "job": "frontend",
-          "identity": "fe/src/features/kitchen/operations.test.tsx :: requires a rejection reason and publishes only an approved version through admin routes"
+          "identity": "fe/src/features/kitchen/operations.test.tsx :: requires a rejection reason and publishes only an approved version through admin routes",
+          "backing": "frontend"
         }
       ]
     },
@@ -172,15 +179,18 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenSourceHttpTests.SimultaneousSourceCorrectionsFromTheSamePriorVersionCommitOnlyOne"
+          "identity": "MealTrace.Api.Tests.KitchenSourceHttpTests.SimultaneousSourceCorrectionsFromTheSamePriorVersionCommitOnlyOne",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenSourceHttpTests.AStaleSourceCorrectionConflictsAndLeavesSourceAndMenuHistoryIntactOnPostgreSql"
+          "identity": "MealTrace.Api.Tests.KitchenSourceHttpTests.AStaleSourceCorrectionConflictsAndLeavesSourceAndMenuHistoryIntactOnPostgreSql",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.OneIngredientCanHaveTwoSourcesAndCorrectionsKeepHistory"
+          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.OneIngredientCanHaveTwoSourcesAndCorrectionsKeepHistory",
+          "backing": "fake"
         }
       ]
     },
@@ -189,6 +199,7 @@
       "owner": "Hùng",
       "workflow": "WF-02",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "Published recipe100g ×latest30 portions→estimate3000g/CSV; stale token409, old estimate unchanged",
       "requirements": "FR-16/14/24 / M3",
@@ -197,15 +208,18 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.EstimateUsesLatestClassCountsRejectsStaleTokensAndNeverChangesAfterwards"
+          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.EstimateUsesLatestClassCountsRejectsStaleTokensAndNeverChangesAfterwards",
+          "backing": "fake"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.EstimateRequiresPublishedMenusAndConfirmedConversions"
+          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.EstimateRequiresPublishedMenusAndConfirmedConversions",
+          "backing": "fake"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.CsvExportNeutralisesFormulasAndQuotesSpecialCharacters"
+          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.CsvExportNeutralisesFormulasAndQuotesSpecialCharacters",
+          "backing": "fake"
         }
       ]
     },
@@ -261,11 +275,13 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.MealSettlementWorkerTests.Worker_DelayedRecovery_AppliesAbsencesBeforeCutoff_AndIgnoresAbsencesAfterCutoff"
+          "identity": "MealTrace.Api.Tests.MealSettlementWorkerTests.Worker_DelayedRecovery_AppliesAbsencesBeforeCutoff_AndIgnoresAbsencesAfterCutoff",
+          "backing": "sqlite"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.PostgresConcurrencyTests.SimultaneousAbsencesAndSettlementsDoNotDuplicateRows"
+          "identity": "MealTrace.Api.Tests.PostgresConcurrencyTests.SimultaneousAbsencesAndSettlementsDoNotDuplicateRows",
+          "backing": "postgres"
         }
       ]
     },
@@ -333,7 +349,8 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.PortionAmendmentTests.ConcurrentApprovalsOfDifferentRequestsOnSameSourceHaveOneWinner"
+          "identity": "MealTrace.Api.Tests.PortionAmendmentTests.ConcurrentApprovalsOfDifferentRequestsOnSameSourceHaveOneWinner",
+          "backing": "postgres"
         }
       ]
     },
@@ -351,7 +368,8 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenSettlementRegressionTests.PostgreSqlNewSettlementVersionMustRequireFreshKitchenAcknowledgement"
+          "identity": "MealTrace.Api.Tests.KitchenSettlementRegressionTests.PostgreSqlNewSettlementVersionMustRequireFreshKitchenAcknowledgement",
+          "backing": "postgres"
         },
         {
           "job": "mobile",
@@ -373,7 +391,8 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenSettlementRegressionTests.PostgreSqlMissingHistoricRosterMustNotInventAddedChildren"
+          "identity": "MealTrace.Api.Tests.KitchenSettlementRegressionTests.PostgreSqlMissingHistoricRosterMustNotInventAddedChildren",
+          "backing": "postgres"
         }
       ]
     },
@@ -391,15 +410,18 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ServingIntegrationTests.SplitAllocations_600And400_PersistAcrossScopeAndNewClient_Postgres"
+          "identity": "MealTrace.Api.Tests.ServingIntegrationTests.SplitAllocations_600And400_PersistAcrossScopeAndNewClient_Postgres",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ServingIntegrationTests.CorrectionVersion2_PreservesVersion1Immutably_Postgres"
+          "identity": "MealTrace.Api.Tests.ServingIntegrationTests.CorrectionVersion2_PreservesVersion1Immutably_Postgres",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MigratedPublicServing_HttpV1V2AndPreview"
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MigratedPublicServing_HttpV1V2AndPreview",
+          "backing": "postgres"
         }
       ]
     },
@@ -434,11 +456,13 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.PhotoEvidenceTests.Acceptance1_UploadRetryOffsetClockSkewAndConcurrentRace_Postgres"
+          "identity": "MealTrace.Api.Tests.PhotoEvidenceTests.Acceptance1_UploadRetryOffsetClockSkewAndConcurrentRace_Postgres",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MigratedPublicPhoto_UploadReplayReviewAndPrivateContent"
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MigratedPublicPhoto_UploadReplayReviewAndPrivateContent",
+          "backing": "postgres"
         }
       ]
     },
@@ -456,7 +480,8 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.PhotoEvidenceTests.Acceptance2_ReviewAndPrivateGuardianRetrievalWithStrictAuthorization_Postgres"
+          "identity": "MealTrace.Api.Tests.PhotoEvidenceTests.Acceptance2_ReviewAndPrivateGuardianRetrievalWithStrictAuthorization_Postgres",
+          "backing": "postgres"
         }
       ]
     },
@@ -498,11 +523,13 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlyDraft_FrozenAggregationLifecycleAndConflicts"
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlyDraft_FrozenAggregationLifecycleAndConflicts",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlyApproval_ValidationRbacImmutableDocumentAndCorrections"
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlyApproval_ValidationRbacImmutableDocumentAndCorrections",
+          "backing": "postgres"
         }
       ]
     },
@@ -520,11 +547,13 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MigratedPublicPreview_AuthorizationLineageSourcesAndSnapshot"
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MigratedPublicPreview_AuthorizationLineageSourcesAndSnapshot",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlyApproval_ValidationRbacImmutableDocumentAndCorrections"
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlyApproval_ValidationRbacImmutableDocumentAndCorrections",
+          "backing": "postgres"
         }
       ]
     },
@@ -542,7 +571,8 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlySlice3_RecomputeFrozenExportsAndInspectorScope"
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlySlice3_RecomputeFrozenExportsAndInspectorScope",
+          "backing": "postgres"
         }
       ]
     },
@@ -553,18 +583,20 @@
       "ci": true,
       "requiresPostgres": true,
       "mandatoryMainPath": true,
-      "description": "CSV/PDF approved200 cùng frozen figures; quotes/newline/formula safe; reject/stale approval giữ history, export unapproved409",
+      "description": "CSV/PDF approved200 cùng frozen figures; quotes/newline/formula safe; reject/stale approval giữ history, export unapproved 404 (actual MonthlyReportReadEndpoints API; P3 §7 ledger cited 409 — reconcile before confirm)",
       "requirements": "FR-06/23/24 / M5",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlySlice3_RecomputeFrozenExportsAndInspectorScope"
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlySlice3_RecomputeFrozenExportsAndInspectorScope",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ReportCsvWriterTests.KeepsMaliciousSupplierNamesAndSourceReferencesInsideTheirOwnFields"
+          "identity": "MealTrace.Api.Tests.ReportCsvWriterTests.KeepsMaliciousSupplierNamesAndSourceReferencesInsideTheirOwnFields",
+          "backing": "fake"
         }
       ]
     },
@@ -582,15 +614,18 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlySlice3_RecomputeFrozenExportsAndInspectorScope"
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlySlice3_RecomputeFrozenExportsAndInspectorScope",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenVersionAuditTests.IngredientAndRecipeAuditUsesPersistedVersionsOnPostgres"
+          "identity": "MealTrace.Api.Tests.KitchenVersionAuditTests.IngredientAndRecipeAuditUsesPersistedVersionsOnPostgres",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.AuditTests.ExportRangeEncodingInjectionMaskingAndNestedRedaction"
+          "identity": "MealTrace.Api.Tests.AuditTests.ExportRangeEncodingInjectionMaskingAndNestedRedaction",
+          "backing": "sqlite"
         }
       ]
     },

@@ -104,7 +104,7 @@ jobs:
             --results-directory "${{ runner.temp }}/mealtrace-test-results"
 
           MEALTRACE_CI_TRX="${{ runner.temp }}/mealtrace-test-results/backend.trx" \
-            node be/scripts/bm04-evidence/ci-trx-gate.mjs
+            node be/scripts/bm04-evidence/ci-trx-gate.mjs --min-passed 200
 
       - name: Upload backend TRX
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
