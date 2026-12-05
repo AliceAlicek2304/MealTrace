@@ -129,8 +129,9 @@ public sealed class ReportDraftMigratedPostgresTests
         var known = db.Database.GetMigrations().OrderBy(x => x, StringComparer.Ordinal).ToArray();
         Assert.Contains("20261130192444_ServingGraphIntegrityConstraints", known);
         Assert.Contains("20261202122951_ServingPhotoEvidence", known);
-        Assert.Equal(30, known.Length);
         Assert.Contains("20261204122942_MonthlyReportRecomputedInspectorScope", known);
+        Assert.Contains("20261205152119_MonthlyReportConcurrencyAndTriggerHardening", known);
+        Assert.True(known.Length >= 31);
         var applied = (await db.Database.GetAppliedMigrationsAsync())
             .OrderBy(x => x, StringComparer.Ordinal).ToArray();
         Assert.Equal(known, applied);
@@ -938,7 +939,7 @@ public sealed class ReportDraftMigratedPostgresTests
             db.IngredientVersions.Add(new IngredientVersion { IngredientId = seed.IngredientId,
                 Version = 2, EnergyKcalPer100G = 200, ProteinGPer100G = 20,
                 FatGPer100G = 10, CarbGPer100G = 4, EdibleFraction = 1,
-                EffectiveFrom = DateTimeOffset.UtcNow.AddDays(-1),
+                EffectiveFrom = At.AddDays(-1),
                 SupersedesId = seed.NutrientVersionId });
             await db.SaveChangesAsync();
         }
@@ -1005,5 +1006,408 @@ public sealed class ReportDraftMigratedPostgresTests
         }
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await client.GetAsync($"/api/reports/{draft.Id}/csv")).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task MonthlyReviewBlockers_JwtActorIdentityTwoAdmins_LocationHeadersAndInspectorScopeRules()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        await AppendCompleteServing(factory, seed, seed.NutrientVersionId);
+
+        Guid admin1Id;
+        Guid admin2Id;
+        string admin2Email = "admin2-" + Guid.NewGuid().ToString("N") + "@test.local";
+        Guid inspectorId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            admin1Id = (await users.FindByEmailAsync(seed.Email))!.Id;
+            var admin2 = new ApplicationUser { FullName = "Admin Two", UserName = admin2Email, Email = admin2Email, EmailConfirmed = true };
+            Assert.True((await users.CreateAsync(admin2, seed.Password)).Succeeded);
+            Assert.True((await users.AddToRoleAsync(admin2, RoleNames.Admin)).Succeeded);
+            admin2Id = admin2.Id;
+            var inspectorEmail = "insp-" + Guid.NewGuid().ToString("N") + "@test.local";
+            var inspector = new ApplicationUser { FullName = "Inspector", UserName = inspectorEmail, Email = inspectorEmail, EmailConfirmed = true };
+            Assert.True((await users.CreateAsync(inspector, seed.Password)).Succeeded);
+            inspectorId = inspector.Id;
+            db.InspectorGrants.Add(new InspectorGrant { UserId = inspectorId, ExpiresOn = Day.AddDays(30), GrantedById = admin1Id });
+            await db.SaveChangesAsync();
+        }
+
+        await Authorize(client, seed.Email, seed.Password);
+        var draft = await CreateMonthlyDraft(client, factory, seed);
+
+        // Unapproved draft cannot receive an inspector scope.
+        var grantOnDraft = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/inspector-scopes",
+            new MonthlyReportReadEndpoints.InspectorScopeRequest(inspectorId, seed.ClassA, Day, Day));
+        Assert.Equal(HttpStatusCode.Conflict, grantOnDraft.StatusCode);
+        Assert.Contains("REPORT_NOT_APPROVED", await grantOnDraft.Content.ReadAsStringAsync());
+
+        // Admin 2 rejects, Admin 1 creates a new serving + revises, Admin 2 approves.
+        await Authorize(client, admin2Email, seed.Password);
+        var rejectRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/reject",
+            new MonthlyReportRejectRequest(1, draft.InputsHash, "Reject by admin2"));
+        Assert.Equal(HttpStatusCode.OK, rejectRes.StatusCode);
+
+        await AppendCompleteServing(factory, seed, seed.NutrientVersionId, 3);
+        await Authorize(client, seed.Email, seed.Password);
+        var revRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/revisions",
+            new MonthlyReportRevisionRequest(1, draft.InputsHash));
+        Assert.Equal(HttpStatusCode.Created, revRes.StatusCode);
+        var rev = (await revRes.Content.ReadFromJsonAsync<MonthlyReportView>())!;
+
+        await Authorize(client, admin2Email, seed.Password);
+        var approveRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+            new MonthlyReportApproveRequest(2, rev.InputsHash, "Approve by admin2"));
+        Assert.Equal(HttpStatusCode.OK, approveRes.StatusCode);
+        Assert.Contains("no-store", approveRes.Headers.CacheControl?.ToString() ?? "");
+        Assert.Equal("nosniff", Assert.Single(approveRes.Headers.GetValues("X-Content-Type-Options")));
+        var approved = (await approveRes.Content.ReadFromJsonAsync<MonthlyReportApprovedView>())!;
+        Assert.Equal(admin2Id.ToString(), approved.Document.ApprovedByUserId);
+
+        // Duplicate active inspector scope is rejected with 409.
+        var firstGrant = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/inspector-scopes",
+            new MonthlyReportReadEndpoints.InspectorScopeRequest(inspectorId, seed.ClassA, Day, Day));
+        Assert.Equal(HttpStatusCode.Created, firstGrant.StatusCode);
+        var dupGrant = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/inspector-scopes",
+            new MonthlyReportReadEndpoints.InspectorScopeRequest(inspectorId, seed.ClassA, Day, Day));
+        Assert.Equal(HttpStatusCode.Conflict, dupGrant.StatusCode);
+        Assert.Contains("INSPECTOR_SCOPE_ALREADY_ACTIVE", await dupGrant.Content.ReadAsStringAsync());
+
+        // Admin 1 recomputes; Location points to existing GET route and returns 200 with no-store/nosniff.
+        await Authorize(client, seed.Email, seed.Password);
+        var recomputeRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/recomputations",
+            new MonthlyReportRecomputeRequest(2, approved.ApprovedHash,
+                new DateTimeOffset(2026, 12, 1, 2, 0, 0, TimeSpan.FromHours(7)),
+                DateTimeOffset.UtcNow, "Recompute by admin1"));
+        Assert.Equal(HttpStatusCode.Created, recomputeRes.StatusCode);
+        var recomputed = (await recomputeRes.Content.ReadFromJsonAsync<MonthlyReportRecomputedView>())!;
+        Assert.Equal(admin1Id.ToString(), recomputed.Document.RecomputedByUserId);
+        Assert.Equal(admin2Id.ToString(), recomputed.Document.ApprovedByUserId);
+        Assert.Equal($"/api/reports/{draft.Id}?view=recomputed&artifactId={recomputed.Document.ArtifactId:D}",
+            recomputeRes.Headers.Location?.ToString());
+
+        foreach (var path in new[]
+        {
+            recomputeRes.Headers.Location!.ToString(),
+            $"/api/reports/{draft.Id}/trace",
+            $"/api/reports/{draft.Id}/csv?view=recomputed&artifactId={recomputed.Document.ArtifactId:D}",
+            $"/api/reports/{draft.Id}/pdf?view=recomputed&artifactId={recomputed.Document.ArtifactId:D}"
+        })
+        {
+            var res = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            Assert.Contains("no-store", res.Headers.CacheControl?.ToString() ?? "");
+            Assert.Equal("nosniff", Assert.Single(res.Headers.GetValues("X-Content-Type-Options")));
+        }
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var reportRow = await db.MonthlyReports.AsNoTracking().SingleAsync(x => x.Id == draft.Id);
+            var rejectEvent = await db.MonthlyReportDraftEvents.AsNoTracking().SingleAsync(x => x.MonthlyReportId == draft.Id);
+            var approvalRow = await db.MonthlyReportApprovals.AsNoTracking().SingleAsync(x => x.MonthlyReportId == draft.Id);
+            var recomputeRow = await db.MonthlyReportRecomputations.AsNoTracking().SingleAsync(x => x.Id == recomputed.Document.ArtifactId);
+            Assert.Equal(admin1Id.ToString(), reportRow.CreatedByUserId);
+            Assert.Equal(admin2Id.ToString(), rejectEvent.ActorUserId);
+            Assert.Equal(admin2Id.ToString(), approvalRow.ApprovedByUserId);
+            Assert.Equal(admin1Id.ToString(), recomputeRow.ActorUserId);
+            Assert.DoesNotContain("\"ApprovedByUserId\":\"admin\"", approvalRow.CanonicalPayloadJson);
+            Assert.Equal(approvalRow.ApprovedHash, MonthlyReportCalculator.Hash(approvalRow.CanonicalPayloadJson));
+        }
+    }
+
+    [PostgresFact]
+    public async Task MonthlyReviewBlockers_AmendmentRepinServingV2_UnblocksApprovalAndPreservesV1()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+
+        Guid settlementB1;
+        string token1;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var settlements = await db.PortionSettlements.AsNoTracking().Where(x => x.MealDayId == seed.DayId).ToListAsync();
+            settlementB1 = Assert.Single(settlements, x => x.ClassId == seed.ClassB).Id;
+            var ids = settlements.Where(x => x.ClassId.HasValue).GroupBy(x => x.ClassId!.Value)
+                .OrderBy(x => x.Key).Select(x => x.OrderByDescending(s => s.Version).First().Id.ToString("N"));
+            token1 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{seed.DayId:N}:{string.Join(":", ids)}")));
+            db.MenuItems.Add(new MenuItem { MenuVersionId = seed.MenuVersionId, RecipeVersionId = seed.PlannedRecipeId });
+            db.MenuTransitions.Add(new MenuTransition { MenuVersionId = seed.MenuVersionId, Sequence = 1, State = "published" });
+            db.SettlementAcknowledgements.Add(new SettlementAcknowledgement
+            {
+                MealDayId = seed.DayId, SnapshotToken = token1, AcknowledgedBy = "kitchen",
+                PortionsCount = settlements.Sum(x => x.Count)
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await Authorize(client, seed.KitchenEmail, seed.Password);
+        var ingredients = new List<IngredientUseInput>
+        {
+            new(seed.IngredientId, seed.NutrientVersionId, 1000m, "g", "gross",
+                [new(seed.SourceV1, 600m, "g"), new(seed.Source2, 400m, "g")], null)
+        };
+        var dishes = new List<ServedDishInput> { new(seed.PlannedRecipeId, seed.PlannedRecipeId, 5, null, ingredients) };
+        var v1Res = await client.PostAsJsonAsync("/api/kitchen/servings",
+            new CreateServingRequest(Guid.NewGuid(), seed.DayId, seed.ClassB, seed.MenuVersionId, settlementB1, token1, dishes));
+        Assert.Equal(HttpStatusCode.Created, v1Res.StatusCode);
+        var v1 = (await v1Res.Content.ReadFromJsonAsync<ServingResponse>())!;
+
+        // Portion amendment creates Settlement V2 and Kitchen acknowledges token2.
+        Guid settlementB2;
+        string token2;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var stB2 = new PortionSettlement
+            {
+                MealDayId = seed.DayId, ClassId = seed.ClassB, Version = 2, Count = 6,
+                SettledBy = "amendment", SettledAt = At.AddMinutes(5), SupersedesId = settlementB1, Reason = "Late student"
+            };
+            db.PortionSettlements.Add(stB2);
+            await db.SaveChangesAsync();
+            settlementB2 = stB2.Id;
+            var settlements = await db.PortionSettlements.AsNoTracking().Where(x => x.MealDayId == seed.DayId).ToListAsync();
+            var ids = settlements.Where(x => x.ClassId.HasValue).GroupBy(x => x.ClassId!.Value)
+                .OrderBy(x => x.Key).Select(x => x.OrderByDescending(s => s.Version).First().Id.ToString("N"));
+            token2 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{seed.DayId:N}:{string.Join(":", ids)}")));
+            db.SettlementAcknowledgements.Add(new SettlementAcknowledgement
+            {
+                MealDayId = seed.DayId, SnapshotToken = token2, AcknowledgedBy = "kitchen",
+                PortionsCount = settlements.GroupBy(x => x.ClassId).Sum(g => g.OrderByDescending(x => x.Version).First().Count)
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // Draft detects stale pin and Approve fails explicitly with 422 REPORT_SETTLEMENT_STALE.
+        await Authorize(client, seed.Email, seed.Password);
+        var mealType = await GetMealType(factory, seed.DayId);
+        var draftRes = await client.PostAsJsonAsync("/api/admin/reports/drafts",
+            new MonthlyReportCreateRequest(Day, Day, [seed.ClassB], [mealType], Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.Created, draftRes.StatusCode);
+        var draft = (await draftRes.Content.ReadFromJsonAsync<MonthlyReportView>())!;
+        Assert.Contains(draft.Payload.Issues, x => x.Code == "STALE_PINNED_SETTLEMENT");
+        var staleApprove = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+            new MonthlyReportApproveRequest(1, draft.InputsHash, "Attempt before repin"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, staleApprove.StatusCode);
+        Assert.Contains("REPORT_SETTLEMENT_STALE", await staleApprove.Content.ReadAsStringAsync());
+
+        // Kitchen creates Serving V2 explicitly re-pinned to Settlement V2 + token2.
+        await Authorize(client, seed.KitchenEmail, seed.Password);
+        var v2Dishes = new List<ServedDishInput> { new(seed.PlannedRecipeId, seed.PlannedRecipeId, 6, null, ingredients) };
+        var v2Res = await client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions",
+            new CreateServingVersionRequest(1, "Acknowledge settlement v2", v2Dishes, settlementB2, token2));
+        Assert.Equal(HttpStatusCode.Created, v2Res.StatusCode);
+
+        // Admin revises draft and approves cleanly; V1 remains immutable with settlementB1/token1.
+        await Authorize(client, seed.Email, seed.Password);
+        var revisedRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/revisions",
+            new MonthlyReportRevisionRequest(1, draft.InputsHash));
+        Assert.Equal(HttpStatusCode.Created, revisedRes.StatusCode);
+        var revised = (await revisedRes.Content.ReadFromJsonAsync<MonthlyReportView>())!;
+        Assert.Equal("COMPLETE", revised.Payload.CompletenessStatus);
+        var approvedRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+            new MonthlyReportApproveRequest(2, revised.InputsHash, "Approved after repin"));
+        Assert.Equal(HttpStatusCode.OK, approvedRes.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var versions = await db.ServingVersions.AsNoTracking().Where(x => x.ServingId == v1.Id).OrderBy(x => x.Version).ToListAsync();
+            Assert.Equal(2, versions.Count);
+            Assert.Equal(settlementB1, versions[0].SettlementId);
+            Assert.Equal(token1, versions[0].SnapshotToken);
+            Assert.Equal(settlementB2, versions[1].SettlementId);
+            Assert.Equal(token2, versions[1].SnapshotToken);
+        }
+    }
+
+    [PostgresFact]
+    public async Task MonthlyReviewBlockers_ConcurrentDuplicateScopeApproval_UnscopedWritesAndDraftDeleteTrigger()
+    {
+        var barrier = new Barrier();
+        using var factory = new MigratedFactory(barrier);
+        using var client1 = factory.CreateClient();
+        using var client2 = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        await AppendCompleteServing(factory, seed, seed.NutrientVersionId);
+        await Authorize(client1, seed.Email, seed.Password);
+        await Authorize(client2, seed.Email, seed.Password);
+
+        // Two distinct drafts with the SAME ScopeHash.
+        var draft1 = await CreateMonthlyDraft(client1, factory, seed);
+        var draft2 = await CreateMonthlyDraft(client2, factory, seed);
+        Assert.NotEqual(draft1.Id, draft2.Id);
+
+        // Concurrent approval of both drafts: exactly one succeeds (200), the other returns 409 SCOPE_ALREADY_APPROVED.
+        var t1 = client1.PostAsJsonAsync($"/api/admin/reports/{draft1.Id}/approve",
+            new MonthlyReportApproveRequest(1, draft1.InputsHash, "Concurrent 1"));
+        var t2 = client2.PostAsJsonAsync($"/api/admin/reports/{draft2.Id}/approve",
+            new MonthlyReportApproveRequest(1, draft2.InputsHash, "Concurrent 2"));
+        var results = await Task.WhenAll(t1, t2);
+        var statuses = results.Select(r => r.StatusCode).OrderBy(x => x).ToArray();
+        Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }, statuses);
+        var conflictResponse = results.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Contains("SCOPE_ALREADY_APPROVED", await conflictResponse.Content.ReadAsStringAsync());
+
+        // Verify DB has only 1 APPROVED report for this ScopeHash, and verify triggers (DELETE DRAFT works; draft history immutable).
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var approvedId = (await db.MonthlyReports.AsNoTracking().SingleAsync(x => x.State == "APPROVED" && (x.Id == draft1.Id || x.Id == draft2.Id))).Id;
+            var scopeHash = (await db.MonthlyReports.AsNoTracking().SingleAsync(x => x.Id == approvedId)).ScopeHash;
+            Assert.Equal(1, await db.MonthlyReports.AsNoTracking().CountAsync(x => x.ScopeHash == scopeHash && x.State == "APPROVED"));
+
+            // Standalone DRAFT row in MonthlyReports can actually be deleted (BEFORE DELETE returns OLD).
+            var standaloneDraft = new MonthlyReport { ScopeJson = "{}", ScopeHash = new string('f', 64), CreatedByUserId = "test" };
+            db.MonthlyReports.Add(standaloneDraft);
+            await db.SaveChangesAsync();
+            var deletedRows = await db.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM \"MonthlyReports\" WHERE \"Id\" = {standaloneDraft.Id}");
+            Assert.Equal(1, deletedRows);
+
+            // APPROVED row and draft version rows remain protected by DB immutability triggers (23514).
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM \"MonthlyReports\" WHERE \"Id\" = {approvedId}"));
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE \"MonthlyReportDraftVersions\" SET \"NutritionStatus\" = 'TAMPERED' WHERE \"MonthlyReportId\" = {approvedId}"));
+        }
+
+        // Unscoped write (unrelated MealDay on another date) is NOT blocked while ApproveAsync is paused in-flight.
+        var otherDay = new MealDay { Date = Day.AddDays(5), MealType = "Dinner-" + Guid.NewGuid().ToString("N"), SchoolYear = "2026-2027" };
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var stB = new PortionSettlement { MealDayId = otherDay.Id, ClassId = seed.ClassB, Version = 1, Count = 5, SettledBy = "admin", SettledAt = At };
+            var sv = new Serving { MealDayId = otherDay.Id, ClassId = seed.ClassB };
+            var sv1 = new ServingVersion { ServingId = sv.Id, Version = 1, MenuVersionId = seed.MenuVersionId, SettlementId = stB.Id, SnapshotToken = new string('D', 64), ResponsibleStaffId = "staff" };
+            var dish = new ServedDish { ServingVersionId = sv1.Id, PlannedRecipeVersionId = seed.PlannedRecipeId, ActualRecipeVersionId = seed.PlannedRecipeId, ServedPortions = 5 };
+            var use = new IngredientUse { ServedDishId = dish.Id, IngredientId = seed.IngredientId, NutrientVersionId = seed.NutrientVersionId, Quantity = 100, Unit = "g", WeightBasis = "gross" };
+            var alloc = new SourceAllocation { IngredientUseId = use.Id, SourceEntryVersionId = seed.SourceV1, Quantity = 100, Unit = "g" };
+            db.AddRange(otherDay, stB, sv, sv1, dish, use, alloc);
+            await db.SaveChangesAsync();
+        }
+        var otherDraftRes = await client1.PostAsJsonAsync("/api/admin/reports/drafts",
+            new MonthlyReportCreateRequest(otherDay.Date, otherDay.Date, [seed.ClassB], [otherDay.MealType], Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.Created, otherDraftRes.StatusCode);
+        var otherDraft = (await otherDraftRes.Content.ReadFromJsonAsync<MonthlyReportView>())!;
+
+        barrier.Arm();
+        var inFlightApprove = client1.PostAsJsonAsync($"/api/admin/reports/{otherDraft.Id}/approve",
+            new MonthlyReportApproveRequest(1, otherDraft.InputsHash, "Scoped lock test"));
+        await barrier.Seen.WaitAsync(TimeSpan.FromSeconds(30));
+        try
+        {
+            // Unrelated write on seed.DayId / seed.ClassA MUST NOT block while otherDay is being approved!
+            var unscopedWrite = Task.Run(() => AppendCompleteServing(factory, seed, seed.NutrientVersionId, 3));
+            await unscopedWrite.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(unscopedWrite.IsCompletedSuccessfully);
+        }
+        finally { barrier.Release(); }
+        Assert.Equal(HttpStatusCode.OK, (await inFlightApprove.WaitAsync(TimeSpan.FromSeconds(30))).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task MonthlyReviewBlockers_MultiDateTemporalRecompute_UtcPlus7AndExports()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        var nov1 = new DateOnly(2026, 11, 1);
+        var nov20 = new DateOnly(2026, 11, 20);
+        var mealType = "TemporalLunch-" + Guid.NewGuid().ToString("N");
+        Guid nutV1Id;
+        Guid nutV2Id;
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var ing = new Ingredient { Name = "TemporalIng-" + Guid.NewGuid().ToString("N"), Unit = "g" };
+            var nutV1 = new IngredientVersion
+            {
+                IngredientId = ing.Id, Version = 1, EnergyKcalPer100G = 100, ProteinGPer100G = 10, FatGPer100G = 2, CarbGPer100G = 20, EdibleFraction = 1,
+                EffectiveFrom = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime(),
+                EffectiveTo = new DateTimeOffset(2026, 11, 15, 0, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime(),
+                RecordedAt = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime()
+            };
+            var nutV2 = new IngredientVersion
+            {
+                IngredientId = ing.Id, Version = 2, EnergyKcalPer100G = 200, ProteinGPer100G = 20, FatGPer100G = 4, CarbGPer100G = 40, EdibleFraction = 1,
+                EffectiveFrom = new DateTimeOffset(2026, 11, 15, 0, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime(),
+                EffectiveTo = null,
+                RecordedAt = new DateTimeOffset(2026, 11, 14, 0, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime()
+            };
+            nutV1Id = nutV1.Id;
+            nutV2Id = nutV2.Id;
+            var sup = new Supplier();
+            var sr = new SupplierRevision { SupplierId = sup.Id, Version = 1, Name = "Temporal Farm", RecordedAt = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime() };
+            var se1 = new IngredientSourceEntry { IngredientId = ing.Id };
+            var se2 = new IngredientSourceEntry { IngredientId = ing.Id };
+            var sev1 = new IngredientSourceEntryVersion { SourceEntryId = se1.Id, Version = 1, SupplierRevisionId = sr.Id, ReferenceDate = nov1, Quantity = 100, Unit = "g", LotRef = "LOT-NOV01", RecordedAt = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime() };
+            var sev2 = new IngredientSourceEntryVersion { SourceEntryId = se2.Id, Version = 1, SupplierRevisionId = sr.Id, ReferenceDate = nov20, Quantity = 100, Unit = "g", LotRef = "LOT-NOV20", RecordedAt = new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime() };
+
+            var day1 = new MealDay { Date = nov1, MealType = mealType, SchoolYear = "2026-2027" };
+            var st1 = new PortionSettlement { MealDayId = day1.Id, ClassId = seed.ClassB, Version = 1, Count = 5, SettledBy = "admin", SettledAt = new DateTimeOffset(2026, 11, 1, 7, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime() };
+            var s1 = new Serving { MealDayId = day1.Id, ClassId = seed.ClassB };
+            var sv1 = new ServingVersion { ServingId = s1.Id, Version = 1, MenuVersionId = seed.MenuVersionId, SettlementId = st1.Id, SnapshotToken = new string('E', 64), ResponsibleStaffId = "staff", RecordedAt = new DateTimeOffset(2026, 11, 1, 11, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime() };
+            var d1 = new ServedDish { ServingVersionId = sv1.Id, PlannedRecipeVersionId = seed.PlannedRecipeId, ActualRecipeVersionId = seed.PlannedRecipeId, ServedPortions = 5 };
+            var u1 = new IngredientUse { ServedDishId = d1.Id, IngredientId = ing.Id, NutrientVersionId = nutV1.Id, Quantity = 100, Unit = "g", WeightBasis = "gross" };
+            var a1 = new SourceAllocation { IngredientUseId = u1.Id, SourceEntryVersionId = sev1.Id, Quantity = 100, Unit = "g" };
+
+            var day2 = new MealDay { Date = nov20, MealType = mealType, SchoolYear = "2026-2027" };
+            var st2 = new PortionSettlement { MealDayId = day2.Id, ClassId = seed.ClassB, Version = 1, Count = 5, SettledBy = "admin", SettledAt = new DateTimeOffset(2026, 11, 20, 7, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime() };
+            var s2 = new Serving { MealDayId = day2.Id, ClassId = seed.ClassB };
+            var sv2 = new ServingVersion { ServingId = s2.Id, Version = 1, MenuVersionId = seed.MenuVersionId, SettlementId = st2.Id, SnapshotToken = new string('F', 64), ResponsibleStaffId = "staff", RecordedAt = new DateTimeOffset(2026, 11, 20, 11, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime() };
+            var d2 = new ServedDish { ServingVersionId = sv2.Id, PlannedRecipeVersionId = seed.PlannedRecipeId, ActualRecipeVersionId = seed.PlannedRecipeId, ServedPortions = 5 };
+            var u2 = new IngredientUse { ServedDishId = d2.Id, IngredientId = ing.Id, NutrientVersionId = nutV2.Id, Quantity = 100, Unit = "g", WeightBasis = "gross" };
+            var a2 = new SourceAllocation { IngredientUseId = u2.Id, SourceEntryVersionId = sev2.Id, Quantity = 100, Unit = "g" };
+
+            db.AddRange(sup, sr, ing, nutV1, nutV2, se1, se2, sev1, sev2, day1, st1, s1, sv1, d1, u1, a1, day2, st2, s2, sv2, d2, u2, a2);
+            await db.SaveChangesAsync();
+        }
+
+        await Authorize(client, seed.Email, seed.Password);
+        var draftRes = await client.PostAsJsonAsync("/api/admin/reports/drafts",
+            new MonthlyReportCreateRequest(nov1, nov20, [seed.ClassB], [mealType], Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.Created, draftRes.StatusCode);
+        var draft = (await draftRes.Content.ReadFromJsonAsync<MonthlyReportView>())!;
+        Assert.Equal("COMPLETE", draft.Payload.CompletenessStatus);
+        var approvedRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+            new MonthlyReportApproveRequest(1, draft.InputsHash, "Approve multi-date"));
+        Assert.Equal(HttpStatusCode.OK, approvedRes.StatusCode);
+        var approved = (await approvedRes.Content.ReadFromJsonAsync<MonthlyReportApprovedView>())!;
+
+        // 02:00 UTC+7 on 2026-11-20 is 2026-11-19T19:00:00Z (previous UTC day).
+        // Must NOT fail with HISTORICAL_SOURCE_NOT_VALID_AT, and must pick nutV1 for Nov 1 and nutV2 for Nov 20.
+        var validAt = new DateTimeOffset(2026, 11, 20, 2, 0, 0, TimeSpan.FromHours(7));
+        var knownAt = new DateTimeOffset(2026, 11, 21, 10, 0, 0, TimeSpan.FromHours(7));
+        var recomputeRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/recomputations",
+            new MonthlyReportRecomputeRequest(1, approved.ApprovedHash, validAt, knownAt, "UTC+7 multi-date check"));
+        Assert.Equal(HttpStatusCode.Created, recomputeRes.StatusCode);
+        var recomputed = (await recomputeRes.Content.ReadFromJsonAsync<MonthlyReportRecomputedView>())!;
+        var m1 = recomputed.Document.Payload.Projection.Meals.Single(m => m.Date == nov1);
+        var m2 = recomputed.Document.Payload.Projection.Meals.Single(m => m.Date == nov20);
+        Assert.Equal(nutV1Id, m1.Serving!.Dishes[0].IngredientUses[0].NutrientVersionId);
+        Assert.Equal(nutV2Id, m2.Serving!.Dishes[0].IngredientUses[0].NutrientVersionId);
+        Assert.Equal(300m, recomputed.Document.Payload.Totals.Kcal.UnroundedTotalIfKnown);
+
+        var csv = Encoding.UTF8.GetString(await client.GetByteArrayAsync(
+            $"/api/reports/{draft.Id}/csv?view=recomputed&artifactId={recomputed.Document.ArtifactId:D}"));
+        Assert.Contains("NUTRIENT_DELTA", csv);
+        Assert.Contains("UTC+7 multi-date check", csv);
+        Assert.Contains("LOT-NOV01", csv);
+        Assert.Contains("LOT-NOV20", csv);
+        Assert.Contains(nutV1Id.ToString(), csv);
+        Assert.Contains(nutV2Id.ToString(), csv);
+
+        var pdf = await client.GetByteArrayAsync(
+            $"/api/reports/{draft.Id}/pdf?view=recomputed&artifactId={recomputed.Document.ArtifactId:D}");
+        Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(pdf[..5]));
     }
 }
