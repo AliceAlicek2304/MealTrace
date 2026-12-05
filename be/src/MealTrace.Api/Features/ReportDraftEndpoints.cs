@@ -108,7 +108,7 @@ public static class ReportDraftEndpoints
             try
             {
                 var result = await repository.RecomputeAsync(id, request, Actor(http), ct);
-                return Results.Created($"/api/reports/{id}/recomputations/{result.Document.ArtifactId}", result);
+                return Results.Created($"/api/reports/{id}?view=recomputed&artifactId={result.Document.ArtifactId:D}", result);
             }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_RECOMPUTATION", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
