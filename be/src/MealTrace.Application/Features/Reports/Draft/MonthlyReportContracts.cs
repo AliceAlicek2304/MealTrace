@@ -6,6 +6,12 @@ namespace MealTrace.Application.Features.Reports.Draft;
 
 public sealed record MonthlyReportCreateRequest(DateOnly PeriodStart, DateOnly PeriodEnd,
     Guid[] ClassIds, string[] MealTypes, Guid? ClientRequestId = null);
+public sealed record MonthlyReportListRequest(DateOnly? PeriodStart, DateOnly? PeriodEnd,
+    Guid? ClassId, string? State, int Page, int PageSize);
+public sealed record MonthlyReportSummary(Guid Id, DateOnly PeriodStart, DateOnly PeriodEnd,
+    Guid[] ClassIds, string[] MealTypes, int Version, string State, DateTimeOffset ReportCreatedAt);
+public sealed record MonthlyReportPage(IReadOnlyList<MonthlyReportSummary> Items, int Total,
+    int Page, int PageSize);
 public sealed record MonthlyReportRevisionRequest(int ExpectedVersion, string InputsHash);
 public sealed record MonthlyReportRejectRequest(int ExpectedVersion, string InputsHash, string Reason);
 public sealed record MonthlyReportApproveRequest(int ExpectedVersion, string InputsHash, string Reason);
