@@ -954,7 +954,7 @@ public sealed class PhotoEvidenceTests
             inspectorEmail);
     }
 
-    private static Task<HttpResponseMessage> UploadPhotoAsync(
+    internal static Task<HttpResponseMessage> UploadPhotoAsync(
         HttpClient client,
         Guid servingId,
         Guid servingVersionId,
@@ -992,7 +992,7 @@ public sealed class PhotoEvidenceTests
         }
     }
 
-    private static byte[] BuildTestJpeg(bool includeApp1Exif, bool includeCom = false, bool includeScanSpecials = false)
+    internal static byte[] BuildTestJpeg(bool includeApp1Exif, bool includeCom = false, bool includeScanSpecials = false)
     {
         using var ms = new MemoryStream();
         // SOI

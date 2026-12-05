@@ -90,13 +90,11 @@ public sealed class ServingPersistenceTests : IDisposable
         Assert.Equal(DeleteBehavior.Restrict, useToAllocationFk.DeleteBehavior);
     }
 
-    [Fact]
-    public void ServingHistory_IsAppendOnly_ModifiedThrowsInvalidOperationException()
+    private static ServingVersion SeedServingVersion(MealTraceDbContext db)
     {
-        using var db = CreateDbContext();
         var mealDay = new MealDay
         {
-            Date = DateOnly.FromDateTime(DateTime.UtcNow),
+            Date = new DateOnly(2026, 11, 30),
             MealType = "LUNCH"
         };
         var schoolClass = new SchoolClass
@@ -104,68 +102,70 @@ public sealed class ServingPersistenceTests : IDisposable
             Name = "1A",
             SchoolYear = "2026-2027"
         };
-        var serving = new Serving
+        var menu = new Menu { MealDayId = mealDay.Id };
+        var menuVersion = new MenuVersion { MenuId = menu.Id, Version = 1 };
+        var cutoff = new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.FromHours(7));
+        var settlement = new PortionSettlement
         {
             MealDay = mealDay,
-            Class = schoolClass
+            Class = schoolClass,
+            ClassName = schoolClass.Name,
+            Count = 1,
+            CutoffAt = cutoff,
+            SettledAt = cutoff.AddMinutes(1),
+            SettledBy = "staff01"
         };
+        var serving = new Serving { MealDay = mealDay, Class = schoolClass };
         var version = new ServingVersion
         {
             Serving = serving,
+            MenuVersionId = menuVersion.Id,
+            SettlementId = settlement.Id,
             SnapshotToken = "token123",
             ResponsibleStaffId = "staff01"
         };
-        db.MealDays.Add(mealDay);
-        db.Classes.Add(schoolClass);
-        db.Servings.Add(serving);
-        db.ServingVersions.Add(version);
-        db.SaveChanges();
 
-        // Thử sửa ServingVersion
+        db.AddRange(mealDay, schoolClass, menu, menuVersion, settlement, serving, version);
+        db.SaveChanges();
+        return version;
+    }
+
+    [Fact]
+    public void ServingHistory_IsAppendOnly_ModifiedThrowsInvalidOperationException()
+    {
+        using var db = CreateDbContext();
+        var version = SeedServingVersion(db);
+
         version.CorrectionReason = "Modified";
         var ex = Assert.Throws<InvalidOperationException>(() => db.SaveChanges());
         Assert.Contains("Serving history is append-only", ex.Message);
+
+        using var read = CreateDbContext();
+        Assert.Null(read.ServingVersions.Single(x => x.Id == version.Id).CorrectionReason);
     }
 
     [Fact]
     public void ServingHistory_IsAppendOnly_DeletedThrowsInvalidOperationException()
     {
         using var db = CreateDbContext();
-        var mealDay = new MealDay
-        {
-            Date = DateOnly.FromDateTime(DateTime.UtcNow),
-            MealType = "LUNCH"
-        };
-        var schoolClass = new SchoolClass
-        {
-            Name = "1A",
-            SchoolYear = "2026-2027"
-        };
-        var serving = new Serving
-        {
-            MealDay = mealDay,
-            Class = schoolClass
-        };
-        var version = new ServingVersion
-        {
-            Serving = serving,
-            SnapshotToken = "token123",
-            ResponsibleStaffId = "staff01"
-        };
+        var version = SeedServingVersion(db);
+        var recipe = new Recipe { Name = "Fixture dish" };
+        var recipeVersion = new RecipeVersion { Recipe = recipe, Version = 1 };
         var dish = new ServedDish
         {
-            ServingVersion = version
+            ServingVersion = version,
+            PlannedRecipeVersionId = recipeVersion.Id,
+            ActualRecipeVersionId = recipeVersion.Id,
+            ServedPortions = 1
         };
-        db.MealDays.Add(mealDay);
-        db.Classes.Add(schoolClass);
-        db.Servings.Add(serving);
-        db.ServingVersions.Add(version);
-        db.ServedDishes.Add(dish);
+        db.AddRange(recipe, recipeVersion, dish);
         db.SaveChanges();
 
-        // Thử xóa ServedDish
         db.ServedDishes.Remove(dish);
         var ex = Assert.Throws<InvalidOperationException>(() => db.SaveChanges());
         Assert.Contains("Serving history is append-only", ex.Message);
+
+        using var read = CreateDbContext();
+        Assert.Equal(dish.Id, Assert.Single(read.ServedDishes).Id);
     }
 }

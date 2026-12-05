@@ -498,7 +498,7 @@ public sealed class AuthenticationTests
             else _connection.Open();
             foreach (var setting in new Dictionary<string, string>
             {
-                ["ConnectionStrings__MealTrace"] = "Host=localhost;Database=unused;Username=unused;Password=unused",
+                ["ConnectionStrings__MealTrace"] = _postgresConnection ?? "Host=localhost;Database=unused;Username=unused;Password=unused",
                 ["Jwt__Key"] = _key,
                 ["Jwt__Issuer"] = "MealTrace.Api.Tests",
                 ["Jwt__Audience"] = "MealTrace.Api.Tests",
@@ -515,7 +515,7 @@ public sealed class AuthenticationTests
             builder.UseEnvironment("Testing");
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:MealTrace"] = "Host=localhost;Database=unused;Username=unused;Password=unused",
+                ["ConnectionStrings:MealTrace"] = _postgresConnection ?? "Host=localhost;Database=unused;Username=unused;Password=unused",
                 ["Jwt:Key"] = _key,
                 ["Jwt:Issuer"] = "MealTrace.Api.Tests",
                 ["Jwt:Audience"] = "MealTrace.Api.Tests",

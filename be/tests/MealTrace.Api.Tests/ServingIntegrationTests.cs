@@ -120,7 +120,7 @@ public sealed class ServingIntegrationTests
                 RecordedAt = now
             };
 
-            var refDate = DateOnly.FromDateTime(seed.Cutoff.UtcDateTime);
+            var refDate = await db.MealDays.Where(x => x.Id == seed.DayId).Select(x => x.Date).SingleAsync();
             var sourceEntry1 = new IngredientSourceEntry { IngredientId = ingredient.Id, CreatedAt = now };
             var sourceVer1 = new IngredientSourceEntryVersion
             {

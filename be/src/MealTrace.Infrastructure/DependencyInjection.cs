@@ -94,6 +94,8 @@ public static class DependencyInjection
         services.AddScoped<IIngredientEstimateRepository, IngredientEstimateRepository>();
         services.AddScoped<IKitchenSettlementRepository, KitchenSettlementRepository>();
         services.AddScoped<IServingRepository, ServingRepository>();
+        services.AddScoped<IReportDraftReadRepository, ReportDraftReadRepository>();
+        services.AddScoped<IActualUseReadRepository, ActualUseReadRepository>();
         return services;
     }
 
