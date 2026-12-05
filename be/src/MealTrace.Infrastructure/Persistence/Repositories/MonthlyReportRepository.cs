@@ -142,7 +142,11 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
         if (!approvedKeys.SequenceEqual(recomputedKeys))
             throw new MonthlyReportIncompleteException("HISTORICAL_MEAL_SCOPE_UNAVAILABLE");
         if (payload.CompletenessStatus != "COMPLETE")
+        {
+            if (payload.Issues.Count > 0 && payload.Issues.All(i => i.Code == "STALE_PINNED_SETTLEMENT"))
+                throw new MonthlyReportIncompleteException("HISTORICAL_SETTLEMENT_STALE");
             throw new MonthlyReportIncompleteException("HISTORICAL_INPUTS_INCOMPLETE");
+        }
         var artifactId = Guid.NewGuid();
         var at = DateTimeOffset.UtcNow;
         var document = new MonthlyReportRecomputedDocument(id, artifactId, "RECOMPUTED",
@@ -207,11 +211,13 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
             .SelectMany(x => x.IngredientUses).ToArray();
         if (payload.Projection.Meals.Count == 0 || payload.Projection.Meals.Any(x =>
                 x.Serving is null || x.Serving.Dishes.Count == 0 || x.LatestSettlement is null ||
-                x.PinnedSettlement?.Id != x.LatestSettlement.Id ||
+                x.PinnedSettlement is null ||
                 x.Serving.Dishes.Any(d => d.IngredientUses.Count == 0)) ||
             uses.Any(x => x.SourceStatus != "COMPLETE" || x.Allocations.Count == 0 ||
                 x.Allocations.Any(a => a.Source is null)))
             throw new MonthlyReportIncompleteException("REPORT_SOURCE_INCOMPLETE");
+        if (payload.Projection.Meals.Any(x => x.PinnedSettlement!.Id != x.LatestSettlement!.Id))
+            throw new MonthlyReportIncompleteException("REPORT_SETTLEMENT_STALE");
         if (uses.Any(x => x.NutrientVersionId is null || x.NutrientVersion is null ||
                 x.Nutrition?.Status != "COMPLETE" || x.Nutrition.Kcal is null ||
                 x.Nutrition.ProteinG is null || x.Nutrition.FatG is null || x.Nutrition.CarbG is null) ||
