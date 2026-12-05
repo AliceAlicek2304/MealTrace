@@ -109,7 +109,11 @@ public static class ReportDraftEndpoints
                     ConstraintName: "IX_MonthlyReports_ScopeHash_Approved" })
             { return Results.Conflict(new { code = "SCOPE_ALREADY_APPROVED" }); }
             catch (DbUpdateException ex) when
-                (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+                (ex.InnerException is Npgsql.PostgresException
+                {
+                    SqlState: "23505",
+                    ConstraintName: "IX_MonthlyReportApprovals_MonthlyReportId" or "IX_MonthlyReportApprovals_DraftVersionId"
+                })
             { return Results.Conflict(new { code = "REPORT_ALREADY_APPROVED" }); }
         }).WithName("ApproveMonthlyReport")
             .Produces<MonthlyReportApprovedView>(StatusCodes.Status200OK);
