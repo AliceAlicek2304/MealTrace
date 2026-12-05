@@ -9,13 +9,13 @@ Reconciled against: Team PR #19 `51212c4d82f4950dce223f4de7408d85a6b2397d` (30 m
 | --- | --- |
 | Implementation SHA, migrations & PG version | PR #19 `51212c4`, 30 EF migrations (`20260930031430_InitialCreate`..`20261204122942_MonthlyReportRecomputedInspectorScope`), PostgreSQL 18.6 |
 | Approval policy record | Signed in [monthly-report-approval-contract-v1.md](../monthly-report-approval-contract-v1.md) (`2026-12-04`): `422 REPORT_SOURCE_INCOMPLETE`, `422 REPORT_NUTRITION_INCOMPLETE`, `monthly-sum-away-from-zero-v1` |
-| 36 scenario reconciliation (`R01`–`R36`) | 24 `IMPLEMENTED_TESTED`, 8 `IMPLEMENTED_UNVERIFIED` (`R14`, `R21`, `R22`, `R27`, `R32`, `R33`, `R34`, `R35`), 3 `CONTRACT_MISMATCH` (`R04`, `R16`, `R28`), 1 `NOT_IMPLEMENTED` (`R36`) |
+| 36 scenario reconciliation (`R01`–`R36`) | 21 `IMPLEMENTED_TESTED`, 11 `IMPLEMENTED_UNVERIFIED` (`R02`, `R03`, `R14`, `R18`, `R21`, `R22`, `R27`, `R32`, `R33`, `R34`, `R35`), 3 `CONTRACT_MISMATCH` (`R04`, `R16`, `R28`), 1 `NOT_IMPLEMENTED` (`R36`) |
 | WF-06 BM04 ledger (`W06-01`…`W06-06`) | **30/30 BM04 cases `NOT_RUN`**; 22/24 CI mappings `unresolved` (all 5 WF-06 CI cases mapped to candidates, pending owner confirmation & RC `validate.mjs` run) |
 | Open Critical/High blockers | F/G `TKT-01`–`TKT-06` + Cloud D `D-TKT-01`..`D-TKT-03` (all tracked; **NO-GO** for release acceptance until closed) |
 
 ## Contract and behavior gates (`51212c4`)
 
-- [x] **Monthly draft/revision (`R01–R03`, `R05–R09`):** Implemented & PG-tested (`MonthlyDraft_FrozenAggregationLifecycleAndConflicts`). Note `R04`: empty-serving draft returns `201 INCOMPLETE` (per leader policy) rather than `422`; approval returns `422`. Note `F15`: `ServedDishPortions` sums dish portions (`40`) rather than session served count (`20`).
+- [ ] **Monthly draft/revision (`R01`, `R05–R09` tested; `R02`/`R03` partial):** Implemented & PG-tested (`MonthlyDraft_FrozenAggregationLifecycleAndConflicts`). `R02` lacks the settlement `30` vs history `48` assertion; `R03` lacks reversed-period HTTP status and no-rows assertions (`IMPLEMENTED_UNVERIFIED`). Note `R04`: empty-serving draft returns `201 INCOMPLETE` (per leader policy) rather than `422`; approval returns `422`. Note `F15`: `ServedDishPortions` sums dish portions (`40`) rather than session served count (`20`).
 - [x] **Approval (`R10–R13`, `R15`, `R29`):** Admin-only, atomic version/hash recheck, `422 REPORT_SOURCE_INCOMPLETE`, `422 REPORT_NUTRITION_INCOMPLETE`, `409 STALE_INPUTS`. Open: `R14` 2-approver race PG test (`IMPLEMENTED_UNVERIFIED`) and `TKT-03` 12-table `LOCK TABLE IN SHARE MODE`.
 - [ ] **Frozen As-Approved & DB immutability (`R16–R18`, `R25`):** Reads/exports use frozen `CanonicalPayloadJson` + SHA-256 verification (`R17–R18`, `R25` PASS). **OPEN (`R16` / `TKT-02` / `TKT-04`):** `MonthlyReportDraftVersions`/`MonthlyReportDraftEvents` lack DB triggers, `DRAFT` delete trigger returns `NEW`, composite FK missing, and historical `Cascade` FKs remain.
 - [ ] **Recomputed comparison (`R19–R22`):** Separate immutable `MonthlyReportRecomputations`, nutrient (`R19`) and supplier-only (`R20`) recomputes PG-tested (`MonthlySlice3_RecomputeFrozenExportsAndInspectorScope`). **OPEN:** `R21` serving/source recompute test and `R22` distinct `validAt < knownAt` test (`IMPLEMENTED_UNVERIFIED`), `ClientRequestId` retry idempotency (`TKT-01`), and preschool age-group `NutrientReferenceRange` (`UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE`, `D-TKT-02`/`TKT-06`).
@@ -32,4 +32,4 @@ Reconciled against: Team PR #19 `51212c4d82f4950dce223f4de7408d85a6b2397d` (30 m
 
 ## Review outcome
 
-**`NOT_READY_FOR_RELEASE_ACCEPTANCE`** (engineering core implemented and xUnit-verified for 24/36 scenarios; `30/30 BM04 NOT_RUN`; close `TKT-01`–`TKT-06`, `D-TKT-01`–`D-TKT-03`, `R14`/`R21`/`R22`/`R27`/`R28`/`R32–R36` before RC sign-off).
+**`NOT_READY_FOR_RELEASE_ACCEPTANCE`** (engineering core implemented and xUnit-verified for 21/36 scenarios; `30/30 BM04 NOT_RUN`; close `TKT-01`–`TKT-06`, `D-TKT-01`–`D-TKT-03`, `R02`/`R03`/`R14`/`R18`/`R21`/`R22`/`R27`/`R28`/`R32–R36` before RC sign-off).
