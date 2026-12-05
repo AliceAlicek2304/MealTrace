@@ -14,6 +14,10 @@ internal sealed class MonthlyReportConfiguration : IEntityTypeConfiguration<Mont
         b.Property(x => x.CreatedByUserId).HasMaxLength(128);
         b.Property(x => x.State).HasMaxLength(16);
         b.HasIndex(x => x.ClientRequestId).IsUnique();
+        b.HasIndex(x => x.ScopeHash)
+            .HasDatabaseName("IX_MonthlyReports_ScopeHash_Approved")
+            .IsUnique()
+            .HasFilter("\"State\" = 'APPROVED'");
         b.ToTable(t => t.HasCheckConstraint("CK_MonthlyReports_CurrentVersion", "\"CurrentVersion\" >= 1"));
         b.ToTable(t => t.HasCheckConstraint("CK_MonthlyReports_State", "\"State\" IN ('DRAFT', 'APPROVED')"));
     }
@@ -99,6 +103,9 @@ internal sealed class MonthlyReportInspectorScopeConfiguration : IEntityTypeConf
         b.HasOne<InspectorGrant>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<MonthlyReport>().WithMany().HasForeignKey(x => x.MonthlyReportId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<SchoolClass>().WithMany().HasForeignKey(x => x.ClassId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => new { x.UserId, x.MonthlyReportId, x.ClassId });
+        b.HasIndex(x => new { x.UserId, x.MonthlyReportId, x.ClassId })
+            .HasDatabaseName("IX_MonthlyReportInspectorScopes_Active_User_Report_Class")
+            .IsUnique()
+            .HasFilter("\"RevokedAt\" IS NULL");
     }
 }

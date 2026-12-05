@@ -34,6 +34,7 @@ public sealed record DraftDishLine(Guid Id, Guid PlannedRecipeVersionId, Guid Ac
 public sealed record DraftSettlementLine(Guid Id, int Version, int Count, int KitchenAdjustment,
     string SettledBy, DateTimeOffset SettledAt)
 {
+    public Guid? ClassId { get; init; }
     public DateTimeOffset CutoffAt { get; init; }
     public Guid? SupersedesId { get; init; }
     public string? Reason { get; init; }
