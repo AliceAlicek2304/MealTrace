@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { AxiosError } from 'axios'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../../lib/api'
+import { canOpenPage, pageFromHash } from '../../lib/navigation'
+import { MonthlyReportsPage } from './MonthlyReportsPage'
+import { type ReportDraft, type ReportPayload, type ReportScope } from './monthlyReportApi'
+
+const id = '00000000-0000-0000-0000-000000000111'
+const room = '00000000-0000-0000-0000-000000000222'
+const artifact = '00000000-0000-0000-0000-000000000333'
+const classes = [{ id: room, name: 'Demo A', schoolYear: '2026-2027' }]
+const scope: ReportScope = { periodStart: '2026-11-01', periodEnd: '2026-11-30', classIds: [room], mealTypes: ['Lunch'] }
+const summary = { ...scope, id, version: 1, state: 'DRAFT', reportCreatedAt: '2026-12-01T10:00:00Z' }
+const sum = (total: number | null, unknownUses = 0) => ({ knownSum: total ?? 40, roundedTotalIfKnown: total, unknownUses })
+const payload: ReportPayload = {
+  algorithmVersion: 'actual-use-v2-monthly', completenessStatus: 'INCOMPLETE',
+  issues: [{ code: 'NO_APPLICABLE_MEALS', detail: 'No meals' }],
+  projection: { scope, issues: [], meals: [], state: 'DRAFT', nutritionStatus: 'UNCALCULATED' },
+  totals: { settledPortions: 0, servedDishPortions: 0, missingServingMeals: 0, missingSettlementMeals: 0,
+    kcal: sum(null, 1), proteinG: sum(null), fatG: sum(null), carbG: sum(null) },
+}
+const readDraft = (version: number): ReportDraft => ({
+  id, version, state: 'DRAFT', inputsHash: `hash-${version}`, payloadHash: 'payload',
+  createdAt: summary.reportCreatedAt, payload,
+})
+const page = (items = [summary], total = items.length) => ({ items, total, page: 1, pageSize: 20 })
+
+function mount(isAdmin = true) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  render(<QueryClientProvider client={client}><MonthlyReportsPage isAdmin={isAdmin} /></QueryClientProvider>)
+  return client
+}
+
+function failure(status: number, code: string) {
+  const error = new AxiosError(code)
+  error.response = { status, data: { code } } as NonNullable<AxiosError['response']>
+  return error
+}
+const adminDetail = `/admin/reports/${id}`
+const readDetail = `/reports/${id}`
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '#/reports')
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false } },
+  })
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+describe('WF-06', () => {
+  it('pages without empty filters, applies a filter, and reopens a persisted draft with missing values', async () => {
+    const getter = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/classes') return { data: classes }
+      if (path === '/admin/reports') return { data: page([summary], 21) }
+      if (path === adminDetail) return { data: readDraft(1) }
+      throw new Error(path)
+    })
+    mount()
+    await screen.findByRole('button', { name: 'Xem báo cáo' })
+    expect(getter).toHaveBeenCalledWith('/admin/reports', expect.objectContaining({ params: { page: 1, pageSize: 20 } }))
+    fireEvent.click(screen.getByRole('button', { name: /sau/i }))
+    await waitFor(() => expect(getter).toHaveBeenCalledWith('/admin/reports', expect.objectContaining({ params: { page: 2, pageSize: 20 } })))
+    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'DRAFT' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Áp dụng bộ lọc' }))
+    await waitFor(() => expect(getter).toHaveBeenCalledWith('/admin/reports', expect.objectContaining({ params: { page: 1, pageSize: 20, state: 'DRAFT' } })))
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem báo cáo' }))
+    await screen.findByRole('heading', { name: 'Bản nháp · Phiên bản 1' })
+    expect(screen.getAllByText('Chưa có đủ dữ liệu')).toHaveLength(6)
+    expect(screen.getByText('NO_APPLICABLE_MEALS')).toBeTruthy()
+    expect(window.location.hash).toContain(`reportId=${id}`)
+  })
+
+  it('previews a scope and retries creation with the same clientRequestId after a lost response', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async path => ({ data: path === '/classes' ? classes : path === adminDetail ? readDraft(1) : page([]) }))
+    let calls = 0
+    const post = vi.spyOn(api, 'post').mockImplementation(async path => {
+      if (path === '/report-drafts/preview') return { data: payload.projection }
+      if (++calls === 1) throw new AxiosError('network unavailable')
+      return { data: readDraft(1) }
+    })
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp' }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(await dialog.findByRole('checkbox', { name: /Demo A/ }))
+    fireEvent.change(dialog.getByLabelText('Từ ngày'), { target: { value: scope.periodStart } })
+    fireEvent.change(dialog.getByLabelText('Đến ngày'), { target: { value: scope.periodEnd } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Xem trước' }))
+    await dialog.findByText(/Xem trước · 0 bữa/)
+    expect(post).toHaveBeenCalledWith('/report-drafts/preview', scope)
+    fireEvent.click(dialog.getByRole('button', { name: 'Tạo bản nháp' }))
+    await dialog.findByRole('alert')
+    fireEvent.click(dialog.getByRole('button', { name: 'Tạo bản nháp' }))
+    await screen.findByRole('heading', { name: 'Bản nháp · Phiên bản 1' })
+    const create = post.mock.calls.filter(([path]) => path === '/admin/reports/drafts')
+    expect(create).toHaveLength(2)
+    expect(create[0][1]).toEqual({ ...scope, clientRequestId: expect.any(String) })
+    expect(create[1][1]).toEqual(create[0][1])
+  })
+
+  it('reloads version and hash on 409 and preserves the draft on 422', async () => {
+    window.history.replaceState(null, '', `#/reports?reportId=${id}`)
+    let version = 1
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => ({ data: path === '/classes' ? classes : readDraft(version) }))
+    const post = vi.spyOn(api, 'post').mockImplementation(async () => {
+      if (version === 1) { version++; throw failure(409, 'EXPECTED_VERSION_CONFLICT') }
+      throw failure(422, 'REPORT_SOURCE_INCOMPLETE')
+    })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Phê duyệt' }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.change(dialog.getByLabelText('Lý do'), { target: { value: 'Đã đối chiếu' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Phê duyệt' }))
+    await dialog.findByText(/đã thay đổi/)
+    await dialog.findByText('Thao tác trên phiên bản 2.')
+    expect(post).toHaveBeenNthCalledWith(1, `${adminDetail}/approve`, { expectedVersion: 1, inputsHash: 'hash-1', reason: 'Đã đối chiếu' })
+    fireEvent.click(dialog.getByRole('button', { name: 'Phê duyệt' }))
+    await dialog.findByText(/Báo cáo thiếu dữ liệu nguồn/)
+    expect(post).toHaveBeenNthCalledWith(2, `${adminDetail}/approve`, { expectedVersion: 2, inputsHash: 'hash-2', reason: 'Đã đối chiếu' })
+    expect(get.mock.calls.filter(([path]) => path === adminDetail).length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByRole('heading', { name: 'Bản nháp · Phiên bản 2' })).toBeTruthy()
+  })
+
+  it('opens scoped Inspector views from a share link and keeps approved and recomputed results distinct', async () => {
+    window.history.replaceState(null, '', `#/reports?reportId=${id}&artifactId=${artifact}`)
+    expect(pageFromHash()).toBe('reports')
+    expect(canOpenPage('reports', [], '2099-12-31')).toBe(true)
+    expect(canOpenPage('reports', [], '2000-01-01')).toBe(false)
+    expect(canOpenPage('reports', ['KITCHEN_STAFF'], '2099-12-31')).toBe(false)
+    const get = vi.spyOn(api, 'get').mockImplementation(async (path, config) => {
+      if (path === `${readDetail}/trace`) return { data: { projection: payload.projection } }
+      if (path !== readDetail) throw new Error(path)
+      const recomputed = (config?.params as { view?: string } | undefined)?.view === 'recomputed'
+      return { data: { view: recomputed ? 'RECOMPUTED' : 'AS_APPROVED', payload, at: summary.reportCreatedAt,
+        comparison: recomputed ? { nutrientDeltas: [{ nutrient: 'kcal', approved: 200, recomputed: 300, delta: 100 }], inputDifferences: [] } : null } }
+    })
+    mount(false)
+    await screen.findByRole('heading', { name: /Bản đã duyệt/ })
+    expect(await screen.findByRole('heading', { name: /So sánh với bản đã duyệt/ })).toBeTruthy()
+    expect(screen.getByText('+100')).toBeTruthy()
+    expect(get.mock.calls.every(([path]) => !path.startsWith('/admin'))).toBe(true)
+    expect(get).toHaveBeenCalledWith(readDetail, expect.objectContaining({ params: { view: 'recomputed', artifactId: artifact } }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Truy nguồn' })[1])
+    await within(screen.getByRole('dialog')).findByText('Không có bữa ăn trong phạm vi đã chọn.')
+    expect(get).toHaveBeenCalledWith(`${readDetail}/trace`, expect.objectContaining({ params: { view: 'recomputed', artifactId: artifact } }))
+  })
+
+  it('uses the approved version and hash for recalculation and exports the selected artifact', async () => {
+    window.history.replaceState(null, '', `#/reports?reportId=${id}`)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:wf06-test')
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const get = vi.spyOn(api, 'get').mockImplementation(async (path, config) => {
+      const parameters = config?.params as { view?: string } | undefined
+      if (path === '/classes') return { data: classes }
+      if (path === adminDetail && parameters?.view === 'as-approved') return { data: {
+        state: 'APPROVED', approvedHash: 'approved-hash',
+        document: { version: 2, payload, approvedAt: summary.reportCreatedAt },
+      } }
+      if (path === adminDetail) return { data: { ...readDraft(2), state: 'APPROVED' } }
+      if (path === readDetail) return { data: { payload, view: 'RECOMPUTED', comparison: { nutrientDeltas: [], inputDifferences: [] } } }
+      if (path === `${readDetail}/pdf`) return { data: new Blob(['%PDF-'], { type: 'application/pdf' }) }
+      throw new Error(path)
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { document: { artifactId: artifact } } })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Tính lại báo cáo' }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.change(dialog.getByLabelText('Hiệu lực tại'), { target: { value: '2026-11-20T16:00' } })
+    fireEvent.change(dialog.getByLabelText('Dữ liệu biết đến'), { target: { value: '2026-11-20T17:00' } })
+    fireEvent.change(dialog.getByLabelText('Lý do tính lại'), { target: { value: 'Hiệu chỉnh dữ liệu' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Tạo bản tính lại' }))
+    await screen.findByRole('heading', { name: 'So sánh với bản đã duyệt' })
+    expect(post).toHaveBeenCalledWith(`${adminDetail}/recomputations`, {
+      approvedHash: 'approved-hash', expectedVersion: 2, reason: 'Hiệu chỉnh dữ liệu',
+      validAt: '2026-11-20T09:00:00.000Z', knownAt: '2026-11-20T10:00:00.000Z',
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Xuất PDF' })[1])
+    await waitFor(() => expect(get).toHaveBeenCalledWith(`${readDetail}/pdf`, {
+      params: { view: 'recomputed', artifactId: artifact }, responseType: 'blob',
+    }))
+    expect(window.location.hash).toContain(`artifactId=${artifact}`)
+  })
+})

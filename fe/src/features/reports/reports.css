@@ -1,0 +1,35 @@
+.report-workspace, .report-stack { display: grid; gap: 14px; min-width: 0; }
+.report-workspace p, .report-stack p, .report-workspace h1, .report-stack h2, .report-stack h3 { margin: 0; }
+.report-heading, .report-toolbar, .report-meta { display: flex; align-items: center; gap: 12px; }
+.report-toolbar, .report-meta { flex-wrap: wrap; }
+.report-toolbar { justify-content: space-between; }
+.report-heading-icon { display: grid; place-items: center; width: 46px; height: 46px; flex: 0 0 46px; border-radius: 13px; background: var(--mint); color: #166957; }
+.report-heading p, .report-note { color: var(--muted); }
+.report-note { font-family: Nunito, sans-serif; font-size: .78rem; font-weight: 800; }
+.report-card { padding: clamp(12px, 2.4vw, 25px); }
+.report-fields, .report-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: 12px; }
+.report-fields > *, .report-actions > .field { min-width: 0; margin: 0; }
+.report-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.report-actions > .field { flex: 1 1 12rem; }
+.report-actions > .button { max-width: 100%; }
+.report-metrics { margin: 0; }
+.report-metrics > div { background: #f8f4ff; border: 1px solid #e9e0f7; border-radius: 12px; padding: 10px 12px; }
+.report-metrics dt { color: #625475; font-weight: 800; }
+.report-metrics dd { margin: 4px 0 0; color: var(--ink); font-weight: 900; }
+.report-metrics small, .report-id { color: var(--muted); }
+.report-use { border-inline-start: 2px solid #d9c8f4; padding-inline-start: 10px; margin-block: 8px; }
+.report-id, .report-options, .report-issues { overflow-wrap: anywhere; }
+.report-line { border: 1px solid #ece3d7; padding: 10px 12px; border-radius: 11px; background: #fffdfa; min-width: 0; }
+.report-line > summary { cursor: pointer; font-weight: 800; }
+.report-line > summary + * { margin-top: 10px; }
+.report-issues { margin: 0; padding-inline-start: 1.3rem; }
+.report-issues small { color: var(--muted); }
+.report-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.report-fieldset legend { font-weight: 800; padding: 0; margin-bottom: 6px; }
+.report-options { max-height: 13rem; overflow: auto; display: grid; gap: 6px; }
+.report-options label { display: flex; align-items: flex-start; gap: 8px; }
+.report-options input { flex: 0 0 auto; }
+@media (max-width: 520px) {
+  .report-actions > .button { flex: 1 1 auto; min-height: 40px; }
+  .report-actions > .field { flex-basis: 100%; }
+}
