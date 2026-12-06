@@ -25,6 +25,23 @@ void main() {
                 headers: {'content-type': 'image/jpeg'},
               );
             }
+            if (operation == SchoolOperation.monthlyReportCsv ||
+                operation == SchoolOperation.monthlyReportPdf) {
+              final mime = operation == SchoolOperation.monthlyReportPdf
+                  ? 'application/pdf'
+                  : 'text/csv';
+              expect(request.headers['Accept'], mime);
+              expect(request.followRedirects, isFalse);
+              expect(request.url.queryParameters, {
+                'view': 'recomputed',
+                'artifactId': otherId,
+              });
+              return http.Response.bytes(
+                [1, 2, 3],
+                200,
+                headers: {'content-type': '$mime; charset=utf-8'},
+              );
+            }
             return http.Response(
               jsonEncode(
                 arrayOperations.contains(operation)
@@ -60,6 +77,13 @@ void main() {
           operation,
           context: {
             ...validSchoolValues(),
+            'version': 1,
+            'scopeId': schoolId,
+            if (operation == SchoolOperation.monthlyReportCsv ||
+                operation == SchoolOperation.monthlyReportPdf) ...{
+              'view': 'recomputed',
+              'artifactId': otherId,
+            },
             if (operation == SchoolOperation.parentPhotoContent)
               'photoId': schoolId,
           },
@@ -84,6 +108,9 @@ void main() {
         expect(sent!.url.toString(), isNot(contains('{')));
         if (operation == SchoolOperation.parentPhotoContent) {
           expect(result.bytes, [255, 216, 255]);
+        } else if (operation == SchoolOperation.monthlyReportCsv ||
+            operation == SchoolOperation.monthlyReportPdf) {
+          expect(result.bytes, [1, 2, 3]);
         } else if (operation == SchoolOperation.auditExport ||
             operation == SchoolOperation.estimateCsv) {
           expect(result.summary.text('csv'), isNotEmpty);

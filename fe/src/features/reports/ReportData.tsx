@@ -10,7 +10,7 @@ export const mealName = (value: string) => mealTypes.find(([id]) => id === value
 export const stateName = (value: string) => ({
   DRAFT: 'Bản nháp', REJECTED: 'Đã từ chối', APPROVED: 'Đã duyệt',
   COMPLETE: 'Đầy đủ', INCOMPLETE: 'Thiếu dữ liệu', UNCALCULATED: 'Chưa tính',
-  EXPLICIT_GAP: 'Có lượng thiếu nguồn',
+  EXPLICIT_GAP: 'Có lượng thiếu nguồn', UNSUPPORTED: 'Không tính được',
 } as Record<string, string>)[value] ?? value
 const numbers = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 6 })
 export const metric = (value: number | null | undefined) => value == null ? 'Chưa có đủ dữ liệu' : numbers.format(value)
@@ -23,14 +23,34 @@ const issueNames: Record<string, string> = {
   MISSING_NUTRIENT_VERSION: 'Thiếu phiên bản dinh dưỡng của nguyên liệu.',
   MISSING_SERVING: 'Thiếu bản ghi phục vụ thực tế.',
   MISSING_SETTLEMENT: 'Thiếu dữ liệu chốt suất.',
+  MISSING_PINNED_SETTLEMENT: 'Thiếu bản chốt đã dùng khi phục vụ.',
+  STALE_PINNED_SETTLEMENT: 'Bản chốt đã dùng khi phục vụ khác với bản hiện hành.',
+  MISSING_SERVED_DISH: 'Thiếu món thực phục vụ.',
+  MISSING_ACTUAL_USE: 'Thiếu nguyên liệu thực tế của món.',
+  UNSUPPORTED_UNIT: 'Đơn vị nguyên liệu không được hỗ trợ.',
+  MISSING_SOURCE: 'Thiếu thông tin phiếu nguồn.',
+  SOURCE_INGREDIENT_MISMATCH: 'Phiếu nguồn không khớp với nguyên liệu đã dùng.',
+  UNIT_FAMILY_MISMATCH: 'Đơn vị nguyên liệu và phiếu nguồn không cùng nhóm.',
+  MISSING_GAP_REASON: 'Thiếu lý do cho lượng nguyên liệu chưa có nguồn.',
+  SOURCE_BALANCE: 'Tổng lượng đã phân bổ và lượng thiếu nguồn không khớp với lượng đã dùng.',
   SOURCE_ALLOCATION_INCOMPLETE: 'Một phần nguyên liệu chưa có nguồn.',
+  NUTRIENT_INGREDIENT_MISMATCH: 'Phiên bản dinh dưỡng không khớp với nguyên liệu.',
+  INVALID_QUANTITY: 'Lượng nguyên liệu không hợp lệ.',
+  INVALID_WEIGHT_BASIS: 'Cách xác định khối lượng không hợp lệ.',
+  INVALID_EDIBLE_FRACTION: 'Tỷ lệ phần ăn được không hợp lệ.',
+  MISSING_DENSITY: 'Thiếu hệ số quy đổi thể tích sang khối lượng.',
+  UNKNOWN_FAT: 'Thiếu dữ liệu chất béo.',
+  UNKNOWN_CARBOHYDRATE: 'Thiếu dữ liệu carbohydrate.',
+}
+const inputNames: Record<string, string> = {
+  MEAL: 'Bữa ăn', SERVING_VERSION: 'Phiên bản phục vụ', SETTLEMENT: 'Bản chốt suất',
+  INPUT_ID: 'Nguyên liệu thực tế', NUTRIENT_VERSION: 'Phiên bản dinh dưỡng', SOURCE_VERSION: 'Phiên bản phiếu nguồn',
+  SUPPLIER_REVISION: 'Phiên bản nhà cung cấp', SUPPLIER_NAME: 'Tên nhà cung cấp',
 }
 
 export function ReportIssues({ issues }: Readonly<{ issues: Issue[] }>) {
-  if (!issues.length) return null
-  return <ul className="report-issues">{issues.map((item, index) => <li key={`${item.code}-${item.entityId ?? index}-${index}`}>
-    {issueNames[item.code] ?? item.detail} <small>{item.code}</small>
-  </li>)}</ul>
+  const messages = [...new Set(issues.map(item => issueNames[item.code] ?? 'Có dữ liệu cần kiểm tra.'))]
+  return messages.length > 0 && <ul className="report-issues">{messages.map(message => <li key={message}>{message}</li>)}</ul>
 }
 
 export function ReportData({ payload, names }: Readonly<{ payload: ReportPayload; names: ClassNames }>) {
@@ -42,19 +62,18 @@ export function ReportData({ payload, names }: Readonly<{ payload: ReportPayload
       <span>{day(projection.scope.periodStart)} – {day(projection.scope.periodEnd)}</span>
       <span>{projection.scope.classIds.map(id => className(names, id)).join(', ')}</span>
     </div>
-    <dl className="report-metrics">
-      <div><dt>Suất đã chốt</dt><dd>{metric(hasMeals ? totals.settledPortions : null)}</dd></div>
-      <div><dt>Suất món thực phục vụ</dt><dd>{metric(hasMeals ? totals.servedDishPortions : null)}</dd></div>
+    {hasMeals && <dl className="report-metrics">
+      <div><dt>Suất đã chốt</dt><dd>{metric(totals.settledPortions)}</dd></div>
+      <div><dt>Suất món thực phục vụ</dt><dd>{metric(totals.servedDishPortions)}</dd></div>
       {(['kcal', 'proteinG', 'fatG', 'carbG'] as const).map(key => <div key={key}>
         <dt>{nutrientNames[key]}</dt><dd>{metric(totals[key].unknownUses > 0 ? null : totals[key].roundedTotalIfKnown)}</dd>
         {totals[key].unknownUses > 0 && <small>Thiếu {totals[key].unknownUses} lượt dùng</small>}
       </div>)}
-    </dl>
-    {(totals.missingSettlementMeals > 0 || totals.missingServingMeals > 0) && <p>
-      Thiếu chốt suất ở {totals.missingSettlementMeals} bữa · Thiếu phục vụ ở {totals.missingServingMeals} bữa
-    </p>}
+    </dl>}
+    {totals.missingSettlementMeals > 0 && <p>Thiếu chốt suất ở {totals.missingSettlementMeals} bữa.</p>}
+    {totals.missingServingMeals > 0 && <p>Thiếu bản ghi phục vụ ở {totals.missingServingMeals} bữa.</p>}
     <ReportIssues issues={payload.issues} />
-    <MealProjection projection={projection} names={names} />
+    {(hasMeals || !payload.issues.some(issue => issue.code === 'NO_APPLICABLE_MEALS')) && <MealProjection projection={projection} names={names} />}
   </div>
 }
 
@@ -108,13 +127,13 @@ function UseDetails({ use, trace }: Readonly<{ use: IngredientUse; trace: boolea
 export function ReportComparison({ comparison }: Readonly<{ comparison: Comparison }>) {
   return <div className="report-stack">
     <h3>So sánh với bản đã duyệt</h3>
-    {comparison.nutrientDeltas.length ? <ResponsiveTable><thead><tr><th>Chỉ số</th><th>Đã duyệt</th><th>Tính lại</th><th>Chênh lệch</th></tr></thead><tbody>
+    {comparison.nutrientDeltas.length ? <div className="table-wrap"><ResponsiveTable><thead><tr><th>Chỉ số</th><th>Đã duyệt</th><th>Tính lại</th><th>Chênh lệch</th></tr></thead><tbody>
       {comparison.nutrientDeltas.map(row => <tr key={row.nutrient}><td>{nutrientNames[row.nutrient] ?? row.nutrient}</td><td>{metric(row.approved)}</td><td>{metric(row.recomputed)}</td><td>{row.delta > 0 ? '+' : ''}{metric(row.delta)}</td></tr>)}
-    </tbody></ResponsiveTable> : <p>Không có chênh lệch dinh dưỡng được ghi nhận.</p>}
+    </tbody></ResponsiveTable></div> : <p>Không có chênh lệch dinh dưỡng được ghi nhận.</p>}
     <h3>Đầu vào thay đổi</h3>
     {!comparison.inputDifferences.length && <p>Không ghi nhận thay đổi đầu vào.</p>}
     {comparison.inputDifferences.map((row, index) => <details key={`${row.inputId}-${row.kind}-${index}`} className="report-line">
-      <summary>{row.kind}</summary><div className="report-stack">
+      <summary>{inputNames[row.kind] ?? 'Thay đổi dữ liệu đầu vào'}</summary><div className="report-stack">
         <p className="report-id">Mã đầu vào {row.inputId}</p>
         <p className="report-id">Đã duyệt · {row.approvedValue ?? 'Không có'}</p>
         <p className="report-id">Tính lại · {row.recomputedValue ?? 'Không có'}</p>

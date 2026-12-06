@@ -13,7 +13,7 @@ type DetailProps = Readonly<{
   onBack: () => void; onArtifact: (id: string) => void
 }>
 type Review = 'reject' | 'approve' | 'revise'
-const reviewNames: Record<Review, string> = { approve: 'Phê duyệt', reject: 'Từ chối', revise: 'Tạo phiên bản mới' }
+const reviewNames: Record<Review, string> = { approve: 'Phê duyệt', reject: 'Từ chối', revise: 'Tạo bản mới' }
 
 export function ReportDetail({ id, isAdmin, names, initialArtifact, onBack, onArtifact }: DetailProps) {
   const current = useQuery({ queryKey: ['monthly-reports', 'draft', id], queryFn: ({ signal }) => reports.draft(id, signal), enabled: isAdmin })
@@ -26,30 +26,35 @@ export function ReportDetail({ id, isAdmin, names, initialArtifact, onBack, onAr
   const draft = current.data
   const showApproved = !isAdmin || draft?.state === 'APPROVED'
   return <div className="report-stack">
-    <div className="report-toolbar"><button type="button" className="button secondary" onClick={onBack}>{isAdmin ? 'Về danh sách' : 'Mở báo cáo khác'}</button>
-      <small className="report-id">Mã báo cáo {id}</small></div>
+    <div><button type="button" className="button secondary" onClick={onBack}>{isAdmin ? 'Về danh sách' : 'Mở báo cáo khác'}</button></div>
     {isAdmin && <QueryState loading={current.isPending} error={current.isError} loadingMessage="Đang tải báo cáo…"
       errorMessage={reportError(current.error)} onRetry={() => void current.refetch()}>
-      {draft && <div className="panel report-card report-stack">
+      {draft && draft.state !== 'APPROVED' && <div className="panel report-card report-stack">
         <h2>{stateName(draft.state)} · Phiên bản {draft.version}</h2>
-        {draft.state !== 'APPROVED' && <><ReportData payload={draft.payload} names={names} />
-          <ReviewActions draft={draft} reload={current.refetch} /></>}
-        {draft.version > 1 && <form className="report-actions" onSubmit={event => {
+        <ReportData payload={draft.payload} names={names} />
+        <ReviewActions draft={draft} reload={current.refetch} />
+      </div>}
+    </QueryState>}
+    {showApproved && <FrozenViews id={id} isAdmin={isAdmin} names={names} artifact={initialArtifact} onArtifact={onArtifact} />}
+    <details className="report-line">
+      <summary>Thông tin báo cáo</summary>
+      <div className="report-stack">
+        <p className="report-id">Mã báo cáo {id}</p>
+        {draft && draft.version > 1 && <form className="report-actions" onSubmit={event => {
           event.preventDefault()
           const value = Number(versionInput)
           if (Number.isInteger(value) && value > 0 && value < draft.version) setVersion(value)
         }}>
-          <label className="field">Phiên bản trước<input type="number" min={1} max={draft.version - 1} required value={versionInput} onChange={event => setVersionInput(event.target.value)} /></label>
+          <label className="field"><span>Phiên bản trước</span><input type="number" min={1} max={draft.version - 1} required value={versionInput} onChange={event => setVersionInput(event.target.value)} /></label>
           <button type="submit" className="button secondary">Xem phiên bản</button>
         </form>}
-      </div>}
-    </QueryState>}
+      </div>
+    </details>
     {version !== null && <Modal title={`Phiên bản ${version}`} onClose={() => setVersion(null)} wide>
       <QueryState loading={previous.isPending} error={previous.isError} loadingMessage="Đang tải phiên bản…" errorMessage={reportError(previous.error)} onRetry={() => void previous.refetch()}>
         {previous.data && <ReportData payload={previous.data.payload} names={names} />}
       </QueryState>
     </Modal>}
-    {showApproved && <FrozenViews id={id} isAdmin={isAdmin} names={names} artifact={initialArtifact} onArtifact={onArtifact} />}
   </div>
 }
 
@@ -76,14 +81,15 @@ function ReviewActions({ draft, reload }: Readonly<{ draft: ReportDraft; reload:
       await reload()
       void cache.invalidateQueries({ queryKey: ['monthly-reports', 'list'] })
     } catch (failure) {
-      setError(reportError(failure))
+      toast.error(reportError(failure), { toasterId: 'edit-modal' })
       if (reportErrorStatus(failure) === 409) { await reload(); void cache.invalidateQueries({ queryKey: ['monthly-reports', 'list'] }) }
     } finally { setBusy(false); lock.current = false }
   }
   const options: Review[] = draft.state === 'REJECTED' ? ['revise'] : ['revise', 'reject', 'approve']
   return <>
-    <div className="report-actions">{options.map(option =>
-      <button key={option} type="button" className={`button ${option === 'approve' ? 'primary' : 'secondary'}`} onClick={() => { setAction(option); setReason(''); setError('') }}>
+    <div className={`report-actions${options.length > 1 ? ' report-actions-review' : ''}`}>{options.map(option =>
+      <button key={option} type="button"
+        className={`button ${option === 'approve' ? 'primary' : 'secondary'}`} onClick={() => { setAction(option); setReason(''); setError('') }}>
         {reviewNames[option]}
       </button>)}</div>
     {action && <Modal title={reviewNames[action]} onClose={() => setAction(null)} busy={busy}>
@@ -115,16 +121,22 @@ function FrozenViews({ id, isAdmin, artifact, names, onArtifact }: Readonly<{
     errorMessage={reportError(source.error)} onRetry={() => void source.refetch()}>
     {frozen && <>
       <div className="panel report-card report-stack">
-        <div className="report-toolbar"><h2>Bản đã duyệt <span className="report-note">As-Approved</span></h2><small>{approvedAt && schoolDateTime(approvedAt)}</small></div>
-        {approvedReason && <p>Lý do duyệt · {approvedReason}</p>}
+        <div className="report-toolbar"><h2>Bản đã duyệt</h2>{full.data && <span className="status active">Phiên bản {full.data.document.version}</span>}</div>
         <ReportData payload={frozen} names={names} />
         <FrozenActions id={id} artifact="" names={names} />
+        {(approvedAt || approvedReason) && <details className="report-line">
+          <summary>Thông tin phê duyệt</summary>
+          <div className="report-stack">
+            {approvedAt && <p>Ngày duyệt · {schoolDateTime(approvedAt)}</p>}
+            {approvedReason && <p>{approvedReason}</p>}
+          </div>
+        </details>}
         {isAdmin && full.data && <><RecomputeForm id={id} approved={full.data} onRecomputed={onArtifact} reload={full.refetch} />
           <InspectorScopes id={id} scope={frozen.projection.scope} names={names} /></>}
       </div>
       <div className="panel report-card report-stack">
-        <h2>Bản tính lại <span className="report-note">Recomputed</span></h2>
-        <details className="report-line" open={!artifact || undefined}>
+        <h2>Bản tính lại</h2>
+        <details className="report-line">
           <summary>Mở bản tính lại theo mã</summary>
           <form className="report-actions" onSubmit={event => {
             event.preventDefault()
@@ -140,8 +152,14 @@ function FrozenViews({ id, isAdmin, artifact, names, onArtifact }: Readonly<{
         {artifact && <QueryState loading={recalculated.isPending} error={recalculated.isError} loadingMessage="Đang tải bản tính lại…"
           errorMessage={reportError(recalculated.error, 'Không tìm thấy bản tính lại của báo cáo này.')} onRetry={() => void recalculated.refetch()}>
           {recalculated.data && <>
-            <p className="report-id">Mã bản tính lại {artifact}</p>
-            <p>Hiệu lực tại {recalculated.data.validAt ? schoolDateTime(recalculated.data.validAt) : '—'} · Dữ liệu biết đến {recalculated.data.knownAt ? schoolDateTime(recalculated.data.knownAt) : '—'}</p>
+            <details className="report-line">
+              <summary>Thông tin bản tính lại</summary>
+              <div className="report-stack">
+                <p className="report-id">Mã bản tính lại {artifact}</p>
+                {recalculated.data.validAt && <p>Hiệu lực tại · {schoolDateTime(recalculated.data.validAt)}</p>}
+                {recalculated.data.knownAt && <p>Dữ liệu biết đến · {schoolDateTime(recalculated.data.knownAt)}</p>}
+              </div>
+            </details>
             {recalculated.data.referenceStatus === 'UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE' && <p>Phạm vi báo cáo chưa có nhóm tuổi để đối chiếu chuẩn dinh dưỡng.</p>}
             <ReportData payload={recalculated.data.payload} names={names} />
             {recalculated.data.comparison && <ReportComparison comparison={recalculated.data.comparison} />}
@@ -156,16 +174,15 @@ function FrozenViews({ id, isAdmin, artifact, names, onArtifact }: Readonly<{
 function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact: string; names: ClassNames }>) {
   const [traceOpen, setTraceOpen] = useState(false)
   const [download, setDownload] = useState('')
-  const [error, setError] = useState('')
   const trace = useQuery({
     queryKey: ['monthly-reports', 'trace', id, artifact], queryFn: ({ signal }) => reports.trace(id, artifact, signal),
     enabled: traceOpen,
   })
   async function exportFile(format: 'csv' | 'pdf') {
     if (download) return
-    setDownload(format); setError('')
+    setDownload(format)
     try { await reports.download(id, format, artifact) }
-    catch (failure) { setError(reportError(failure, 'Chưa có bản xuất tương ứng với báo cáo này.')) }
+    catch (failure) { toast.error(reportError(failure, 'Chưa có bản xuất tương ứng với báo cáo này.')) }
     finally { setDownload('') }
   }
   async function copyLink() {
@@ -174,16 +191,15 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
     const url = new URL(window.location.href)
     url.hash = `/reports?${params}`
     try { await navigator.clipboard.writeText(url.href); toast.success('Đã sao chép liên kết báo cáo.') }
-    catch { setError('Không sao chép được liên kết. Bạn có thể sao chép mã báo cáo.') }
+    catch { toast.error('Không sao chép được liên kết. Bạn có thể sao chép mã trong Thông tin báo cáo.') }
   }
   return <>
-    <div className="report-actions">
+    <div className="report-actions report-actions-export">
       <button type="button" className="button secondary" onClick={() => setTraceOpen(true)}>Truy nguồn</button>
       <button type="button" className="button secondary" disabled={!!download} onClick={() => void exportFile('csv')}>Xuất CSV</button>
       <button type="button" className="button secondary" disabled={!!download} onClick={() => void exportFile('pdf')}>Xuất PDF</button>
       <button type="button" className="button secondary" onClick={() => void copyLink()}>Sao chép liên kết</button>
     </div>
-    {error && <p role="alert" className="error">{error}</p>}
     {traceOpen && <Modal title={artifact ? 'Truy nguồn · Bản tính lại' : 'Truy nguồn · Bản đã duyệt'} onClose={() => setTraceOpen(false)} wide>
       <QueryState loading={trace.isPending} error={trace.isError} loadingMessage="Đang tải thông tin nguồn…" errorMessage={reportError(trace.error)} onRetry={() => void trace.refetch()}>
         {trace.data && <MealProjection projection={trace.data} names={names} trace />}
@@ -222,7 +238,7 @@ function RecomputeForm({ id, approved, onRecomputed, reload }: Readonly<{
       onRecomputed(artifact); setOpen(false)
       toast.success('Đã tạo bản tính lại.')
     } catch (failure) {
-      setError(reportError(failure))
+      toast.error(reportError(failure), { toasterId: 'edit-modal' })
       if (reportErrorStatus(failure) === 409) await reload()
     } finally { setBusy(false); lock.current = false }
   }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileChartColumn, Plus } from 'lucide-react'
 import { toast } from 'sonner'
+import { FilterPanel } from '../../components/FilterPanel'
 import { Modal } from '../../components/Modal'
 import { Pagination } from '../../components/Pagination'
 import { QueryState } from '../../components/QueryState'
@@ -63,7 +64,7 @@ export function MonthlyReportsPage({ isAdmin }: Readonly<{ isAdmin: boolean }>) 
 
 function ReportHeading() {
   return <div className="report-heading"><span className="report-heading-icon"><FileChartColumn size={24} /></span>
-    <div><h1>Báo cáo tháng</h1><p>Suất thực phục vụ, dinh dưỡng và nguồn nguyên liệu</p></div>
+    <h1>Báo cáo tháng</h1>
   </div>
 }
 
@@ -98,29 +99,31 @@ function AdminReports({ selection, open }: Readonly<{ selection: Selection; open
     {selection.id ? <ReportDetail key={selection.id} id={selection.id} initialArtifact={selection.artifact} isAdmin names={names}
       onArtifact={artifact => open(selection.id, artifact, true)} onBack={() => open('')} />
       : <div className="panel report-card report-stack">
-        <form className="report-stack" onSubmit={filter}>
-          <div className="report-fields">
-            <label className="field">Ngày bắt đầu kỳ<input type="date" value={values.periodStart} onChange={event => update('periodStart', event.target.value)} /></label>
-            <label className="field">Ngày kết thúc kỳ<input type="date" value={values.periodEnd} onChange={event => update('periodEnd', event.target.value)} /></label>
-            <label className="field">Lớp<select value={values.classId} onChange={event => update('classId', event.target.value)}>
-              <option value="">Tất cả lớp</option>
-              {classes.data?.map(item => <option value={item.id} key={item.id}>{item.name} · {item.schoolYear}</option>)}
-            </select></label>
-            <label className="field">Trạng thái<select value={values.state} onChange={event => update('state', event.target.value)}>
-              <option value="">Tất cả trạng thái</option>
-              {['DRAFT', 'REJECTED', 'APPROVED'].map(state => <option value={state} key={state}>{stateName(state)}</option>)}
-            </select></label>
-          </div>
-          {filterError && <p className="error" role="alert">{filterError}</p>}
-          {classes.isError && <p role="status">Chưa tải được danh sách lớp. <button type="button" className="button secondary" onClick={() => void classes.refetch()}>Tải lại lớp</button></p>}
-          <div className="report-actions">
-            <button type="submit" className="button primary">Áp dụng bộ lọc</button>
-            <button type="button" className="button secondary" onClick={() => { setValues(emptyFilters); setFilters(emptyFilters); setPage(1); setFilterError('') }}>Xóa bộ lọc</button>
-          </div>
-        </form>
+        <FilterPanel activeCount={Object.values(filters).filter(Boolean).length}>
+          <form className="report-stack" onSubmit={filter}>
+            <div className="report-fields">
+              <label className="field"><span>Ngày bắt đầu kỳ</span><input type="date" value={values.periodStart} onChange={event => update('periodStart', event.target.value)} /></label>
+              <label className="field"><span>Ngày kết thúc kỳ</span><input type="date" value={values.periodEnd} onChange={event => update('periodEnd', event.target.value)} /></label>
+              <label className="field"><span>Lớp</span><select value={values.classId} onChange={event => update('classId', event.target.value)}>
+                <option value="">Tất cả lớp</option>
+                {classes.data?.map(item => <option value={item.id} key={item.id}>{item.name} · {item.schoolYear}</option>)}
+              </select></label>
+              <label className="field"><span>Trạng thái</span><select value={values.state} onChange={event => update('state', event.target.value)}>
+                <option value="">Tất cả trạng thái</option>
+                {['DRAFT', 'REJECTED', 'APPROVED'].map(state => <option value={state} key={state}>{stateName(state)}</option>)}
+              </select></label>
+            </div>
+            {filterError && <p className="error" role="alert">{filterError}</p>}
+            {classes.isError && <p role="status">Chưa tải được danh sách lớp. <button type="button" className="button secondary" onClick={() => void classes.refetch()}>Tải lại lớp</button></p>}
+            <div className="report-actions report-actions-pair">
+              <button type="submit" className="button primary">Áp dụng bộ lọc</button>
+              <button type="button" className="button secondary" onClick={() => { setValues(emptyFilters); setFilters(emptyFilters); setPage(1); setFilterError('') }}>Xóa bộ lọc</button>
+            </div>
+          </form>
+        </FilterPanel>
         <QueryState loading={result.isPending} error={result.isError} loadingMessage="Đang tải báo cáo…"
           errorMessage={reportError(result.error, 'Máy chủ hiện tại chưa cung cấp danh sách báo cáo tháng.')} onRetry={() => void result.refetch()}>
-          {result.data?.items.length ? <ResponsiveTable aria-label="Danh sách báo cáo tháng">
+          {result.data?.items.length ? <div className="table-wrap"><ResponsiveTable aria-label="Danh sách báo cáo tháng">
             <thead><tr><th>Kỳ báo cáo</th><th>Lớp</th><th>Bữa ăn</th><th>Trạng thái</th><th>Phiên bản</th><th>Thao tác</th></tr></thead>
             <tbody>{result.data.items.map(item => <tr key={item.id}>
               <td>{day(item.periodStart)} – {day(item.periodEnd)}</td>
@@ -128,7 +131,7 @@ function AdminReports({ selection, open }: Readonly<{ selection: Selection; open
               <td>{item.mealTypes.map(mealName).join(', ')}</td><td>{stateName(item.state)}</td><td>{item.version}</td>
               <td><button type="button" className="button secondary" onClick={() => open(item.id)}>Xem báo cáo</button></td>
             </tr>)}</tbody>
-          </ResponsiveTable> : <p className="empty compact">Không có báo cáo phù hợp.</p>}
+          </ResponsiveTable></div> : <p className="empty compact">Không có báo cáo phù hợp.</p>}
           {result.data && (page > 1 || result.data.total > result.data.pageSize) && <Pagination page={page} pageSize={result.data.pageSize} total={result.data.total} busy={result.isFetching} onChange={setPage} />}
         </QueryState>
       </div>}
@@ -178,7 +181,7 @@ function DraftForm({ classes, classesError, attempts, onClose, onCreated }: Read
       attempts.delete(key)
       toast.success('Đã tạo bản nháp.')
       onCreated(draft.id)
-    } catch (failure) { setError(reportError(failure)) }
+    } catch (failure) { toast.error(reportError(failure), { toasterId: 'edit-modal' }) }
     finally { setPending(false); locked.current = false }
   }
 
@@ -198,14 +201,18 @@ function DraftForm({ classes, classesError, attempts, onClose, onCreated }: Read
         <fieldset className="report-fieldset"><legend>Bữa ăn</legend><div className="report-options">
           {mealTypes.map(([id, label]) => <label key={id}><input type="checkbox" checked={scope.mealTypes.includes(id)} onChange={() => toggle('mealTypes', id)} /> {label}</label>)}
         </div></fieldset>
-        <label className="field">Loại bữa khác theo lịch trường<input placeholder="Nhập đúng tên, cách nhau bằng dấu phẩy" value={extraMealTypes} onChange={event => { setExtraMealTypes(event.target.value); setPreview(null); setError('') }} /></label>
+        <details className="report-line">
+          <summary>{extraMealTypes.trim() ? `Bữa khác · ${extraMealTypes}` : 'Thêm loại bữa khác'}</summary>
+          <label className="field"><span>Tên loại bữa theo lịch trường</span>
+            <input placeholder="Cách nhau bằng dấu phẩy" value={extraMealTypes} onChange={event => { setExtraMealTypes(event.target.value); setPreview(null); setError('') }} />
+          </label>
+        </details>
       </fieldset>
       {preview && <div className="report-line"><strong>Xem trước · {preview.meals.length} bữa theo lớp</strong>
-        <p>Dinh dưỡng {stateName(preview.nutritionStatus).toLowerCase()} ở bước xem trước.</p>
         <ReportIssues issues={[...preview.issues, ...preview.meals.flatMap(meal => meal.issues)]} />
       </div>}
       {error && <p role="alert" className="error">{error}</p>}
-      <div className="report-actions"><button type="button" disabled={pending} className="button secondary" onClick={() => void submit('preview')}>Xem trước</button>
+      <div className="report-actions report-actions-pair"><button type="button" disabled={pending} className="button secondary" onClick={() => void submit('preview')}>Xem trước</button>
         <button type="submit" disabled={pending} className="button primary">Tạo bản nháp</button></div>
     </form>
   </Modal>

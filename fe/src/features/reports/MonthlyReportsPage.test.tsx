@@ -69,8 +69,10 @@ describe('WF-06', () => {
     await waitFor(() => expect(getter).toHaveBeenCalledWith('/admin/reports', expect.objectContaining({ params: { page: 1, pageSize: 20, state: 'DRAFT' } })))
     fireEvent.click(await screen.findByRole('button', { name: 'Xem báo cáo' }))
     await screen.findByRole('heading', { name: 'Bản nháp · Phiên bản 1' })
-    expect(screen.getAllByText('Chưa có đủ dữ liệu')).toHaveLength(6)
-    expect(screen.getByText('NO_APPLICABLE_MEALS')).toBeTruthy()
+    expect(screen.getByText('Thiếu dữ liệu')).toBeTruthy()
+    expect(screen.getByText('Không có bữa ăn phù hợp trong kỳ và lớp đã chọn.')).toBeTruthy()
+    expect(screen.queryByText('Suất đã chốt')).toBeNull()
+    expect(screen.queryByText('0')).toBeNull()
     expect(window.location.hash).toContain(`reportId=${id}`)
   })
 
@@ -92,7 +94,7 @@ describe('WF-06', () => {
     await dialog.findByText(/Xem trước · 0 bữa/)
     expect(post).toHaveBeenCalledWith('/report-drafts/preview', scope)
     fireEvent.click(dialog.getByRole('button', { name: 'Tạo bản nháp' }))
-    await dialog.findByRole('alert')
+    await dialog.findByText(/không kết nối được máy chủ/i)
     fireEvent.click(dialog.getByRole('button', { name: 'Tạo bản nháp' }))
     await screen.findByRole('heading', { name: 'Bản nháp · Phiên bản 1' })
     const create = post.mock.calls.filter(([path]) => path === '/admin/reports/drafts')
@@ -160,12 +162,20 @@ describe('WF-06', () => {
         document: { version: 2, payload, approvedAt: summary.reportCreatedAt },
       } }
       if (path === adminDetail) return { data: { ...readDraft(2), state: 'APPROVED' } }
+      if (path === `${adminDetail}/versions/1`) return { data: readDraft(1) }
       if (path === readDetail) return { data: { payload, view: 'RECOMPUTED', comparison: { nutrientDeltas: [], inputDifferences: [] } } }
       if (path === `${readDetail}/pdf`) return { data: new Blob(['%PDF-'], { type: 'application/pdf' }) }
       throw new Error(path)
     })
     const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { document: { artifactId: artifact } } })
     mount()
+    await screen.findByRole('heading', { name: 'Bản đã duyệt' })
+    fireEvent.click(screen.getByText('Thông tin báo cáo'))
+    fireEvent.change(screen.getByLabelText('Phiên bản trước'), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Xem phiên bản' }))
+    const history = within(screen.getByRole('dialog', { name: 'Phiên bản 1' }))
+    await history.findByText('Thiếu dữ liệu')
+    fireEvent.click(history.getByRole('button', { name: 'Đóng cửa sổ' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Tính lại báo cáo' }))
     const dialog = within(screen.getByRole('dialog'))
     fireEvent.change(dialog.getByLabelText('Hiệu lực tại'), { target: { value: '2026-11-20T16:00' } })

@@ -33,6 +33,25 @@ void main() {
       'GET /api/kitchen/nutrition-references',
       'POST /api/admin/nutrition-references',
     };
+    // WF-06 is integrated against the BE3 handoff in PR #23. Once its routes
+    // land here, they participate in the same bidirectional coverage check.
+    const monthlyReportHandoff = {
+      'GET /api/admin/reports',
+      'GET /api/admin/reports/{}',
+      'GET /api/admin/reports/{}/versions/{}',
+      'POST /api/report-drafts/preview',
+      'POST /api/admin/reports/drafts',
+      'POST /api/admin/reports/{}/revisions',
+      'POST /api/admin/reports/{}/reject',
+      'POST /api/admin/reports/{}/approve',
+      'POST /api/admin/reports/{}/recomputations',
+      'GET /api/reports/{}',
+      'GET /api/reports/{}/trace',
+      'GET /api/reports/{}/csv',
+      'GET /api/reports/{}/pdf',
+      'POST /api/admin/reports/{}/inspector-scopes',
+      'DELETE /api/admin/reports/{}/inspector-scopes/{}',
+    };
     final backend = <String>{};
     for (final file in features.listSync().whereType<File>()) {
       if (!file.path.endsWith('.cs')) continue;
@@ -63,8 +82,9 @@ void main() {
       }
     }
     expect(backend.length, greaterThan(75));
+    expect(covered, containsAll(monthlyReportHandoff));
     expect(
-      covered.difference(backend),
+      covered.difference(backend).difference(monthlyReportHandoff),
       isEmpty,
       reason: 'Android routes absent in BE',
     );
