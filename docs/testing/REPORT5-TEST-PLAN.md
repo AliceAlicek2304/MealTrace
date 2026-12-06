@@ -18,6 +18,7 @@
 | Date | A/M/D | In Charge | Change Description |
 | --- | :---: | --- | --- |
 | 2026-12-06 | A | Senior QA Lead / Capstone Test Documentation Engineer | Initial Report 5 Test Plan drafted against verified `origin/main` baseline `da2d3b3eb5d3045eeabfe99c67b63b9615bb1d11`, aligned with BM04 v1.4 (30 formal cases + 12 separate staging demo scripts) and Review 3 Acceptance Runbook. |
+| 2026-12-07 | M | Senior QA Lead / Capstone Test Documentation Engineer | Addressed independent QA review findings (P1-1..P1-5, P2-1..P2-3): added Start/End Date columns (`TBD`) to §3.3 milestones, documented school Excel form verification note, fixed API contract details (`view=as-approved`, `W01-01` split, `W01-05` single-review, `W05-05` replay, `W06-06` conditional recomputed PDF), corrected `17/17 requiresPostgres`, and added 24-CI assertion-level audit. |
 
 ---
 
@@ -120,13 +121,13 @@ Four strictly isolated execution environments are required. Evidence from one en
 
 ### 3.3 Test Execution Rounds & Milestones
 
-| Round / Wave | Target Scope | Entry Gate | Key Deliverables |
-| --- | --- | --- | --- |
-| **Round 0 — Test Design & Pre-RC Readiness (Current)** | 30-case catalog, traceability, gap closure, reviewer policy sign-offs, CI wiring (`TKT-05`), owner mapping confirmation (`TKT-06`), `W03-04` harness provisioning. | Baseline `da2d3b3` verified. | Report 5 Test Plan, 30 Functional Test Cases, Execution Register (`30 NOT_RUN`), Coverage & Gaps report. |
-| **Wave 1 — Automated CI Suite (RC SHA)** | **24 CI cases** (`W01-01..04`, `W02-01..04`, `W03-01..03`, `W04-01..04`, `W05-01..04`, `W06-01..05`). | Frozen RC SHA on `main`; 24/24 mappings `"confirmed"`; FE & Mobile CI jobs active; reviewer policy sign-offs recorded. | `backend.trx`, `frontend-results.json`, `mobile-results.json` + provenance JSONs (`artifactSha256`, `checkoutSha === releaseSha`). |
-| **Wave 2 — Manual, Isolated Harness & Staging Demos** | **3 Manual cases** (`W01-05`, `W02-05`, `W03-04`) + **12 Staging Demos** (`DS-01a/b`..`DS-06a/b`). | Wave 1 green; Staging deployed from exact RC SHA; school-approved nutrition table seeded; `W03-04` isolated harness ready; scheduled Staging cutoff windows (`D_a`, `D_b >= D_a + 2`) & authorized worker-pause capability ready for `DS-03a/b`. | Viewport screenshots, hand-calc sheet, isolated pre/post SQL & worker logs, 12 demo recordings/logs. |
-| **Wave 3 — Physical Android Device Suite** | **2 Device cases** (`W05-05`, `W05-06`). | RC-SHA Android APK installed on physical device; `S3`/`S4` seeded; private photo storage verified. | Screen recording, `adb logcat`, upload/replay JSONs, split/gap screenshots, auth boundary logs. |
-| **Wave 4 — 3-Year Benchmark, Restore & Final Gate** | **1 Manual case** (`W06-06`) + offline `validate.mjs` pack verification. | Isolated 3-year PG18 dataset (`dataset-3y-manifest.json`), `perf-3y-baseline.dump`, reviewer-agreed timing statistic. | `w06-06-benchmark.json`, inspected `sample-vn.pdf`, `w06-06-restore.log`, `manifest.json`, `observations.json`, `runtime-defects.json`, `validate.mjs` exit `0` (`GO`). |
+| Milestone Task / Round | Start Date | End Date | Target Scope | Entry Gate | Key Deliverables |
+| --- | :---: | :---: | --- | --- | --- |
+| **Round 0 — Test Design & Pre-RC Readiness (Current)** | `TBD (awaiting approved RC schedule)` | `TBD (awaiting approved RC schedule)` | 30-case catalog, assertion-level coverage audit, gap closure, reviewer policy sign-offs, CI wiring (`TKT-05`), owner mapping confirmation (`TKT-06`), `W03-04` harness provisioning. | Baseline `da2d3b3` verified. | Report 5 Test Plan, 30 Functional Test Cases, Execution Register (`30 NOT_RUN`), Assertion-Level Coverage & Gaps report. |
+| **Wave 1 — Automated CI Suite (RC SHA)** | `TBD (awaiting approved RC schedule)` | `TBD (awaiting approved RC schedule)` | **24 CI cases** (`W01-01..04`, `W02-01..04`, `W03-01..03`, `W04-01..04`, `W05-01..04`, `W06-01..05`). | Frozen RC SHA on `main`; 24/24 mappings `"confirmed"`; FE & Mobile CI jobs active; reviewer policy sign-offs recorded. | `backend.trx`, `frontend-results.json`, `mobile-results.json` + provenance JSONs (`artifactSha256`, `checkoutSha === releaseSha`). |
+| **Wave 2 — Manual, Isolated Harness & Staging Demos** | `TBD (awaiting approved RC schedule)` | `TBD (awaiting approved RC schedule)` | **3 Manual cases** (`W01-05`, `W02-05`, `W03-04`) + **12 Staging Demos** (`DS-01a/b`..`DS-06a/b`). | Wave 1 green; Staging deployed from exact RC SHA; school-approved nutrition table seeded; `W03-04` isolated harness ready; scheduled Staging cutoff windows (`D_a`, `D_b >= D_a + 2`) & authorized worker-pause capability ready for `DS-03a/b`. | Viewport screenshots, hand-calc sheet, isolated pre/post SQL & worker logs, 12 demo recordings/logs. |
+| **Wave 3 — Physical Android Device Suite** | `TBD (awaiting approved RC schedule)` | `TBD (awaiting approved RC schedule)` | **2 Device cases** (`W05-05`, `W05-06`). | RC-SHA Android APK installed on physical device; `S3`/`S4` seeded; private photo storage verified. | Screen recording, `adb logcat`, captured-request replay JSONs, split/gap screenshots, auth boundary logs. |
+| **Wave 4 — 3-Year Benchmark, Restore & Final Gate** | `TBD (awaiting approved RC schedule)` | `TBD (awaiting approved RC schedule)` | **1 Manual case** (`W06-06`) + offline `validate.mjs` pack verification. | Isolated 3-year PG18 dataset (`dataset-3y-manifest.json`), `perf-3y-baseline.dump`, reviewer-agreed timing statistic. | `w06-06-benchmark.json`, inspected `sample-vn-as-approved.pdf` (+ conditional recomputed PDF), `w06-06-restore.log`, `manifest.json`, `observations.json`, `runtime-defects.json`, `validate.mjs` exit `0` (`GO`). |
 
 ---
 
@@ -188,8 +189,9 @@ Per `be/scripts/bm04-evidence/README.md` and `docs/acceptance/REVIEW3-ACCEPTANCE
 
 ---
 
-## 7. Related Report 5 Deliverables
+## 7. Related Report 5 Deliverables & School Excel Form Note
 
 - **Detailed 30 Functional Test Cases:** [`docs/testing/REPORT5-FUNCTIONAL-TEST-CASES.md`](./REPORT5-FUNCTIONAL-TEST-CASES.md)
 - **30-Row Execution Register (All `NOT_RUN`):** [`docs/testing/REPORT5-TEST-EXECUTION-REGISTER.csv`](./REPORT5-TEST-EXECUTION-REGISTER.csv)
-- **Traceability, Coverage & Gaps Analysis:** [`docs/testing/REPORT5-COVERAGE-AND-GAPS.md`](./REPORT5-COVERAGE-AND-GAPS.md)
+- **Traceability, Assertion-Level Coverage & Gaps Analysis:** [`docs/testing/REPORT5-COVERAGE-AND-GAPS.md`](./REPORT5-COVERAGE-AND-GAPS.md)
+- **School Template Excel Forms Note (`Report5_Test Documentation.docx` §4):** The university's Report 5 Word template references separate Excel workbooks for Unit Test Cases (`Report5_Unit Test.xls`) and Integration/System/Acceptance Test Cases (`Report5_Test Report.xls`). Because those original `.xls` template files are not present in the repository or local Capstone materials, this repository maintains the canonical Markdown and CSV deliverables above without generating fabricated Excel templates. Their exact sheet/column formats must be verified and mapped once the official school `.xls` originals become available.

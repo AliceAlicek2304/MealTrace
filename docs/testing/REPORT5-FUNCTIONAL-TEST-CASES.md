@@ -34,29 +34,25 @@
   - Rate-limiting policies (`registrationOtp`, `register`) active; synthetic phone numbers not yet registered.
 - **Required Accounts & Roles:** Anonymous caller (unauthenticated public signup); newly registered `Parent` account (`Parent PA`).
 - **Exact Synthetic Test Data & Fixture Dependencies:**
-  - Phone A: `+84900000101`, synthetic full name `"Phụ huynh A"`, strong password from test fixture.
-  - Phone B (mismatch test): `+84900000199`.
-  - Malicious extra payload fields: `role: "Admin"`, `roles: ["Admin", "Teacher"]`, `studentId: "<Child_CA_Id>"`, `classId: "<Class_A_Id>"`.
-  - Expired OTP clock offset (`> OTP TTL`) and wrong OTP code (`"000000"`).
+  - **Scenario A (Negative — Privilege/Unknown Fields & Invalid/Expired OTP):** Synthetic Phone A1 `+84900000101`, mismatch Phone B `+84900000199`, invalid OTP `"000000"`, expired OTP clock offset (`>= 5 min`), and unmapped/privileged payload fields (`roles: ["ADMIN"]`, `studentIds: ["<Child_CA_Id>"]`, `isActive: true`, `phoneNumberConfirmed: true`) governed by `[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]` on `RegisterParentRequest`.
+  - **Scenario B (Positive — Valid OTP Registration):** Separate synthetic Phone A2 `+84900000103`, full name `"Phụ huynh A"`, strong password from test fixture, and a fresh valid OTP obtained strictly via the documented test transport/fixture (`RecordingOtpSender` in CI or documented Staging OTP transport — never an OTP bypass).
 - **Detailed Execution Steps:**
-  1. Call `POST /api/auth/register/otp` with Phone A (`+84900000101`) to request a registration OTP.
-  2. Call `POST /api/auth/register` with Phone A, wrong OTP `"000000"`, and valid password.
-  3. Advance clock past OTP TTL (or use Phone B with Phone A's OTP) and call `POST /api/auth/register`.
-  4. Request a fresh valid OTP for Phone A via `POST /api/auth/register/otp`, then call `POST /api/auth/register` with the valid OTP plus injected privilege/link fields (`role: "Admin"`, `studentId`, `classId`).
-  5. Authenticate as the newly created account via `POST /api/auth/login` and call `GET /api/auth/me`.
-  6. Call `GET /api/parent/students` and `GET /api/admin/users` using the new Parent's JWT.
-  7. Execute mobile registration projection check (`parent_registration_test.dart`) confirming only public fields are serialized and no session is persisted prior to sign-in.
+  1. **[Scenario A — Privilege/Unmapped Field Rejection]** Call `POST /api/auth/register` with Phone A1 (`+84900000101`) and extra unmapped fields (`roles`, `studentIds`, `isActive`, `phoneNumberConfirmed`) per `RegisterParentRequest`'s `JsonUnmappedMemberHandling.Disallow`.
+  2. **[Scenario A — Invalid/Different-Phone/Expired OTP]** Call `POST /api/auth/register/otp` for Phone A1, then attempt `POST /api/auth/register` with: (a) wrong OTP `"000000"`, (b) Phone B (`+84900000199`) reusing Phone A1's OTP, and (c) Phone A1's OTP after advancing the clock past OTP expiry (`>= 5 min`).
+  3. **[Scenario B — Valid OTP Registration]** Using separate synthetic Phone A2 (`+84900000103`), call `POST /api/auth/register/otp`, retrieve the fresh OTP from the documented test transport/fixture, and call `POST /api/auth/register` with **valid public fields only** (`fullName`, `phoneNumber`, `password`, `challengeId`, `otpCode`).
+  4. **[Scenario B — Role & Least-Privilege Verification]** Authenticate as Phone A2 via `POST /api/auth/login` and call `GET /api/auth/me`.
+  5. **[Scenario B — Zero Child Access & Staff Route Denial]** Using Phone A2's Bearer JWT, call `GET /api/parent/students` and `GET /api/admin/users`.
+  6. **[Mobile Projection Check]** Run `mobile/test/parent_registration_test.dart` confirming only public registration fields are projected and no local auth session is persisted prior to sign-in.
 - **Expected Results (Aligned to Steps):**
-  1. Step 1 returns `200 OK` (`ParentOtpResponse`) with OTP issued for Phone A.
-  2. Step 2 returns `400 Bad Request`; zero `Users` row is created for Phone A.
-  3. Step 3 returns `400 Bad Request`; zero `Users` row is created for Phone A or Phone B.
-  4. Step 4 either rejects privileged/unknown fields with `400` or registers strictly as `Parent` (`204 No Content`) ignoring escalation fields (per `ParentSignupTests.PublicSignupRejectsPrivilegeOrLinkFields`).
-  5. Step 5 returns `200 OK` from `/api/auth/login` and `/api/auth/me` with `role == "Parent"` only.
-  6. Step 6: `GET /api/parent/students` returns `200 OK` with empty array `[]` (no child access); `GET /api/admin/users` returns `403 Forbidden`.
-  7. Step 7: Mobile signup payload contains only public registration fields and leaves local auth session store empty.
+  1. Step 1 returns **`400 Bad Request`** (deserialization rejects unmapped privilege/link fields via `JsonUnmappedMemberHandling.Disallow`); zero `"Users"` rows are created for Phone A1.
+  2. Step 2: Wrong OTP, different-phone OTP, and expired OTP each return **`400 Bad Request`**; zero `"Users"` rows are created for Phone A1 or Phone B.
+  3. Step 3 returns **`204 No Content`**; exactly `1` `"Users"` row is created for Phone A2 and the OTP challenge is marked consumed (`Used = true`, `CodeHash` cleared).
+  4. Step 4 returns `200 OK` from `/api/auth/login` and `/api/auth/me` with `role == "Parent"` only (zero staff roles, zero `TeacherAssignments`).
+  5. Step 5: `GET /api/parent/students` returns `200 OK` with empty array `[]` (zero `"ParentStudents"` links); `GET /api/admin/users` returns `403 Forbidden`.
+  6. Step 6 passes in Flutter test: signup payload includes only public fields and stores no session.
 - **Actual API Routes & HTTP Status Codes:**
   - `POST /api/auth/register/otp` → `200 OK`
-  - `POST /api/auth/register` → `204 No Content` (valid) / `400 Bad Request` (invalid/expired/wrong-phone OTP or rejected privilege fields)
+  - `POST /api/auth/register` → `400 Bad Request` (Scenario A: unmapped privilege/link fields or invalid/different-phone/expired OTP) / `204 No Content` (Scenario B: valid public fields + fresh valid OTP)
   - `POST /api/auth/login` → `200 OK`
   - `GET /api/auth/me` → `200 OK`
   - `GET /api/parent/students` → `200 OK` (`[]`)
@@ -245,19 +241,19 @@
   - `S1` seed (`Lớp Mầm A`, `Child CA`, pending link from `Parent PA`); Vietnamese verification reason `"Đã đối chiếu hồ sơ nhập học"`.
   - Target viewports: `320×568`, `390×844`, `768×1024`, `1440×900`.
 - **Detailed Execution Steps:**
-  1. Open Staging Web URL in Chrome DevTools at `320×568` and sign in as `Teacher TA`.
-  2. Run `document.documentElement.scrollWidth <= window.innerWidth` in DevTools Console; inspect Vietnamese navigation labels, buttons, and status badges.
-  3. Navigate to Class Roster (`Lớp Mầm A`), search `Child CA`, test filter/pagination, and verify zero `Class B` children appear.
-  4. Navigate to Parent-Link Review, open pending request for `Parent PA → Child CA`, enter Vietnamese verification reason, submit decision, reload the page (`F5`), and verify persisted status.
-  5. Inspect DevTools Console and Network tab for uncaught JS errors or unexpected `5xx` responses.
-  6. Repeat Steps 2–5 at `390×844`, `768×1024`, and `1440×900`, saving a full-page screenshot at each viewport.
+  1. **[320×568 — Sign-in, Roster & Single Parent-Link Review]** Open Staging Web URL in Chrome DevTools at `320×568`, sign in as `Teacher TA`, and run `document.documentElement.scrollWidth <= window.innerWidth` in Console; verify Vietnamese navigation labels, buttons, and status badges.
+  2. Navigate to Class Roster (`Lớp Mầm A`), search `Child CA`, test filter/pagination, and verify zero `Class B` children appear.
+  3. Navigate to Parent-Link Review, open the **one** pending request for `Parent PA → Child CA`, enter Vietnamese verification reason `"Đã đối chiếu hồ sơ nhập học"`, submit the decision **once** (`204 No Content`), reload the page (`F5`), confirm the reviewed status persists without reverting, and save screenshot `w01-05-320.png`.
+  4. **[390×844 — Responsive & Persisted State Check]** Resize DevTools viewport to `390×844` (do **not** re-submit the already-reviewed link request). Verify `scrollWidth <= innerWidth`, Vietnamese labels, Class A roster isolation (`Child CB` absent), and the persisted reviewed status of `Parent PA → Child CA`; save screenshot `w01-05-390.png`.
+  5. **[768×1024 — Tablet Responsive Check]** Resize viewport to `768×1024`; verify `scrollWidth <= innerWidth`, Class A roster filter/pagination, and persisted reviewed link status; save screenshot `w01-05-768.png`.
+  6. **[1440×900 — Desktop Responsive Check & Console/Network Audit]** Resize viewport to `1440×900`; verify layout, Class A roster, and persisted reviewed link status; save screenshot `w01-05-1440.png` and inspect DevTools Console/Network across all 4 viewports for zero uncaught JS exceptions and zero unintended `5xx` responses.
 - **Expected Results (Aligned to Steps):**
-  1. Sign-in succeeds (`200 OK`) and lands on Vietnamese Teacher workspace.
-  2. `scrollWidth <= innerWidth` is `true` on all 4 viewports; zero clipped controls or broken Vietnamese diacritics.
-  3. Only Class A students (`Lớp Mầm A`) render; `Child CB` is never displayed or returned.
-  4. Decision submits cleanly (`204 No Content`), persists across reload, and displays updated status badge without losing state.
-  5. Zero uncaught JS exceptions and zero `5xx` HTTP responses across all viewports.
-  6. All 4 viewport screenshots and notes captured with RC SHA and UTC+7 timestamps.
+  1. Sign-in succeeds (`200 OK`) and lands on Vietnamese Teacher workspace with `scrollWidth <= innerWidth` (`true`) and zero clipped controls or broken diacritics.
+  2. Only Class A students (`Lớp Mầm A`) render; `Child CB` is never displayed or returned.
+  3. The single pending link review submits cleanly (`204 No Content` once), persists across `F5` reload, and displays the updated Vietnamese status badge without losing state.
+  4. `390×844` renders cleanly (`scrollWidth <= innerWidth`) with persisted reviewed state and zero Class B leakage (no duplicate review submission).
+  5. `768×1024` renders cleanly (`scrollWidth <= innerWidth`) with persisted reviewed state and zero Class B leakage.
+  6. `1440×900` renders cleanly; zero uncaught JS exceptions and zero `5xx` HTTP responses across all 4 viewports; all 4 screenshots and HAR/console notes captured with RC SHA and UTC+7 timestamps.
 - **Actual API Routes & HTTP Status Codes:**
   - `POST /api/auth/login` → `200 OK`
   - `GET /api/classes/{classAId}/students` → `200 OK`
@@ -1035,8 +1031,8 @@
   4. Capture a food-only serving photo; record wall-clock `T_capture` (UTC+7) and verify UI shows `Đang chờ đồng bộ (Queued)` with thumbnail and `clientPhotoId`.
   5. **Force-kill** the app (`adb shell am force-stop <package_name>`).
   6. Wait 10 seconds, then **relaunch** the app while still in Airplane Mode; verify thumbnail, `clientPhotoId`, and `capturedAt ≈ T_capture` are still intact.
-  7. Disable **Airplane Mode** and allow sync to complete; capture initial `POST /api/kitchen/servings/{servingId}/photos` (`201 Created`).
-  8. Trigger an idempotent replay with the identical `clientPhotoId` and image bytes and verify `200 OK` returning the same `photoId` and `receivedAt`.
+  7. **[Physical Android Reconnect & Initial Sync]** Disable **Airplane Mode** and allow the mobile app (`photo_sync_controller.dart`) to sync automatically; capture the initial `POST /api/kitchen/servings/{servingId}/photos` request and response (`201 Created` → record exact `photoId`, `clientPhotoId`, `capturedAt`, `receivedAt >= T_capture`, and the exact uploaded JPEG file + `metadata` JSON).
+  8. **[Authorized Captured-Request Replay Procedure on Staging]** Because the Flutter mobile app marks an uploaded item as synced and does not provide a UI control to re-upload an already-synced photo, execute the idempotent replay using an approved HTTP client (e.g., `curl` or PowerShell `Invoke-WebRequest`) authenticated with `Kitchen K`'s valid Bearer JWT against Staging `POST /api/kitchen/servings/{servingId}/photos`, resending the **exact original multipart payload** (identical `clientPhotoId`, identical JPEG file bytes & SHA-256 hash, identical `metadata` JSON including `capturedAt`, and identical `servingId`). Verify HTTP **`200 OK`** returning the exact same `photoId` and `receivedAt`.
   9. Verify metadata via `GET /api/kitchen/photos/{photoId}` (`200 OK`), verify 1 pending entry in `GET /api/admin/photos` (`Admin A`), and run read-only Staging SQL `SELECT count(*) FROM "ServingPhotos" WHERE "ClientPhotoId" = '<uuid>';`.
 - **Expected Results (Aligned to Steps):**
   1. Kitchen K opens Class A serving screen cleanly.
@@ -1124,19 +1120,19 @@
   2. As `Admin A`, create a monthly draft via `POST /api/admin/reports/drafts` (verify idempotent replay with same `clientRequestId`).
   3. Approve draft via `POST /api/admin/reports/{id}/approve` and record `ApprovedHash`, canonical totals (`1000 kcal`, `50 kcal/portion`), and frozen input IDs.
   4. Apply post-approval corrections to ingredient nutrients, supplier name, and serving version.
-  5. Re-read `GET /api/admin/reports/{id}?view=as_approved` and `GET /api/reports/{id}?view=as_approved`.
+  5. Re-read `GET /api/admin/reports/{id}?view=as-approved` and `GET /api/reports/{id}?view=as-approved`.
   6. Test concurrency/immutability guards: concurrent duplicate `ScopeHash` approval, approval with stale/interleaved serving version, and DB trigger resistance against `UPDATE MonthlyReportApprovals` / `DELETE MonthlyReports` on `APPROVED`.
 - **Expected Results (Aligned to Steps):**
   1. Non-Admin calls return `403 Forbidden` (anonymous `401`).
   2. Draft creation returns `201 Created`; same `clientRequestId` replays idempotently.
   3. Approval returns `200 OK` persisting immutable `ApprovedHash`, `AlgorithmVersion`, `RoundingVersion`, and frozen totals.
   4. Subsequent corrections succeed as new versions without altering historical approved inputs.
-  5. `as_approved` read returns the **exact same `ApprovedHash` and totals** (`1000 kcal`) as at approval time.
+  5. Both `GET /api/admin/reports/{id}?view=as-approved` and `GET /api/reports/{id}?view=as-approved` return `200 OK` with the **exact same `ApprovedHash` and totals** (`1000 kcal`) as at approval time.
   6. Concurrent duplicate `ScopeHash` yields `1 × 200 OK` + `1 × 409 SCOPE_ALREADY_APPROVED`; interleaved serving revision returns `409 STALE_INPUTS`; DB triggers reject mutating/deleting approved artifacts.
 - **Actual API Routes & HTTP Status Codes:**
   - `POST /api/admin/reports/drafts` → `201 Created`
   - `POST /api/admin/reports/{id}/approve` → `200 OK` / `409 SCOPE_ALREADY_APPROVED` / `409 STALE_INPUTS` / `403 Forbidden`
-  - `GET /api/admin/reports/{id}` & `GET /api/reports/{id}` → `200 OK`
+  - `GET /api/admin/reports/{id}?view=as-approved` & `GET /api/reports/{id}?view=as-approved` → `200 OK` *(note: invalid `view` values return `400 INVALID_REPORT_VIEW`)*
 - **Database / State Transitions to Verify:**
   - `"MonthlyReports"."Status"` transitions `DRAFT -> APPROVED`; `"MonthlyReportApprovals"` stores immutable canonical JSON + `ApprovedHash`; PostgreSQL triggers block `UPDATE`/`DELETE` on approved records.
 - **Required Evidence:** `backend.trx` (PG18 migrated `public` `[PostgresFact]`), `backend-run.json`.
@@ -1211,18 +1207,19 @@
   2. Inspect recomputation result: verify `Approved = 1000`, `Recomputed = 1100`, `Delta = +100 kcal`, changed input IDs, and reason.
   3. Record a supplier-only name correction (no nutrient/quantity change) and call `POST /api/admin/reports/{reportId}/recomputations`.
   4. Verify numeric delta equals `0` while source diff explicitly lists `SUPPLIER_NAME` change + reason.
-  5. Re-read `As-Approved` report (`GET /api/reports/{reportId}?view=as_approved`) and CSV export to confirm `R1` remains `1000 kcal` with identical `ApprovedHash = H1`.
+  5. Re-read `As-Approved` report (`GET /api/reports/{reportId}?view=as-approved` and `GET /api/admin/reports/{reportId}?view=as-approved`) and CSV export (`GET /api/reports/{reportId}/csv?view=as-approved`) to confirm `R1` remains `1000 kcal` with identical `ApprovedHash = H1`, and read the recomputed artifact via `GET /api/reports/{reportId}?view=recomputed&artifactId=<actual-guid>`.
   6. Call `POST /api/admin/reports/{reportId}/recomputations` with a `ValidAt` whose `SchoolTime.Today(ValidAt)` (UTC+7) is earlier than an approved meal date in the report.
 - **Expected Results (Aligned to Steps):**
-  1. Recomputation succeeds (`201 Created`) storing a separate recomputation artifact.
+  1. Recomputation succeeds (`201 Created`, `Location: /api/reports/{id}?view=recomputed&artifactId=<guid>`) storing a separate recomputation artifact.
   2. Exact delta `+100 kcal` (`1000 -> 1100`) and changed nutrient version ID reported.
   3. Supplier-only recomputation succeeds (`201 Created`).
   4. Numeric delta is `0` with explicit `SUPPLIER_NAME` source diff and correction reason.
-  5. `R1` `As-Approved` figures (`1000 kcal`) and `ApprovedHash = H1` are completely unchanged.
+  5. `R1` `as-approved` figures (`1000 kcal`) and `ApprovedHash = H1` are completely unchanged (`200 OK`); `view=recomputed&artifactId=<actual-guid>` returns `200 OK` with the separate recomputed document and comparison deltas.
   6. Mid-period `ValidAt` returns **`422 Unprocessable Entity`** (`HISTORICAL_INPUTS_INCOMPLETE`) and inserts `0` recomputation rows (Option D).
 - **Actual API Routes & HTTP Status Codes:**
   - `POST /api/admin/reports/{id}/recomputations` → `201 Created` (valid) / `422 HISTORICAL_INPUTS_INCOMPLETE` (mid-period `ValidAt` under Option D)
-  - `GET /api/reports/{id}?view=as_approved` & `?view=recomputed&artifactId=...` → `200 OK`
+  - `GET /api/admin/reports/{id}?view=as-approved` → `200 OK`
+  - `GET /api/reports/{id}?view=as-approved` & `GET /api/reports/{id}?view=recomputed&artifactId=<actual-guid>` → `200 OK` *(invalid `view` returns `400 INVALID_REPORT_VIEW`)*
 - **Database / State Transitions to Verify:**
   - `"MonthlyReportRecomputations"` inserts new artifacts per valid recomputation and `0` rows on `422`; `"MonthlyReportApprovals"` row for `R1` never changes.
 - **Required Evidence:** `backend.trx` (PG18 migrated `public`), `backend-run.json`.
@@ -1343,7 +1340,9 @@
   2. **Benchmark A (Read-only, target `<= 5.0 s`):** Run 30 sequential/documented-concurrency requests to `GET /api/classes/{classId}/students` (`200 OK` only, zero retries).
   3. **Benchmark B (Read-only, target `<= 10.0 s`):** Run 30 requests to `POST /api/report-drafts/preview` for a full 1-month scope (`200 OK` only, zero DB writes).
   4. **Benchmark C (Write, target `<= 10.0 s`, non-contaminating):** Run 30 independent `POST /api/admin/reports/drafts` requests (`201 Created` only) using a fresh unique `clientRequestId` UUID per request and either baseline restore between batches or 30 disjoint non-overlapping scopes; record `min`/`p50`/`p95`/`max` in `w06-06-benchmark.json`.
-  5. Export approved Vietnamese PDF via `GET /api/reports/{R1}/pdf` (`sample-vn.pdf`) and visually inspect every page for Vietnamese diacritics (no tofu/boxes), clean table pagination, `ApprovedHash`, `AlgorithmVersion`, `RoundingVersion`, lineage receipts, and `RECOMPUTED` comparison table.
+  5. **Vietnamese PDF Visual & Pagination Check (As-Approved + Conditional Recomputed):**
+     - Export the **as-approved** Vietnamese PDF via `GET /api/reports/{R1}/pdf?view=as-approved` (`sample-vn-as-approved.pdf`) and visually inspect every page for Vietnamese diacritics (no tofu/boxes), clean table pagination, approved totals, `ApprovedHash`, `AlgorithmVersion`, `RoundingVersion`, and lineage receipts. *(Note: an `as-approved` PDF has `Comparison = null` and does **not** include a `RECOMPUTED` comparison table.)*
+     - **Conditional Recomputed PDF Check:** If a recomputation artifact (`<actual-guid>`) exists for `R1` in this test fixture, ALSO export `GET /api/reports/{R1}/pdf?view=recomputed&artifactId=<actual-guid>` (`sample-vn-recomputed.pdf`) and verify the `RECOMPUTED` comparison table and Vietnamese pagination; if no recomputation artifact is part of the fixture, record the recomputed PDF check as **N/A (conditional)** rather than falsely failing the valid `as-approved` PDF.
   6. Run `be/scripts/test-postgres-migrations.ps1` against disposable PostgreSQL 18 (`0 -> 31` vs incremental upgrade parity).
   7. **Consistent Backup & Restore Rehearsal:** Quiesce writes on Staging, run `pg_dump -Fc` AND archive `PhotoStorage:RootPath` together; restore into isolated `mealtrace_restore_verify` + `D:\restore-verify-photos`; boot disposable RC-SHA API pointing to restored DB + photo root and verify:
      - `SELECT count(*) FROM "__EFMigrationsHistory";` == `31`.
@@ -1356,7 +1355,7 @@
   2. Benchmark A meets `<= 5.0 s` with `30/30` `200 OK` responses (zero `4xx`/`5xx`).
   3. Benchmark B meets `<= 10.0 s` with `30/30` `200 OK` responses.
   4. Benchmark C meets `<= 10.0 s` with `30/30` `201 Created` responses (zero `409`/`422`/`5xx`).
-  5. `sample-vn.pdf` renders Vietnamese diacritics cleanly with intact pagination and all governance fields.
+  5. `sample-vn-as-approved.pdf` renders Vietnamese diacritics cleanly with intact pagination, approved totals, `ApprovedHash`, `AlgorithmVersion`, `RoundingVersion`, and lineage receipts; if a recomputation artifact is present, `sample-vn-recomputed.pdf` (`?view=recomputed&artifactId=<actual-guid>`) also renders the `RECOMPUTED` comparison table cleanly (otherwise marked conditional N/A).
   6. Migration parity script passes with identical schema dump and preserved legacy rows.
   7. Restored DB + photo root pass all 4 post-restore checks (31 migrations, `H1` match, `200`/`403` private photo bytes, 0 orphans).
   8. Verification database and temp photo directory cleaned up; all evidence hashed.
@@ -1369,7 +1368,7 @@
   - `GET /api/admin/photos/{id}/content` → `200 OK`
 - **Database / State Transitions to Verify:**
   - Restored `"__EFMigrationsHistory"` = `31` rows; pre/post `ApprovedHash` identical; `0` orphan `"ServingPhotos"` metadata rows.
-- **Required Evidence:** `observations.json` (`kind: "manual"`), `dataset-3y-manifest.json`, `w06-06-benchmark.json`, `sample-vn.pdf`, `w06-06-restore.log`, migration parity log, and 12-story owner pack readiness checklist (`REVIEW3-ACCEPTANCE-RUNBOOK.md` §9.3).
+- **Required Evidence:** `observations.json` (`kind: "manual"`), `dataset-3y-manifest.json`, `w06-06-benchmark.json`, `sample-vn-as-approved.pdf` (plus `sample-vn-recomputed.pdf` when a recomputation artifact is present), `w06-06-restore.log`, migration parity log, and 12-story owner pack readiness checklist (`REVIEW3-ACCEPTANCE-RUNBOOK.md` §9.3).
 - **Existing Automated Test Method Identities:** *(None — `tests: []` in `mapping.json`; `BackendBaselineTests` does NOT replace the 3-year staging benchmark)*
 - **Test Environment:** Web / Staging + Isolated 3-Year PostgreSQL 18 & Restore Target (`staging` / documented perf host)
 - **Current Execution Status:** `NOT_RUN`
