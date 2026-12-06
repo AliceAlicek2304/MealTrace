@@ -42,6 +42,8 @@ public sealed class ReportDraftEndpointTests
         }
 
         public Task<MonthlyReportView?> ReadAsync(Guid id, CancellationToken ct) => Task.FromResult<MonthlyReportView?>(null);
+        public Task<MonthlyReportPage> ListAsync(MonthlyReportListRequest request, CancellationToken ct) =>
+            Task.FromResult(new MonthlyReportPage([], 0, request.Page, request.PageSize));
         public Task<MonthlyReportView?> ReadVersionAsync(Guid id, int number, CancellationToken ct) => Task.FromResult<MonthlyReportView?>(null);
 
         public Task<MonthlyReportView> ReviseAsync(Guid id, MonthlyReportRevisionRequest request, string actor, CancellationToken ct)

@@ -13,6 +13,47 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
 {
     private bool Postgres => db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
 
+    public async Task<MonthlyReportPage> ListAsync(MonthlyReportListRequest request, CancellationToken ct)
+    {
+        var start = request.PeriodStart?.ToString("yyyy-MM-dd");
+        var end = request.PeriodEnd?.ToString("yyyy-MM-dd");
+        var classId = request.ClassId?.ToString("D");
+        // ScopeJson is stored as text. Filter in SQL before pagination; only the selected page is deserialized.
+        var reports = Postgres
+            ? db.MonthlyReports.FromSqlInterpolated($"""
+                SELECT * FROM "MonthlyReports" WHERE
+                  (CAST({start} AS text) IS NULL OR "ScopeJson"::jsonb->>'PeriodStart' = CAST({start} AS text)) AND
+                  (CAST({end} AS text) IS NULL OR "ScopeJson"::jsonb->>'PeriodEnd' = CAST({end} AS text)) AND
+                  (CAST({classId} AS text) IS NULL OR ("ScopeJson"::jsonb->'ClassIds') ? CAST({classId} AS text))
+                """)
+            : db.MonthlyReports.FromSqlInterpolated($"""
+                SELECT * FROM "MonthlyReports" WHERE
+                  ({start} IS NULL OR json_extract("ScopeJson", '$.PeriodStart') = {start}) AND
+                  ({end} IS NULL OR json_extract("ScopeJson", '$.PeriodEnd') = {end}) AND
+                  ({classId} IS NULL OR EXISTS (
+                      SELECT 1 FROM json_each("ScopeJson", '$.ClassIds') WHERE value = {classId}))
+                """);
+        var current = reports.AsNoTracking().Select(report => new
+        {
+            report.Id, report.ScopeJson, report.CurrentVersion, report.CreatedAt,
+            State = report.State == "APPROVED" ? "APPROVED" :
+                db.MonthlyReportDraftEvents.Any(e => e.MonthlyReportId == report.Id &&
+                    e.Version == report.CurrentVersion && e.Kind == "REJECTED") ? "REJECTED" : "DRAFT"
+        });
+        if (request.State is not null) current = current.Where(x => x.State == request.State);
+        var total = await current.CountAsync(ct);
+        var page = await current.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
+            .Skip((request.Page - 1) * request.PageSize).Take(request.PageSize).ToListAsync(ct);
+        var items = page.Select(x =>
+        {
+            var scope = JsonSerializer.Deserialize<ReportDraftRequest>(x.ScopeJson)
+                ?? throw new InvalidOperationException("Stored monthly report scope missing.");
+            return new MonthlyReportSummary(x.Id, scope.PeriodStart, scope.PeriodEnd,
+                scope.ClassIds, scope.MealTypes, x.CurrentVersion, x.State, x.CreatedAt);
+        }).ToArray();
+        return new(items, total, request.Page, request.PageSize);
+    }
+
     public async Task<MonthlyReportView> CreateAsync(MonthlyReportCreateRequest request, string actor, CancellationToken ct)
     {
         var scope = ReportDraftService.NormalizeScope(new(request.PeriodStart, request.PeriodEnd,

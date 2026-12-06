@@ -1008,6 +1008,16 @@ public sealed class ReportDraftMigratedPostgresTests
             recomputeRequest);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var recomputed = (await response.Content.ReadFromJsonAsync<MonthlyReportRecomputedView>())!;
+        Assert.Equal($"/api/reports/{draft.Id}?view=recomputed&artifactId={recomputed.Document.ArtifactId:D}",
+            response.Headers.Location?.OriginalString);
+        using (var located = await client.GetAsync(response.Headers.Location))
+        {
+            Assert.Equal(HttpStatusCode.OK, located.StatusCode);
+            var locatedReport = (await located.Content.ReadFromJsonAsync<MonthlyReportReadEndpoints.ScopedMonthlyReportResponse>())!;
+            Assert.Equal("RECOMPUTED", locatedReport.View);
+            Assert.Equal(recomputed.Hash, locatedReport.SourceHash);
+            Assert.NotNull(locatedReport.Comparison);
+        }
         Assert.Equal("RECOMPUTED", recomputed.View);
         Assert.Equal("UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE", recomputed.Document.ReferenceStatus);
         Assert.All(recomputed.Document.Comparison.NutrientDeltas, x => Assert.Equal(0m, x.Delta));
