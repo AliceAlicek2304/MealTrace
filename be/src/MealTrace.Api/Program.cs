@@ -8,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+MonthlyReportPdfExport.EnsureFontResolver();
 if (builder.Environment.IsDevelopment())
 {
     builder.Configuration.AddJsonFile("appsettings.Development.local.json", optional: true, reloadOnChange: false);
@@ -115,6 +116,7 @@ app.MapAccountEndpoints();
 app.MapNotificationEndpoints();
 app.MapMealEndpoints();
 app.MapReportDraftEndpoints();
+app.MapMonthlyReportDiscoveryEndpoints();
 app.MapMonthlyReportReadEndpoints();
 app.MapWorkflowEndpoints();
 app.MapMealExceptionEndpoints();

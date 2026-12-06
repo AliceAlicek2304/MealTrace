@@ -1,7 +1,9 @@
-using MealTrace.Application.Features.Reports.Draft;
-using MealTrace.Application.Abstractions.Repositories;
-using MealTrace.Domain.Security;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using MealTrace.Application.Abstractions.Repositories;
+using MealTrace.Application.Features.Reports.Draft;
+using MealTrace.Domain.Security;
+using Microsoft.EntityFrameworkCore;
 
 namespace MealTrace.Api.Features;
 
@@ -16,24 +18,27 @@ public static class ReportDraftEndpoints
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_SCOPE", detail = ex.Message }); }
         })
         .RequireAuthorization(p => p.RequireRole(RoleNames.Admin))
+        .AddEndpointFilter(ApplySensitiveReportHeadersAsync)
         .WithTags("Report drafts")
         .WithName("PreviewReportDraft")
         .Produces<ReportDraftPreview>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest);
 
         var reports = app.MapGroup("/api/admin/reports").RequireAuthorization(p => p.RequireRole(RoleNames.Admin))
+            .AddEndpointFilter(ApplySensitiveReportHeadersAsync)
             .WithTags("Monthly report drafts");
         reports.MapPost("/drafts", async (MonthlyReportCreateRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
+            if (!TryActor(http, out var actor)) return Results.Unauthorized();
             try
             {
-                var result = await repository.CreateAsync(request, Actor(http), ct);
+                var result = await repository.CreateAsync(request, actor, ct);
                 return Results.Created($"/api/admin/reports/{result.Id}", result);
             }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_SCOPE", detail = ex.Message }); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001")
+            catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_DRAFT_WRITE" }); }
         }).WithName("CreateMonthlyReportDraft")
             .Produces<MonthlyReportView>(StatusCodes.Status201Created);
@@ -61,25 +66,27 @@ public static class ReportDraftEndpoints
         reports.MapPost("/{id:guid}/revisions", async (Guid id, MonthlyReportRevisionRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
+            if (!TryActor(http, out var actor)) return Results.Unauthorized();
             try { return Results.Created($"/api/admin/reports/{id}",
-                await repository.ReviseAsync(id, request, Actor(http), ct)); }
+                await repository.ReviseAsync(id, request, actor, ct)); }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_REVISION", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001")
+            catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_DRAFT_WRITE" }); }
         }).WithName("ReviseMonthlyReportDraft")
             .Produces<MonthlyReportView>(StatusCodes.Status201Created);
         reports.MapPost("/{id:guid}/reject", async (Guid id, MonthlyReportRejectRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
-            try { return Results.Ok(await repository.RejectAsync(id, request, Actor(http), ct)); }
+            if (!TryActor(http, out var actor)) return Results.Unauthorized();
+            try { return Results.Ok(await repository.RejectAsync(id, request, actor, ct)); }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_REJECTION", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001")
+            catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_DRAFT_WRITE" }); }
-            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when
+            catch (DbUpdateException ex) when
                 (ex.InnerException is Npgsql.PostgresException { SqlState: "23505",
                     ConstraintName: "IX_MonthlyReportDraftEvents_MonthlyReportId_Version_Kind" })
             { return Results.Conflict(new { code = "DRAFT_REJECTED" }); }
@@ -88,16 +95,25 @@ public static class ReportDraftEndpoints
         reports.MapPost("/{id:guid}/approve", async (Guid id, MonthlyReportApproveRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
         {
-            try { return Results.Ok(await repository.ApproveAsync(id, request, Actor(http), ct)); }
+            if (!TryActor(http, out var actor)) return Results.Unauthorized();
+            try { return Results.Ok(await repository.ApproveAsync(id, request, actor, ct)); }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_APPROVAL", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
             catch (MonthlyReportIncompleteException ex)
             { return Results.UnprocessableEntity(new { code = ex.Code }); }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState is "40001" or "40P01")
+            catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_REPORT_CHANGE" }); }
-            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when
-                (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+            catch (DbUpdateException ex) when
+                (ex.InnerException is Npgsql.PostgresException { SqlState: "23505",
+                    ConstraintName: "IX_MonthlyReports_ScopeHash_Approved" })
+            { return Results.Conflict(new { code = "SCOPE_ALREADY_APPROVED" }); }
+            catch (DbUpdateException ex) when
+                (ex.InnerException is Npgsql.PostgresException
+                {
+                    SqlState: "23505",
+                    ConstraintName: "IX_MonthlyReportApprovals_MonthlyReportId" or "IX_MonthlyReportApprovals_DraftVersionId"
+                })
             { return Results.Conflict(new { code = "REPORT_ALREADY_APPROVED" }); }
         }).WithName("ApproveMonthlyReport")
             .Produces<MonthlyReportApprovedView>(StatusCodes.Status200OK);
@@ -105,23 +121,54 @@ public static class ReportDraftEndpoints
             MonthlyReportRecomputeRequest request, IMonthlyReportRepository repository,
             HttpContext http, CancellationToken ct) =>
         {
+            if (!TryActor(http, out var actor)) return Results.Unauthorized();
             try
             {
-                var result = await repository.RecomputeAsync(id, request, Actor(http), ct);
-                return Results.Created($"/api/reports/{id}/recomputations/{result.Document.ArtifactId}", result);
+                var result = await repository.RecomputeAsync(id, request, actor, ct);
+                return Results.Created($"/api/reports/{id}?view=recomputed&artifactId={result.Document.ArtifactId:D}", result);
             }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_RECOMPUTATION", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
             catch (MonthlyReportIncompleteException ex)
             { return Results.UnprocessableEntity(new { code = ex.Code }); }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState is "40001" or "40P01")
+            catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_REPORT_CHANGE" }); }
         }).WithName("RecomputeMonthlyReport")
             .Produces<MonthlyReportRecomputedView>(StatusCodes.Status201Created);
         return app;
     }
 
-    private static string Actor(HttpContext http) =>
-        http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.Identity?.Name ?? "admin";
+    internal static ValueTask<object?> ApplySensitiveReportHeadersAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var headers = context.HttpContext.Response.Headers;
+        headers.CacheControl = "no-store, private";
+        headers.Pragma = "no-cache";
+        headers.XContentTypeOptions = "nosniff";
+        return next(context);
+    }
+
+    private static bool IsTransientConcurrencyConflict(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is Npgsql.PostgresException { SqlState: "40001" or "40P01" })
+                return true;
+        }
+        return false;
+    }
+
+    private static bool TryActor(HttpContext http, out string actor)
+    {
+        var candidate = http.User.FindFirstValue(JwtRegisteredClaimNames.Sub)
+            ?? http.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            actor = string.Empty;
+            return false;
+        }
+        actor = candidate.Trim();
+        return true;
+    }
 }
