@@ -12,15 +12,28 @@ using MealTrace.Domain.Time;
 namespace MealTrace.Application.Features.Calendar;
 public sealed class MealCalendarService(IMealCalendarRepository repository, TimeProvider clock, ICurrentActor currentActor, IUnitOfWork unitOfWork)
 {
-    public static DateTimeOffset Cutoff(DateOnly date) => SchoolTime.Cutoff(date);
+    public static DateTimeOffset Cutoff(DateOnly date, string? mealType = null) => SchoolTime.Cutoff(date, mealType);
     private DateOnly Today() => SchoolTime.Today(clock.GetUtcNow());
     private static string[] Types(string json) => JsonSerializer.Deserialize<string[]>(json) ?? [];
     private static bool ValidReason(string? reason) => !string.IsNullOrWhiteSpace(reason) && reason.Trim().Length <= 500;
+    private static readonly HashSet<string> CanonicalMealTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Breakfast", "Lunch", "Snack"
+    };
+
     private static string[]? NormalizeTypes(string[]? types)
     {
         if (types is null || types.Length is < 1 or > 6 || types.Any(x => string.IsNullOrWhiteSpace(x) || x.Trim().Length > 60))
             return null;
-        var result = types.Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+
+        if (types.Any(x => !CanonicalMealTypes.Contains(x.Trim())))
+            return null;
+
+        var result = types.Select(x => CanonicalMealTypes.First(c => c.Equals(x.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToArray();
+
         return result.Length == types.Length ? result : null;
     }
 
@@ -36,6 +49,27 @@ public sealed class MealCalendarService(IMealCalendarRepository repository, Time
             return false;
         var exception = await repository.FindDayExceptionAsync(code, date);
         return ForDate(schedule, exception, date).Contains(type, StringComparer.Ordinal);
+    }
+
+    public async Task<DateOnly[]> UnavailableMealDatesAsync(string code, DateOnly from, DateOnly to)
+    {
+        var schedule = await repository.FindScheduleAsync(code);
+        var exceptions = await repository.GetDayExceptionsByDateAsync(code, from, to);
+        var sessions = (await repository.ListMealDaysAsync(code, from, to)).ToLookup(x => x.Date);
+        var unavailable = new List<DateOnly>();
+        for (var number = from.DayNumber; number <= to.DayNumber; number++)
+        {
+            var date = DateOnly.FromDayNumber(number);
+            exceptions.TryGetValue(date, out var exception);
+            var daySessions = sessions[date].ToArray();
+            // An unconfigured weekly schedule does not prove the school is closed.
+            if (exception is { IsOpen: false }
+                || (daySessions.Length > 0 && daySessions.All(x => x.IsCancelled))
+                || (schedule is not null && ForDate(schedule, exception, date).Length == 0
+                    && !daySessions.Any(x => !x.IsCancelled)))
+                unavailable.Add(date);
+        }
+        return unavailable.ToArray();
     }
 
     public async Task<Result<MealCalendarResponse>> GetCalendarAsync(string code, DateOnly? from, DateOnly? to)
@@ -88,7 +122,7 @@ public sealed class MealCalendarService(IMealCalendarRepository repository, Time
             Revision = schedule?.Revision ?? 0,
             Weekdays = Enumerable.Range(0, 7).Where(x => ((schedule?.WeekdayMask ?? 0) & (1 << x)) != 0),
             MealTypes = schedule is null ? [] : Types(schedule.MealTypesJson),
-            Days = days
+            Days = days.OrderByDescending(x => x.Date == today).ToList()
         });
     }
 
@@ -248,7 +282,7 @@ public sealed class MealCalendarService(IMealCalendarRepository repository, Time
         var changed = new List<MealDay>();
         foreach (var item in items.Where(x => x.Action is "CREATE" or "RESTORE"))
         {
-            if (Cutoff(item.Date) <= clock.GetUtcNow())
+            if (Cutoff(item.Date, item.MealType) <= clock.GetUtcNow())
                 throw new CalendarConflict("Đã qua giờ chốt. Hãy xem trước lại.");
             var day = item.MealId is null ? new MealDay
             {
@@ -258,7 +292,7 @@ public sealed class MealCalendarService(IMealCalendarRepository repository, Time
 
                 MealType = item.MealType,
 
-                CutoffAt = Cutoff(item.Date)
+                CutoffAt = Cutoff(item.Date, item.MealType)
             }
 
             : await repository.FindTrackedMealDayAsync(item.MealId.Value);
@@ -334,7 +368,7 @@ public sealed class MealCalendarService(IMealCalendarRepository repository, Time
                     Date = date,
                     MealType = type
                 }, out var day);
-                var action = day is not null && day.SchoolYear != year.Code ? "OTHER_YEAR" : day is not null && !day.IsCancelled ? "EXISTS" : Cutoff(date) <= now || (day is not null && (day.CutoffAt <= now || day.SettledAt != null || day.PublishedAt != null || protectedIds.Contains(day.Id))) ? "LOCKED" : day is null ? "CREATE" : "RESTORE";
+                var action = day is not null && day.SchoolYear != year.Code ? "OTHER_YEAR" : day is not null && !day.IsCancelled ? "EXISTS" : Cutoff(date, type) <= now || (day is not null && (day.CutoffAt <= now || day.SettledAt != null || day.PublishedAt != null || protectedIds.Contains(day.Id))) ? "LOCKED" : day is null ? "CREATE" : "RESTORE";
                 result.Add(new(date, type, action, day?.Id));
             }
         }

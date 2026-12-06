@@ -8,6 +8,7 @@ import '../features/auth/presentation/auth_controller.dart';
 import '../features/auth/presentation/account_page.dart';
 import '../features/auth/presentation/login_page.dart';
 import '../features/school/domain/school_models.dart';
+import '../features/school/domain/serving_evidence.dart';
 import '../features/school/presentation/school_home.dart';
 import 'dependencies.dart';
 import 'startup_loading_screen.dart';
@@ -26,6 +27,8 @@ class _MealTraceAppState extends State<MealTraceApp>
   late final AuthController? _auth;
   late final FlutterSecureStorage? _themeStorage;
   SchoolRepository? _school;
+  ServingDeviceStore Function(String userId)? _servingStore;
+  Timer? _restoreTimer;
   ThemeMode _themeMode = ThemeMode.system;
   int _themeModeRevision = 0;
 
@@ -43,6 +46,7 @@ class _MealTraceAppState extends State<MealTraceApp>
         final dependencies = createApplicationDependencies();
         _auth = dependencies.auth;
         _school = dependencies.school;
+        _servingStore = dependencies.servingStore;
       }
     } on FormatException {
       _auth = null;
@@ -54,6 +58,19 @@ class _MealTraceAppState extends State<MealTraceApp>
   }
 
   void _authChanged() {
+    if (_servingStore != null &&
+        _auth?.restoreWaitingForNetwork == true &&
+        _auth?.status == AuthStatus.restoreFailed) {
+      _restoreTimer ??= Timer(const Duration(seconds: 15), () {
+        _restoreTimer = null;
+        if (mounted && _auth?.status == AuthStatus.restoreFailed) {
+          unawaited(_auth!.restore());
+        }
+      });
+    } else {
+      _restoreTimer?.cancel();
+      _restoreTimer = null;
+    }
     if (mounted) setState(() {});
   }
 
@@ -82,10 +99,7 @@ class _MealTraceAppState extends State<MealTraceApp>
 
   Future<void> _saveThemeMode(ThemeMode mode) async {
     try {
-      await _themeStorage?.write(
-        key: 'mealtrace.themeMode',
-        value: mode.name,
-      );
+      await _themeStorage?.write(key: 'mealtrace.themeMode', value: mode.name);
     } catch (_) {
       // The selected theme still applies for this session.
     }
@@ -101,6 +115,7 @@ class _MealTraceAppState extends State<MealTraceApp>
 
   @override
   void dispose() {
+    _restoreTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _auth?.removeListener(_authChanged);
     if (widget.controller == null) _auth?.dispose();
@@ -157,6 +172,7 @@ class _MealTraceAppState extends State<MealTraceApp>
                         : SchoolHome(
                             auth: auth,
                             repository: _school!,
+                            servingStore: _servingStore,
                             themeMode: _themeMode,
                             onThemeModeChanged: _setThemeMode,
                           );

@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, getAccessToken, setAccessToken } from './lib/api'
 import App from './App'
 
-vi.mock('./features/workflow/ClassesPage', () => ({ ClassesPage: () => <h1>Danh sách lớp thử</h1> }))
+const pageState = vi.hoisted(() => ({ fail: false }))
+vi.mock('./features/workflow/ClassesPage', () => ({ ClassesPage: () => {
+  if (pageState.fail) throw new Error('Simulated page load failure')
+  return <h1>Danh sách lớp thử</h1>
+} }))
 vi.mock('./features/workflow/PortionsPage', () => ({ PortionsPage: () => <h1>Số suất thử</h1> }))
 vi.mock('./features/access/ProfilePage', () => ({ ProfilePage: () => <h1>Hồ sơ thử</h1> }))
 
@@ -16,11 +20,32 @@ function mount() {
   return render(<QueryClientProvider client={cache}><App /></QueryClientProvider>)
 }
 beforeEach(() => {
+  pageState.fail = false
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
 })
 afterEach(() => { cleanup(); cache.clear(); setAccessToken(null); window.history.replaceState(null, '', '/'); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('Session restoration and navigation', () => {
+  it('keeps navigation available when a page fails and recovers on another page', async () => {
+    setAccessToken('test-token')
+    window.history.replaceState(null, '', '#/classes')
+    vi.spyOn(api, 'get').mockResolvedValue({ data: user })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    pageState.fail = true
+    mount()
+    expect((await screen.findByRole('alert')).textContent).toContain('Chưa mở được chức năng')
+    expect(screen.getByRole('button', { name: 'Tải lại trang' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Số suất' }))
+    expect(await screen.findByRole('heading', { name: 'Số suất thử' })).toBeTruthy()
+    expect(getAccessToken()).toBe('test-token')
+  })
+  it('opens login directly at the root without an introduction page', () => {
+    setAccessToken(null)
+    window.history.replaceState(null, '', '/')
+    mount()
+    expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Về trang giới thiệu' })).toBeNull()
+  })
   it('validates the saved session and opens the linked page after reload', async () => {
     setAccessToken('test-token')
     window.history.replaceState(null, '', '#/classes')
@@ -39,7 +64,7 @@ describe('Session restoration and navigation', () => {
     await screen.findByRole('heading', { name: 'Danh sách lớp thử' })
     fireEvent.click(screen.getByRole('button', { name: 'Số suất' }))
     expect(window.location.hash).toBe('#/portions')
-    expect(screen.getByRole('heading', { name: 'Số suất thử' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Số suất thử' })).toBeTruthy()
     window.location.hash = '/classes'
     window.dispatchEvent(new HashChangeEvent('hashchange'))
     expect(await screen.findByRole('heading', { name: 'Danh sách lớp thử' })).toBeTruthy()
@@ -55,6 +80,15 @@ describe('Session restoration and navigation', () => {
     expect(screen.queryByRole('button', { name: 'Tài khoản' })).toBeNull()
   })
 
+  it.each(['catalog','audit','kitchen','sources','menus','parent-menus'])('does not load restricted API screens for a teacher at %s', async page => {
+    setAccessToken('test-token')
+    window.history.replaceState(null,'',`#/${page}`)
+    const get=vi.spyOn(api,'get').mockResolvedValue({data:user})
+    mount()
+    await screen.findByRole('heading',{name:'Số suất thử'})
+    expect(get.mock.calls.every(([path])=>path === '/auth/me')).toBe(true)
+  })
+
   it('removes an expired saved token', async () => {
     setAccessToken('expired-token')
     vi.spyOn(api, 'get').mockRejectedValue({ response: { status: 401 } })
@@ -62,6 +96,7 @@ describe('Session restoration and navigation', () => {
     await screen.findByRole('heading', { name: 'Đăng nhập' })
     expect(getAccessToken()).toBeNull()
     expect(sessionStorage.getItem('mealtrace.session')).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Đăng nhập' })).toBeTruthy()
   })
 
   it('preserves the session on a network failure and allows retrying', async () => {
@@ -85,5 +120,6 @@ describe('Session restoration and navigation', () => {
     await waitFor(() => expect(getAccessToken()).toBeNull())
     expect(cache.getQueryData(['private'])).toBeUndefined()
     expect(sessionStorage.getItem('mealtrace.session')).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Đăng nhập' })).toBeTruthy()
   })
 })

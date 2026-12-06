@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
-import '../../../app/mealtrace_brand.dart';
+import '../../../core/presentation/mealtrace_brand.dart';
 import '../domain/school_models.dart';
 import 'school_controller.dart';
 import 'school_forms.dart';
+import '../../../core/presentation/meal_widgets.dart';
 
 const fieldLabels = <String, String>{
+  'signedAt': 'Ngày ký',
+  'createdAt': 'Ngày tạo',
+  'energyKcalPerPortion': 'Năng lượng mỗi suất (kcal)',
+  'costPerPortion': 'Chi phí mỗi suất',
+  'lastPasswordResetAt': 'Đặt lại mật khẩu gần nhất',
   'dateOfBirth': 'Ngày sinh',
   'gender': 'Giới tính',
   'fileName': 'File',
@@ -103,8 +109,6 @@ const fieldLabels = <String, String>{
   'photoUrl': 'Ảnh minh chứng',
   'message': 'Thông báo',
   'enabled': 'Đã bật gửi tin',
-  'channel': 'Kênh gửi',
-  'templateOnly': 'Chỉ dùng mẫu cố định',
   'notification': 'Kết quả gửi tin',
   'created': 'Đã tạo',
   'restored': 'Khôi phục',
@@ -186,27 +190,36 @@ class RecordDetails extends StatelessWidget {
           (entry) => fieldLabels.containsKey(entry.key) && entry.value != null,
         )
         .toList();
-    final primary = entries
-        .where(
-          (entry) => [
-            'className',
-            'schoolYear',
-            'date',
-            'mealType',
-            'status',
-            'isActive',
-            'studentCount',
-            'count',
-            'version',
-            'isSettled',
-            'isCancelled',
-            'willEat',
-            'fromDate',
-            'toDate',
-            'startDate',
-            'endDate',
-          ].contains(entry.key),
-        )
+    final primary =
+        [
+              'date',
+              'mealType',
+              'count',
+              'studentCount',
+              'className',
+              'phoneNumber',
+              'parentPhone',
+              'status',
+              'fromDate',
+              'toDate',
+              'isActive',
+              'isSettled',
+              'willEat',
+              'startDate',
+              'endDate',
+            ]
+            .expand((key) => entries.where((entry) => entry.key == key))
+            .take(3)
+            .toList();
+    if (record.flag('isCancelled')) {
+      final cancelled = entries.where((entry) => entry.key == 'isCancelled');
+      if (cancelled.isNotEmpty) {
+        if (primary.length == 3) primary.removeLast();
+        primary.add(cancelled.first);
+      }
+    }
+    final secondary = entries
+        .where((entry) => !primary.contains(entry) && entry.key != 'parents')
         .toList();
     Widget row(MapEntry<String, Object?> entry) {
       final value = entry.value;
@@ -246,13 +259,12 @@ class RecordDetails extends StatelessWidget {
                           child: Image.network(
                             uri.toString(),
                             fit: BoxFit.contain,
-                            errorBuilder: (_, error, stackTrace) =>
-                                const Padding(
-                                  padding: EdgeInsets.all(24),
-                                  child: Text(
-                                    'Không tải được ảnh. Kiểm tra kết nối rồi mở lại.',
-                                  ),
-                                ),
+                            errorBuilder: (_, error, stackTrace) => const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Text(
+                                'Không tải được ảnh. Kiểm tra kết nối rồi mở lại.',
+                              ),
+                            ),
                             loadingBuilder: (_, child, progress) =>
                                 progress == null
                                 ? child
@@ -352,12 +364,23 @@ class RecordDetails extends StatelessWidget {
                     vertical: 7,
                   ),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerLow,
+                    color:
+                        ['ACTIVE', 'APPROVED'].contains(entry.value) ||
+                            entry.value == true
+                        ? MealColors.mint
+                        : MealColors.background,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
                     '${fieldLabels[entry.key]}: ${displayValue(entry.value)}',
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color:
+                          ['ACTIVE', 'APPROVED'].contains(entry.value) ||
+                              entry.value == true
+                          ? MealColors.green
+                          : MealColors.muted,
+                    ),
                   ),
                 ),
             ],
@@ -390,15 +413,10 @@ class RecordDetails extends StatelessWidget {
               ),
             ),
           ),
-        if (compact && entries.length > primary.length)
+        if (compact && secondary.isNotEmpty)
           ExpansionTile(
             title: const Text('Thông tin thêm'),
-            children: [
-              for (final entry in entries.where(
-                (x) => !primary.contains(x) && x.key != 'parents',
-              ))
-                row(entry),
-            ],
+            children: [for (final entry in secondary) row(entry)],
           ),
       ],
     );
@@ -413,12 +431,14 @@ class ReferencePicker extends StatefulWidget {
     required this.contextValues,
     required this.selected,
     this.onSelected,
+    this.onSelectRecord,
   });
   final SchoolField field;
   final SchoolController controller;
   final Map<String, Object?> contextValues;
   final List<String> selected;
   final void Function(List<String> ids, List<String> labels)? onSelected;
+  final ValueChanged<SchoolRecord>? onSelectRecord;
   @override
   State<ReferencePicker> createState() => _ReferencePickerState();
 }
@@ -623,6 +643,7 @@ class _ReferencePickerState extends State<ReferencePicker> {
                                   [id(record)],
                                   [record.title],
                                 );
+                                widget.onSelectRecord?.call(record);
                                 Navigator.pop(context, <String>[id(record)]);
                                 return;
                               }
@@ -666,30 +687,23 @@ class _ReferencePickerState extends State<ReferencePicker> {
             ),
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Wrap(
-                spacing: 12,
-                children: [
+              child: MealActions(
+                actions: [
                   if (!widget.field.required)
-                    TextButton(
-                      onPressed: () {
-                        widget.onSelected?.call([], []);
-                        Navigator.pop(context, <String>[]);
-                      },
-                      child: const Text('Bỏ chọn'),
-                    ),
+                    MealAction('Bỏ chọn', () {
+                      widget.onSelected?.call([], []);
+                      Navigator.pop(context, <String>[]);
+                    }),
                   if (multi)
-                    FilledButton(
-                      onPressed: () {
-                        widget.onSelected?.call(
-                          selected.toList(),
-                          selected
-                              .map((id) => selectedLabels[id] ?? 'Mục đã chọn')
-                              .toList(),
-                        );
-                        Navigator.pop(context, selected.toList());
-                      },
-                      child: Text('Chọn ${selected.length} mục'),
-                    ),
+                    MealAction('Chọn ${selected.length} mục', () {
+                      widget.onSelected?.call(
+                        selected.toList(),
+                        selected
+                            .map((id) => selectedLabels[id] ?? 'Mục đã chọn')
+                            .toList(),
+                      );
+                      Navigator.pop(context, selected.toList());
+                    }, primary: true),
                 ],
               ),
             ),

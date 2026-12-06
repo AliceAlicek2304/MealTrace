@@ -21,10 +21,37 @@ function fill() {
   fireEvent.change(screen.getByLabelText('Nhập lại mật khẩu'), { target: { value: draft.password } })
 }
 describe('Parent signup', () => {
+  it('uses the server resend deadline and focuses the received OTP field', async () => {
+    vi.spyOn(authApi, 'requestParentOtp').mockResolvedValue({ ...challenge, resendAt: new Date(Date.now() + 90000).toISOString() })
+    render(<LoginPage onLogin={vi.fn()} />)
+    fireEvent.click(screen.getByText('Đăng ký phụ huynh')); fill()
+    fireEvent.click(screen.getByText('Gửi OTP qua WhatsApp'))
+    const otp = await screen.findByLabelText('Mã OTP WhatsApp')
+    expect(document.activeElement).toBe(otp)
+    expect(screen.getByRole('button', { name: /Gửi lại sau (89|90)s/ }).hasAttribute('disabled')).toBe(true)
+  })
+  it('shows OTP delivery progress without claiming account creation has started', async () => {
+    let finish!: (value: authApi.ParentOtpChallenge) => void
+    vi.spyOn(authApi, 'requestParentOtp').mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    render(<LoginPage onLogin={vi.fn()} />)
+    fireEvent.click(screen.getByText('Đăng ký phụ huynh')); fill()
+    fireEvent.click(screen.getByText('Gửi OTP qua WhatsApp'))
+    expect(screen.getByRole('button', { name: 'Đang gửi OTP…' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.queryByText('Đang đăng ký…')).toBeNull()
+    finish(challenge)
+    await screen.findByLabelText('Mã OTP WhatsApp')
+  })
+  it('lets a parent check both password entries without clearing their values', () => {
+    render(<LoginPage onLogin={vi.fn()} />)
+    fireEvent.click(screen.getByText('Đăng ký phụ huynh')); fill()
+    fireEvent.click(screen.getByLabelText('Hiện mật khẩu'))
+    expect((screen.getByLabelText(/^Mật khẩu/) as HTMLInputElement).type).toBe('text')
+    expect((screen.getByLabelText('Nhập lại mật khẩu') as HTMLInputElement).value).toBe(draft.password)
+  })
   it('requires a fresh OTP after editing the phone and sends no password when requesting OTP', async () => {
     const register = vi.spyOn(authApi, 'registerParent')
     render(<LoginPage onLogin={vi.fn()} />)
-    fireEvent.click(screen.getByText('Đăng ký tài khoản phụ huynh')); fill(); await receiveOtp()
+    fireEvent.click(screen.getByText('Đăng ký phụ huynh')); fill(); await receiveOtp()
     expect(authApi.requestParentOtp).toHaveBeenCalledExactlyOnceWith('0901234567')
     expect(screen.getByText(/Gửi lại sau/).hasAttribute('disabled')).toBe(true)
     fireEvent.change(screen.getByLabelText('Số điện thoại'), { target: { value: '0905555555' } })
@@ -44,8 +71,8 @@ describe('Parent signup', () => {
     const request = vi.spyOn(authApi, 'registerParent').mockImplementation(() => new Promise<void>(resolve => { finish = resolve }))
     const onLogin = vi.fn()
     render(<LoginPage onLogin={onLogin} />)
-    fireEvent.click(screen.getByText('Đăng ký tài khoản phụ huynh')); fill(); await receiveOtp()
-    expect(screen.queryByLabelText('Chọn tài khoản seed')).toBeNull()
+    fireEvent.click(screen.getByText('Đăng ký phụ huynh')); fill(); await receiveOtp()
+    expect(screen.queryByLabelText('Chọn tài khoản thử nghiệm')).toBeNull()
     fireEvent.click(screen.getByText('Tạo tài khoản phụ huynh'))
     expect(screen.getByText('Đang đăng ký…').hasAttribute('disabled')).toBe(true)
     expect(request).toHaveBeenCalledExactlyOnceWith({ ...draft, phoneNumber: '0901234567', challengeId: challenge.challengeId, otpCode: '123456' })
@@ -57,7 +84,7 @@ describe('Parent signup', () => {
   it('keeps signup open on a duplicate phone response', async () => {
     vi.spyOn(authApi, 'registerParent').mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { message: 'SĐT đã có tài khoản.' } } })
     render(<LoginPage onLogin={vi.fn()} />)
-    fireEvent.click(screen.getByText('Đăng ký tài khoản phụ huynh')); fill(); await receiveOtp()
+    fireEvent.click(screen.getByText('Đăng ký phụ huynh')); fill(); await receiveOtp()
     fireEvent.click(screen.getByText('Tạo tài khoản phụ huynh'))
     expect((await screen.findByRole('alert')).textContent).toBe('SĐT đã có tài khoản.')
     expect((screen.getByLabelText('Số điện thoại') as HTMLInputElement).value).toBe(draft.phoneNumber)

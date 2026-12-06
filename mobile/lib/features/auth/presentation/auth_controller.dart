@@ -18,10 +18,12 @@ class AuthController extends ChangeNotifier {
   Timer? _expiryTimer;
   bool _disposed = false;
   bool _expiryPending = false;
+  bool _restoreWaitingForNetwork = false;
 
   AuthStatus get status => _status;
   CurrentUser? get user => _user;
   bool get busy => _busy;
+  bool get restoreWaitingForNetwork => _restoreWaitingForNetwork;
   String? get message => _message;
 
   Future<void> invalidateSession() => _expire();
@@ -75,6 +77,7 @@ class AuthController extends ChangeNotifier {
   Future<void> restore({bool preserveSessionView = false}) async {
     if (_disposed || _busy) return;
     final preserve = preserveSessionView && _status == AuthStatus.signedIn;
+    _restoreWaitingForNetwork = false;
     _busy = true;
     if (!preserve) {
       _status = AuthStatus.restoring;
@@ -95,6 +98,8 @@ class AuthController extends ChangeNotifier {
       }
     } on AuthFailure catch (error) {
       if (_disposed) return;
+      if (preserve && error.networkUnavailable) return;
+      _restoreWaitingForNetwork = error.networkUnavailable;
       _expiryTimer?.cancel();
       _user = null;
       _message = error.message;
@@ -188,7 +193,7 @@ class AuthController extends ChangeNotifier {
       _status = AuthStatus.signedOut;
       if (result == LogoutResult.localOnly) {
         _message =
-            'Đã đăng xuất trên thiết bị. Chưa thể kết thúc phiên trên máy chủ.';
+            'Đã đăng xuất trên thiết bị này. Chưa thể đăng xuất khỏi các thiết bị khác.';
       }
     } on AuthFailure catch (error) {
       if (!_disposed) _message = error.message;

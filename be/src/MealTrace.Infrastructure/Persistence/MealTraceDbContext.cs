@@ -30,6 +30,17 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
     public DbSet<Recipe> Recipes => Set<Recipe>();
     public DbSet<RecipeVersion> RecipeVersions => Set<RecipeVersion>();
     public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
+    public DbSet<NutrientReferenceRange> NutrientReferenceRanges => Set<NutrientReferenceRange>();
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<SupplierRevision> SupplierRevisions => Set<SupplierRevision>();
+    public DbSet<IngredientSourceEntry> IngredientSourceEntries => Set<IngredientSourceEntry>();
+    public DbSet<IngredientSourceEntryVersion> IngredientSourceEntryVersions => Set<IngredientSourceEntryVersion>();
+    public DbSet<Menu> Menus => Set<Menu>();
+    public DbSet<MenuVersion> MenuVersions => Set<MenuVersion>();
+    public DbSet<MenuItem> MenuItems => Set<MenuItem>();
+    public DbSet<MenuTransition> MenuTransitions => Set<MenuTransition>();
+    public DbSet<MenuNutritionSnapshot> MenuNutritionSnapshots => Set<MenuNutritionSnapshot>();
+    public DbSet<IngredientEstimate> IngredientEstimates => Set<IngredientEstimate>();
     public DbSet<MealDay> MealDays => Set<MealDay>();
     public DbSet<MenuDish> MenuDishes => Set<MenuDish>();
     public DbSet<MealRegistration> MealRegistrations => Set<MealRegistration>();
@@ -39,8 +50,16 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
     public DbSet<SettlementDecision> SettlementDecisions => Set<SettlementDecision>();
     public DbSet<PortionAmendment> PortionAmendments => Set<PortionAmendment>();
     public DbSet<PortionAmendmentResolution> PortionAmendmentResolutions => Set<PortionAmendmentResolution>();
+    public DbSet<SettlementAcknowledgement> SettlementAcknowledgements => Set<SettlementAcknowledgement>();
     public DbSet<MealEvidence> MealEvidence => Set<MealEvidence>();
     public DbSet<ReportSnapshot> ReportSnapshots => Set<ReportSnapshot>();
+    public DbSet<Serving> Servings => Set<Serving>();
+    public DbSet<ServingVersion> ServingVersions => Set<ServingVersion>();
+    public DbSet<ServedDish> ServedDishes => Set<ServedDish>();
+    public DbSet<IngredientUse> IngredientUses => Set<IngredientUse>();
+    public DbSet<SourceAllocation> SourceAllocations => Set<SourceAllocation>();
+    public DbSet<ServingPhoto> ServingPhotos => Set<ServingPhoto>();
+    public DbSet<ServingPhotoReview> ServingPhotoReviews => Set<ServingPhotoReview>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -79,7 +98,26 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
         model.ApplyConfiguration(new Configurations.PortionAmendmentResolutionConfiguration());
         model.ApplyConfiguration(new Configurations.SettlementStudentConfiguration());
         model.ApplyConfiguration(new Configurations.RecipeIngredientConfiguration());
+        model.ApplyConfiguration(new Configurations.NutrientReferenceRangeConfiguration());
+        model.ApplyConfiguration(new Configurations.SupplierConfiguration());
+        model.ApplyConfiguration(new Configurations.SupplierRevisionConfiguration());
+        model.ApplyConfiguration(new Configurations.IngredientSourceEntryConfiguration());
+        model.ApplyConfiguration(new Configurations.IngredientSourceEntryVersionConfiguration());
+        model.ApplyConfiguration(new Configurations.MenuConfiguration());
+        model.ApplyConfiguration(new Configurations.MenuVersionConfiguration());
+        model.ApplyConfiguration(new Configurations.MenuItemConfiguration());
+        model.ApplyConfiguration(new Configurations.MenuTransitionConfiguration());
+        model.ApplyConfiguration(new Configurations.MenuNutritionSnapshotConfiguration());
+        model.ApplyConfiguration(new Configurations.IngredientEstimateConfiguration());
         model.ApplyConfiguration(new Configurations.ReportSnapshotConfiguration());
+        model.ApplyConfiguration(new Configurations.SettlementAcknowledgementConfiguration());
+        model.ApplyConfiguration(new Configurations.ServingConfiguration());
+        model.ApplyConfiguration(new Configurations.ServingVersionConfiguration());
+        model.ApplyConfiguration(new Configurations.ServedDishConfiguration());
+        model.ApplyConfiguration(new Configurations.IngredientUseConfiguration());
+        model.ApplyConfiguration(new Configurations.SourceAllocationConfiguration());
+        model.ApplyConfiguration(new Configurations.ServingPhotoConfiguration());
+        model.ApplyConfiguration(new Configurations.ServingPhotoReviewConfiguration());
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -99,12 +137,26 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
             (x.Entity is StudentImportBatch or StudentImportBatchItem)))
             throw new InvalidOperationException("Import history is append-only.");
         if (ChangeTracker.Entries().Any(x => (x.State is EntityState.Modified or EntityState.Deleted) &&
-            (x.Entity is PortionSettlement or SettlementStudent or SettlementDecision or PortionAmendment or PortionAmendmentStudent or PortionAmendmentResolution)))
+            (x.Entity is PortionSettlement or SettlementStudent or SettlementDecision or PortionAmendment or PortionAmendmentStudent or PortionAmendmentResolution or SettlementAcknowledgement)))
             throw new InvalidOperationException("Settlement snapshots and amendments are append-only.");
+        if (ChangeTracker.Entries().Any(x => (x.State is EntityState.Modified or EntityState.Deleted) &&
+            (x.Entity is IngredientVersion or RecipeVersion or RecipeIngredient or NutrientReferenceRange
+                or Supplier or SupplierRevision or IngredientSourceEntry or IngredientSourceEntryVersion
+                or Menu or MenuVersion or MenuItem or MenuTransition or MenuNutritionSnapshot or IngredientEstimate)))
+            throw new InvalidOperationException("Nutrient data and recipe versions are append-only; record a new version instead.");
+        if (ChangeTracker.Entries().Any(x => (x.State is EntityState.Modified or EntityState.Deleted) && (x.Entity is ServingVersion or ServedDish or IngredientUse or SourceAllocation)))
+            throw new InvalidOperationException("Serving history is append-only; record a new version instead.");
         if (ChangeTracker.Entries<MealCalendarAudit>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Calendar audit records are append-only.");
         if (ChangeTracker.Entries<MealRegistration>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Meal exceptions are append-only; record a new event instead.");
+        if (ChangeTracker.Entries<ServingPhotoReview>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Serving photo review history is append-only.");
+        if (ChangeTracker.Entries<ServingPhoto>().Any(x => x.State == EntityState.Deleted))
+            throw new InvalidOperationException("Serving photos cannot be deleted.");
+        if (ChangeTracker.Entries<ServingPhoto>().Any(x => x.State == EntityState.Modified &&
+            string.Equals(x.OriginalValues.GetValue<string>(nameof(ServingPhoto.ReviewState)), "APPROVED", StringComparison.Ordinal)))
+            throw new InvalidOperationException("Approved serving photos are immutable.");
         // Also covers seed/test creation through the DbContext, not just the HTTP endpoint.
         var added = ChangeTracker.Entries<Student>().Where(x => x.State == EntityState.Added).Select(x => x.Entity).ToList();
         var now = _clock.GetUtcNow();

@@ -18,6 +18,30 @@ void main() {
         final repo = SchoolRepositoryImpl(
           MockClient((request) async {
             sent = request;
+            if (operation == SchoolOperation.parentPhotoContent) {
+              return http.Response.bytes(
+                [255, 216, 255],
+                200,
+                headers: {'content-type': 'image/jpeg'},
+              );
+            }
+            if (operation == SchoolOperation.monthlyReportCsv ||
+                operation == SchoolOperation.monthlyReportPdf) {
+              final mime = operation == SchoolOperation.monthlyReportPdf
+                  ? 'application/pdf'
+                  : 'text/csv';
+              expect(request.headers['Accept'], mime);
+              expect(request.followRedirects, isFalse);
+              expect(request.url.queryParameters, {
+                'view': 'recomputed',
+                'artifactId': otherId,
+              });
+              return http.Response.bytes(
+                [1, 2, 3],
+                200,
+                headers: {'content-type': '$mime; charset=utf-8'},
+              );
+            }
             return http.Response(
               jsonEncode(
                 arrayOperations.contains(operation)
@@ -51,23 +75,48 @@ void main() {
         addTearDown(repo.dispose);
         final result = await repo.execute(
           operation,
-          context: validSchoolValues(),
-          input:
-              operation == SchoolOperation.previewStudentImport ||
-                  operation == SchoolOperation.confirmStudentImport
-              ? {
-                  'fileName': 'test.xlsx',
-                  'fileBytes': <int>[1, 2, 3],
-                  'classId': schoolId,
-                  'startDate': schoolToday(),
-                }
-              : const {'search': 'Nguyễn & An', 'page': 2},
+          context: {
+            ...validSchoolValues(),
+            'version': 1,
+            'scopeId': schoolId,
+            if (operation == SchoolOperation.monthlyReportCsv ||
+                operation == SchoolOperation.monthlyReportPdf) ...{
+              'view': 'recomputed',
+              'artifactId': otherId,
+            },
+            if (operation == SchoolOperation.parentPhotoContent)
+              'photoId': schoolId,
+          },
+          input: switch (operation) {
+            SchoolOperation.previewStudentImport ||
+            SchoolOperation.confirmStudentImport => {
+              'fileName': 'test.xlsx',
+              'fileBytes': <int>[1, 2, 3],
+              'classId': schoolId,
+              'startDate': schoolToday(),
+            },
+            SchoolOperation.uploadServingPhoto => {
+              'fileBytes': <int>[255, 216, 255],
+              'metadata': {'contentType': 'image/jpeg'},
+            },
+            _ => const {'search': 'Nguyễn & An', 'page': 2},
+          },
         );
         expect(sent!.headers['Authorization'], 'Bearer session-test');
         expect(sent!.url.host, 'example.test');
         expect(sent!.url.path, startsWith('/api/'));
         expect(sent!.url.toString(), isNot(contains('{')));
-        expect(result.records.length, 1);
+        if (operation == SchoolOperation.parentPhotoContent) {
+          expect(result.bytes, [255, 216, 255]);
+        } else if (operation == SchoolOperation.monthlyReportCsv ||
+            operation == SchoolOperation.monthlyReportPdf) {
+          expect(result.bytes, [1, 2, 3]);
+        } else if (operation == SchoolOperation.auditExport ||
+            operation == SchoolOperation.estimateCsv) {
+          expect(result.summary.text('csv'), isNotEmpty);
+        } else {
+          expect(result.records.length, 1);
+        }
         expect(sent!.url.queryParameters, isNot(contains('phoneNumber')));
         if (schoolRoutes[operation]!.method == 'GET') {
           expect(sent!.body, isEmpty);

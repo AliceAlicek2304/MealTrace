@@ -3,8 +3,10 @@ using MealTrace.Infrastructure.Persistence.Repositories;
 using MealTrace.Application.Abstractions;
 using MealTrace.Infrastructure.Identity;
 using MealTrace.Infrastructure.Persistence;
+using MealTrace.Infrastructure.Storage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MealTrace.Infrastructure;
@@ -34,6 +36,23 @@ public static class DependencyInjection
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, string connectionString, bool development)
     {
         services.AddDbContext<MealTraceDbContext>(options => options.UseNpgsql(connectionString));
+        services.AddScoped<IAuditSource, Persistence.Audit.CalendarAuditSource>();
+        services.AddScoped<IAuditSource, Persistence.Audit.PasswordResetAuditSource>();
+        services.AddScoped<IAuditSource>(sp => new Persistence.Audit.EnrollmentAuditSource(sp.GetRequiredService<MealTraceDbContext>()));
+        services.AddScoped<IAuditSource>(sp => new Persistence.Audit.EnrollmentAuditSource(sp.GetRequiredService<MealTraceDbContext>(), ending: true));
+        services.AddScoped<IAuditSource, Persistence.Audit.MealExceptionAuditSource>();
+        services.AddScoped<IAuditSource>(sp => new Persistence.Audit.AbsenceAuditSource(sp.GetRequiredService<MealTraceDbContext>()));
+        services.AddScoped<IAuditSource>(sp => new Persistence.Audit.AbsenceAuditSource(sp.GetRequiredService<MealTraceDbContext>(), cancelled: true));
+        services.AddScoped<IAuditSource, Persistence.Audit.AmendmentAuditSource>();
+        services.AddScoped<IAuditSource, Persistence.Audit.AmendmentResolutionAuditSource>();
+        services.AddScoped<IAuditSource, Persistence.Audit.SettlementAuditSource>();
+        services.AddScoped<IAuditSource, Persistence.Audit.SettlementAcknowledgementAuditSource>();
+        services.AddScoped<IAuditSource, Persistence.Audit.IngredientVersionAuditSource>();
+        services.AddScoped<IAuditSource, Persistence.Audit.RecipeVersionAuditSource>();
+        services.AddScoped<IAuditSource>(sp => new Persistence.Audit.ParentLinkAuditSource(sp.GetRequiredService<MealTraceDbContext>()));
+        services.AddScoped<IAuditSource>(sp => new Persistence.Audit.ParentLinkAuditSource(sp.GetRequiredService<MealTraceDbContext>(), "review"));
+        services.AddScoped<IAuditSource>(sp => new Persistence.Audit.ParentLinkAuditSource(sp.GetRequiredService<MealTraceDbContext>(), "revoke"));
+        services.AddScoped<IAuditSource, Persistence.Audit.StudentImportAuditSource>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddIdentityCore<ApplicationUser>(options =>
         {
@@ -71,6 +90,27 @@ public static class DependencyInjection
         services.AddScoped<IIngredientRepository, IngredientRepository>();
         services.AddScoped<IRecipeRepository, RecipeRepository>();
         services.AddScoped<INutritionRepository, NutritionRepository>();
+        services.AddScoped<ISourceRepository, SourceRepository>();
+        services.AddScoped<IMenuRepository, MenuRepository>();
+        services.AddScoped<IIngredientEstimateRepository, IngredientEstimateRepository>();
+        services.AddScoped<IKitchenSettlementRepository, KitchenSettlementRepository>();
+        services.AddScoped<IServingRepository, ServingRepository>();
+        services.AddScoped<IReportDraftReadRepository, ReportDraftReadRepository>();
+        services.AddScoped<IActualUseReadRepository, ActualUseReadRepository>();
+        return services;
+    }
+
+    public static IServiceCollection AddPhotoStorage(this IServiceCollection services, IConfiguration config, string contentRootPath)
+    {
+        var configuredRoot = config["PhotoStorage:RootPath"];
+        var rootPath = string.IsNullOrWhiteSpace(configuredRoot)
+            ? Path.Combine(contentRootPath, "App_Data", "evidence-photos")
+            : Path.IsPathRooted(configuredRoot)
+                ? configuredRoot
+                : Path.GetFullPath(Path.Combine(contentRootPath, configuredRoot));
+        services.AddSingleton(new PhotoStorageOptions(Path.GetFullPath(rootPath)));
+        services.AddSingleton<IPhotoStorage, LocalPhotoStorage>();
+        services.AddScoped<IEvidenceRepository, EvidenceRepository>();
         return services;
     }
 }

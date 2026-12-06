@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../domain/school_models.dart';
 
@@ -10,6 +11,175 @@ class ApiRoute {
 }
 
 const schoolRoutes = <SchoolOperation, ApiRoute>{
+  SchoolOperation.suppliers: ApiRoute('GET', '/kitchen/suppliers'),
+  SchoolOperation.supplierHistory: ApiRoute(
+    'GET',
+    '/kitchen/suppliers/{id}/history',
+  ),
+  SchoolOperation.createSupplier: ApiRoute('POST', '/kitchen/suppliers'),
+  SchoolOperation.reviseSupplier: ApiRoute(
+    'POST',
+    '/kitchen/suppliers/{id}/versions',
+  ),
+  SchoolOperation.sourceReceipts: ApiRoute(
+    'GET',
+    '/kitchen/ingredient-source-entries',
+  ),
+  SchoolOperation.sourceHistory: ApiRoute(
+    'GET',
+    '/kitchen/ingredient-source-entries/{id}/history',
+  ),
+  SchoolOperation.createSourceReceipt: ApiRoute(
+    'POST',
+    '/kitchen/ingredient-source-entries',
+  ),
+  SchoolOperation.reviseSourceReceipt: ApiRoute(
+    'POST',
+    '/kitchen/ingredient-source-entries/{id}/versions',
+  ),
+  SchoolOperation.recipeCatalog: ApiRoute('GET', '/kitchen/recipes'),
+  SchoolOperation.recipeVersions: ApiRoute(
+    'GET',
+    '/kitchen/recipes/{id}/versions',
+  ),
+  SchoolOperation.menus: ApiRoute('GET', '/kitchen/menus'),
+  SchoolOperation.menuDetail: ApiRoute('GET', '/kitchen/menus/{id}'),
+  SchoolOperation.menuHistory: ApiRoute('GET', '/kitchen/menus/{id}/history'),
+  SchoolOperation.createMenu: ApiRoute('POST', '/kitchen/menus'),
+  SchoolOperation.reviseMenu: ApiRoute('POST', '/kitchen/menus/{id}/versions'),
+  SchoolOperation.submitMenu: ApiRoute('POST', '/kitchen/menus/{id}/submit'),
+  SchoolOperation.reviewMenu: ApiRoute('POST', '/admin/menus/{id}/review'),
+  SchoolOperation.publishMenu: ApiRoute('POST', '/admin/menus/{id}/publish'),
+  SchoolOperation.menuNutrition: ApiRoute(
+    'GET',
+    '/kitchen/menus/{id}/nutrition',
+  ),
+  SchoolOperation.parentMenus: ApiRoute(
+    'GET',
+    '/parent/students/{studentId}/menus',
+  ),
+  SchoolOperation.createServing: ApiRoute('POST', '/kitchen/servings'),
+  SchoolOperation.servingLookup: ApiRoute('GET', '/kitchen/servings/lookup'),
+  SchoolOperation.servingDetail: ApiRoute('GET', '/kitchen/servings/{id}'),
+  SchoolOperation.correctServing: ApiRoute(
+    'POST',
+    '/kitchen/servings/{id}/versions',
+  ),
+  SchoolOperation.servingHistory: ApiRoute(
+    'GET',
+    '/kitchen/servings/{id}/history',
+  ),
+  SchoolOperation.uploadServingPhoto: ApiRoute(
+    'POST',
+    '/kitchen/servings/{id}/photos',
+  ),
+  SchoolOperation.servingPhoto: ApiRoute('GET', '/kitchen/photos/{id}'),
+  SchoolOperation.parentPhotos: ApiRoute(
+    'GET',
+    '/parent/students/{studentId}/photos',
+  ),
+  SchoolOperation.parentPhotoContent: ApiRoute(
+    'GET',
+    '/parent/students/{studentId}/photos/{photoId}/content',
+  ),
+  SchoolOperation.createEstimate: ApiRoute(
+    'POST',
+    '/kitchen/ingredient-estimates',
+  ),
+  SchoolOperation.estimate: ApiRoute(
+    'GET',
+    '/kitchen/ingredient-estimates/{id}',
+  ),
+  SchoolOperation.estimateCsv: ApiRoute(
+    'GET',
+    '/kitchen/ingredient-estimates/{id}/export',
+  ),
+  SchoolOperation.auditLogs: ApiRoute('GET', '/admin/audit-logs'),
+  SchoolOperation.auditDetail: ApiRoute('GET', '/admin/audit-logs/{id}'),
+  SchoolOperation.auditEntity: ApiRoute(
+    'GET',
+    '/admin/audit-logs/entities/{entityType}/{entityId}',
+  ),
+  SchoolOperation.auditExport: ApiRoute('GET', '/admin/audit-logs/export'),
+  SchoolOperation.ingredients: ApiRoute('GET', '/kitchen/ingredients'),
+  SchoolOperation.createIngredient: ApiRoute('POST', '/kitchen/ingredients'),
+  SchoolOperation.ingredientVersion: ApiRoute(
+    'POST',
+    '/kitchen/ingredients/{id}/ingredient-versions',
+  ),
+  SchoolOperation.createRecipe: ApiRoute('POST', '/kitchen/recipes'),
+  SchoolOperation.recipeVersion: ApiRoute(
+    'POST',
+    '/kitchen/recipes/{id}/versions',
+  ),
+  SchoolOperation.nutrition: ApiRoute(
+    'GET',
+    '/kitchen/recipes/{id}/versions/{v}/nutrition',
+  ),
+  SchoolOperation.reportLineage: ApiRoute('GET', '/reports/{id}/lineage'),
+  SchoolOperation.monthlyReports: ApiRoute('GET', '/admin/reports'),
+  SchoolOperation.monthlyReportDraft: ApiRoute('GET', '/admin/reports/{id}'),
+  SchoolOperation.monthlyReportVersion: ApiRoute(
+    'GET',
+    '/admin/reports/{id}/versions/{version}',
+  ),
+  SchoolOperation.previewMonthlyReport: ApiRoute(
+    'POST',
+    '/report-drafts/preview',
+  ),
+  SchoolOperation.createMonthlyReport: ApiRoute(
+    'POST',
+    '/admin/reports/drafts',
+  ),
+  SchoolOperation.reviseMonthlyReport: ApiRoute(
+    'POST',
+    '/admin/reports/{id}/revisions',
+  ),
+  SchoolOperation.rejectMonthlyReport: ApiRoute(
+    'POST',
+    '/admin/reports/{id}/reject',
+  ),
+  SchoolOperation.approveMonthlyReport: ApiRoute(
+    'POST',
+    '/admin/reports/{id}/approve',
+  ),
+  SchoolOperation.recomputeMonthlyReport: ApiRoute(
+    'POST',
+    '/admin/reports/{id}/recomputations',
+  ),
+  SchoolOperation.monthlyReportView: ApiRoute('GET', '/reports/{id}'),
+  SchoolOperation.monthlyReportTrace: ApiRoute('GET', '/reports/{id}/trace'),
+  SchoolOperation.monthlyReportCsv: ApiRoute('GET', '/reports/{id}/csv'),
+  SchoolOperation.monthlyReportPdf: ApiRoute('GET', '/reports/{id}/pdf'),
+  SchoolOperation.grantMonthlyReportScope: ApiRoute(
+    'POST',
+    '/admin/reports/{id}/inspector-scopes',
+  ),
+  SchoolOperation.revokeMonthlyReportScope: ApiRoute(
+    'DELETE',
+    '/admin/reports/{id}/inspector-scopes/{scopeId}',
+  ),
+  SchoolOperation.userDetail: ApiRoute('GET', '/admin/users/{id}'),
+  SchoolOperation.sendTestNotification: ApiRoute(
+    'POST',
+    '/admin/notifications/test',
+  ),
+  SchoolOperation.kitchenSettlements: ApiRoute(
+    'GET',
+    '/kitchen/settlements/search',
+  ),
+  SchoolOperation.kitchenDiff: ApiRoute(
+    'GET',
+    '/kitchen/settlements/{id}/diff',
+  ),
+  SchoolOperation.kitchenHistory: ApiRoute(
+    'GET',
+    '/kitchen/settlements/{id}/acknowledgements',
+  ),
+  SchoolOperation.acknowledgeKitchen: ApiRoute(
+    'POST',
+    '/kitchen/settlements/{id}/acknowledge',
+  ),
   SchoolOperation.studentImportHistory: ApiRoute(
     'GET',
     '/admin/students/import/history',
@@ -162,6 +332,8 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
 };
 
 const arrayOperations = {
+  SchoolOperation.servingHistory,
+  SchoolOperation.kitchenHistory,
   SchoolOperation.parentLinkClasses,
   SchoolOperation.reviewLinkClasses,
   SchoolOperation.assignedClasses,
@@ -173,6 +345,13 @@ const arrayOperations = {
   SchoolOperation.calendarHistory,
 };
 const pagedOperations = {
+  SchoolOperation.monthlyReports,
+  SchoolOperation.suppliers,
+  SchoolOperation.sourceReceipts,
+  SchoolOperation.recipeCatalog,
+  SchoolOperation.menus,
+  SchoolOperation.ingredients,
+  SchoolOperation.kitchenSettlements,
   SchoolOperation.studentImportHistory,
   SchoolOperation.parentLinks,
   SchoolOperation.reviewableParentLinks,
@@ -189,6 +368,55 @@ const pagedOperations = {
 };
 
 List<String> queryFields(SchoolOperation operation) => switch (operation) {
+  SchoolOperation.monthlyReports => [
+    'periodStart',
+    'periodEnd',
+    'classId',
+    'state',
+    'page',
+    'pageSize',
+  ],
+  SchoolOperation.monthlyReportDraft => ['view'],
+  SchoolOperation.monthlyReportView ||
+  SchoolOperation.monthlyReportTrace ||
+  SchoolOperation.monthlyReportCsv ||
+  SchoolOperation.monthlyReportPdf => ['view', 'artifactId'],
+  SchoolOperation.suppliers ||
+  SchoolOperation.recipeCatalog => ['search', 'page', 'pageSize'],
+  SchoolOperation.sourceReceipts => [
+    'ingredientId',
+    'from',
+    'to',
+    'page',
+    'pageSize',
+  ],
+  SchoolOperation.menus => ['from', 'to', 'page', 'pageSize'],
+  SchoolOperation.menuDetail => ['version'],
+  SchoolOperation.menuNutrition => [
+    'version',
+    'mode',
+    'ageGroup',
+    'validAt',
+    'knownAt',
+  ],
+  SchoolOperation.parentMenus || SchoolOperation.parentPhotos => ['from', 'to'],
+  SchoolOperation.servingLookup => ['mealDayId', 'classId'],
+  SchoolOperation.estimateCsv => ['format'],
+  SchoolOperation.auditLogs ||
+  SchoolOperation.auditEntity ||
+  SchoolOperation.auditExport => [
+    'from',
+    'to',
+    'actorId',
+    'entityType',
+    'entityId',
+    'action',
+    'page',
+    'pageSize',
+    'format',
+  ],
+  SchoolOperation.ingredients => ['search', 'page', 'pageSize'],
+  SchoolOperation.nutrition => ['validAt', 'knownAt'],
   SchoolOperation.parentLinks || SchoolOperation.reviewableParentLinks => [
     'status',
     'page',
@@ -222,6 +450,7 @@ List<String> queryFields(SchoolOperation operation) => switch (operation) {
     'page',
     'pageSize',
   ],
+  SchoolOperation.kitchenSettlements => ['date', 'page', 'pageSize'],
   SchoolOperation.workflowDays => ['date', 'page'],
   SchoolOperation.teacherAttendance => ['classId', 'date'],
   SchoolOperation.decisions => ['classId', 'search', 'page', 'pageSize'],
@@ -274,7 +503,27 @@ class SchoolRepositoryImpl implements SchoolRepository {
         operation == SchoolOperation.previewStudentImport ||
         operation == SchoolOperation.confirmStudentImport;
     final http.BaseRequest request;
-    if (uploading) {
+    if (operation == SchoolOperation.uploadServingPhoto) {
+      final bytes = input['fileBytes'];
+      final metadata = input['metadata'];
+      if (bytes is! List<int> ||
+          bytes.isEmpty ||
+          bytes.length > servingPhotoMaxBytes ||
+          metadata is! Map) {
+        throw const SchoolFailure('Ảnh minh chứng không hợp lệ.', status: 400);
+      }
+      request = http.MultipartRequest(route.method, uri)
+        ..fields['metadata'] = jsonEncode(metadata)
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
+            filename: metadata['contentType'] == 'image/png'
+                ? 'photo.png'
+                : 'photo.jpg',
+          ),
+        );
+    } else if (uploading) {
       final bytes = input['fileBytes'];
       final filename = input['fileName']?.toString() ?? '';
       if (bytes is! List<int> ||
@@ -303,14 +552,40 @@ class SchoolRepositoryImpl implements SchoolRepository {
       }
       request = regular;
     }
+    final imageRequest = operation == SchoolOperation.parentPhotoContent;
+    final reportMime = switch (operation) {
+      SchoolOperation.monthlyReportPdf => 'application/pdf',
+      SchoolOperation.monthlyReportCsv => 'text/csv',
+      _ => null,
+    };
+    if (imageRequest ||
+        reportMime != null ||
+        operation == SchoolOperation.uploadServingPhoto) {
+      request.followRedirects = false;
+    }
     request.headers.addAll({
       'Authorization': 'Bearer $token',
-      'Accept': 'application/json',
+      'Accept':
+          reportMime ??
+          (imageRequest ? 'image/jpeg, image/png' : 'application/json'),
     });
     try {
       final response = await _client
           .send(request)
-          .then(http.Response.fromStream)
+          .then((response) {
+            if (imageRequest) {
+              return _readBoundedFile(response, {
+                'image/jpeg',
+                'image/png',
+              }, servingPhotoMaxBytes);
+            }
+            if (reportMime != null) {
+              return _readBoundedFile(response, {
+                reportMime,
+              }, monthlyReportMaxExportBytes);
+            }
+            return http.Response.fromStream(response);
+          })
           .timeout(const Duration(seconds: 20));
       if (_closed || _token() != token) {
         throw const SchoolFailure(
@@ -322,18 +597,47 @@ class SchoolRepositoryImpl implements SchoolRepository {
         throw SchoolFailure(switch (response.statusCode) {
           401 => 'Phiên đã hết hạn. Vui lòng đăng nhập lại.',
           403 => 'Bạn không có quyền thực hiện thao tác này.',
+          404 => 'Không tìm thấy dữ liệu. Kiểm tra mã hoặc tải lại danh sách.',
+          409
+              when operation == SchoolOperation.reviseMonthlyReport &&
+                  _errorCode(response.body) == 'UNCHANGED_INPUTS' =>
+            'Dữ liệu nguồn chưa thay đổi. Chưa tạo bản mới.',
           409 =>
             'Dữ liệu vừa thay đổi hoặc đã tồn tại. Tải lại trước khi thao tác.',
+          422 when operation == SchoolOperation.approveMonthlyReport =>
+            switch (_errorCode(response.body)) {
+              'REPORT_SOURCE_INCOMPLETE' =>
+                'Báo cáo thiếu dữ liệu nguồn. Kiểm tra phiếu nguồn trước khi phê duyệt.',
+              'REPORT_NUTRITION_INCOMPLETE' =>
+                'Báo cáo thiếu dữ liệu dinh dưỡng.',
+              _ =>
+                'Báo cáo thiếu dữ liệu cần thiết. Kiểm tra các mục chưa đầy đủ.',
+            },
           400 || 422 => _businessError(response.body),
+          413 => 'Ảnh vượt quá 10 MB.',
           429 => 'Thao tác quá nhanh. Vui lòng chờ và thử lại.',
           _ => 'Máy chủ chưa xử lý được yêu cầu. Vui lòng thử lại.',
         }, status: response.statusCode);
+      }
+      if (imageRequest || reportMime != null) {
+        return SchoolResult(
+          summary: SchoolRecord({}),
+          records: [],
+          bytes: response.bodyBytes,
+        );
       }
       if (response.statusCode == 204 || response.body.isEmpty) {
         if (route.method == 'GET') {
           throw const FormatException();
         }
         return SchoolResult(summary: SchoolRecord({}), records: []);
+      }
+      if (operation == SchoolOperation.auditExport ||
+          operation == SchoolOperation.estimateCsv) {
+        return SchoolResult(
+          summary: SchoolRecord({'csv': utf8.decode(response.bodyBytes)}),
+          records: [],
+        );
       }
       final Object? data = jsonDecode(utf8.decode(response.bodyBytes));
       if (arrayOperations.contains(operation) && data is! List ||
@@ -346,7 +650,23 @@ class SchoolRepositoryImpl implements SchoolRepository {
           records: data.map(_record).toList(),
         );
       }
-      final summary = _record(data);
+      var summary = _record(data);
+      if (operation == SchoolOperation.reportLineage) {
+        final rawSource = summary.text('sourceJson');
+        Object? source;
+        if (rawSource.length <= 100000) {
+          try {
+            source = jsonDecode(rawSource);
+          } on FormatException {
+            /* Keep report metadata readable. */
+          }
+        }
+        summary = SchoolRecord({
+          ...summary.fields,
+          'source': source,
+          'sourceUnavailable': source == null,
+        });
+      }
       if (pagedOperations.contains(operation) &&
           (summary['items'] is! List<Object?> ||
               summary['total'] is! int ||
@@ -384,16 +704,71 @@ class SchoolRepositoryImpl implements SchoolRepository {
     }
   }
 
+  static Future<http.Response> _readBoundedFile(
+    http.StreamedResponse response,
+    Set<String> acceptedTypes,
+    int limit,
+  ) async {
+    final successful = response.statusCode >= 200 && response.statusCode < 300;
+    final contentType = response.headers['content-type']?.split(';').first;
+    final maxBytes = successful ? limit : 16384;
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream) {
+      if (bytes.length + chunk.length > maxBytes) throw const FormatException();
+      bytes.add(chunk);
+    }
+    if (successful && (bytes.isEmpty || !acceptedTypes.contains(contentType))) {
+      throw const FormatException();
+    }
+    return http.Response.bytes(
+      bytes.takeBytes(),
+      response.statusCode,
+      headers: response.headers,
+    );
+  }
+
   static SchoolRecord _record(Object? value) {
     if (value is! Map<String, dynamic>) throw const FormatException();
     return SchoolRecord(Map<String, Object?>.from(value));
   }
 
+  static String? _errorCode(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map && decoded['code'] is String
+          ? decoded['code'] as String
+          : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   static String _businessError(String body) {
     try {
       final Object? json = jsonDecode(body);
-      if (json is Map<String, dynamic> && json['message'] is String) {
-        final message = json['message'] as String;
+      if (json is Map<String, dynamic> &&
+          json['code'] == 'NUTRIENT_DATA_MISSING') {
+        final missing = json['missingIngredients'];
+        final names = missing is List
+            ? missing
+                  .whereType<Map<String, dynamic>>()
+                  .take(5)
+                  .map((item) => item['name'])
+                  .whereType<String>()
+                  .map(
+                    (name) =>
+                        name.length > 80 ? '${name.substring(0, 80)}…' : name,
+                  )
+                  .join(', ')
+            : '';
+        return 'Chưa có dữ liệu dinh dưỡng phù hợp${names.isEmpty ? '.' : ': $names.'} Cập nhật nguyên liệu hoặc chọn lại thời điểm đối chiếu.';
+      }
+      if (json is Map<String, dynamic> && json['code'] == 'VALIDATION_ERROR') {
+        return 'Thông tin chưa hợp lệ. Kiểm tra tên, định lượng, đơn vị và dữ liệu dinh dưỡng.';
+      }
+      if (json is Map<String, dynamic> &&
+          (json['message'] is String || json['detail'] is String)) {
+        final message = (json['message'] ?? json['detail']) as String;
         if (message.length <= 500) return message;
       }
     } catch (_) {

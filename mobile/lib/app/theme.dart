@@ -1,318 +1,223 @@
 import 'package:flutter/material.dart';
+import '../core/presentation/meal_widgets.dart';
 
-abstract final class MealTraceColors {
-  static const ink = Color(0xFF26334A);
-  static const muted = Color(0xFF647086);
-  static const cream = Color(0xFFF0E6DB);
-  static const surface = Color(0xFFF7EEE4);
-  static const appBar = Color(0xFFEAE2F2);
-  static const border = Color(0xFFDDD0C0);
-  static const coral = Color(0xFFAD4231);
-  static const coralLight = Color(0xFFFFE1D5);
-  static const coralAccent = Color(0xFFED7963);
-  static const violet = Color(0xFF62469B);
-  static const violetLight = Color(0xFFE8DDFF);
-  static const violetMuted = Color(0xFF594B77);
-  static const mint = Color(0xFFBFF0DB);
-  static const teal = Color(0xFF166957);
-  static const error = Color(0xFF9D333B);
-
-  static const darkInk = Color(0xFFF4F2F8);
-  static const darkMuted = Color(0xFFAAA8B8);
-  static const darkCanvas = Color(0xFF0F0F14);
-  static const darkSurface = Color(0xFF13131A);
-  static const darkAppBar = Color(0xFF13131A);
-  static const darkBorder = Color(0xFF2C2C38);
-  static const darkCoral = Color(0xFFC0392B);
-  static const darkCoralAccent = Color(0xFFFF9A86);
-  static const darkCoralContainer = Color(0xFF48231F);
-  static const darkViolet = Color(0xFF8A2BE2);
-  static const darkVioletContainer = Color(0xFF302142);
-  static const darkMint = Color(0xFF10B981);
-  static const darkMintInk = Color(0xFFA7F3D0);
-  static const darkTeal = Color(0xFF15372D);
-  static const darkError = Color(0xFFFF8A80);
-
-  static const mealTile = Color(0xFFF7E0D6);
-  static const mealTileInk = Color(0xFF9D4335);
-  static const absenceTile = Color(0xFFEAE2F5);
-  static const absenceTileInk = Color(0xFF62469B);
-  static const peopleTile = Color(0xFFDDEDE3);
-  static const peopleTileInk = Color(0xFF28634F);
-  static const accountTile = Color(0xFFE5E4F4);
-  static const accountTileInk = Color(0xFF4F5788);
-  static const calendarTile = Color(0xFFF4E9C8);
-  static const calendarTileInk = Color(0xFF80601E);
-
-  static const darkMealTile = Color(0xFF2A181A);
-  static const darkMealTileInk = Color(0xFFFF9A86);
-  static const darkAbsenceTile = Color(0xFF302142);
-  static const darkAbsenceTileInk = Color(0xFFD8C8FF);
-  static const darkPeopleTile = Color(0xFF132A1E);
-  static const darkPeopleTileInk = Color(0xFFA7F3D0);
-  static const darkAccountTile = Color(0xFF282531);
-  static const darkAccountTileInk = Color(0xFFC8CCFF);
-  static const darkCalendarTile = Color(0xFF3D3829);
-  static const darkCalendarTileInk = Color(0xFFFFE39B);
-}
-
-final mealTraceTheme = buildMealTraceTheme();
-final mealTraceDarkTheme = buildMealTraceTheme(dark: true);
-
-ThemeData buildMealTraceTheme({bool dark = false}) {
-  final canvas = dark ? MealTraceColors.darkCanvas : MealTraceColors.cream;
-  final surface = dark ? MealTraceColors.darkSurface : MealTraceColors.surface;
-  final appBar = dark ? MealTraceColors.darkAppBar : MealTraceColors.appBar;
-  final ink = dark ? MealTraceColors.darkInk : MealTraceColors.ink;
-  final muted = dark ? MealTraceColors.darkMuted : MealTraceColors.muted;
-  final border = dark ? MealTraceColors.darkBorder : MealTraceColors.border;
-  final primary = dark ? MealTraceColors.darkCoral : MealTraceColors.coral;
-  const onPrimary = Colors.white;
-  final primaryContainer = dark
-      ? MealTraceColors.darkCoralContainer
-      : MealTraceColors.coralLight;
-  final secondary = dark ? MealTraceColors.darkViolet : MealTraceColors.violet;
-  final secondaryContainer = dark
-      ? MealTraceColors.darkVioletContainer
-      : MealTraceColors.violetLight;
-  final tertiary = dark ? MealTraceColors.darkMint : MealTraceColors.teal;
-  final tertiaryContainer = dark
-      ? MealTraceColors.darkTeal
-      : MealTraceColors.mint;
-
-  final inputRadius = BorderRadius.circular(dark ? 16 : 12);
-
-  return ThemeData(
-    useMaterial3: true,
-    brightness: dark ? Brightness.dark : Brightness.light,
-    colorScheme:
-        ColorScheme.fromSeed(
-          seedColor: MealTraceColors.coral,
-          brightness: dark ? Brightness.dark : Brightness.light,
-        ).copyWith(
-          primary: primary,
-          onPrimary: dark ? Colors.white : onPrimary,
-          primaryContainer: primaryContainer,
-          onPrimaryContainer: dark
-              ? MealTraceColors.coralLight
-              : MealTraceColors.ink,
-          secondary: secondary,
-          onSecondary: Colors.white,
-          secondaryContainer: secondaryContainer,
-          onSecondaryContainer: dark
-              ? MealTraceColors.darkInk
-              : MealTraceColors.violetMuted,
-          tertiary: tertiary,
-          onTertiary: dark ? const Color(0xFF06251B) : Colors.white,
-          tertiaryContainer: tertiaryContainer,
-          onTertiaryContainer: dark
-              ? MealTraceColors.darkMintInk
-              : MealTraceColors.teal,
-          surface: surface,
-          onSurface: ink,
-          surfaceContainerLowest: canvas,
-          surfaceContainerLow: dark
-              ? const Color(0xFF17171F)
-              : const Color(0xFFECE3F2),
-          surfaceContainer: dark
-              ? const Color(0xFF1E1E28)
-              : const Color(0xFFF2E8DD),
-          surfaceContainerHigh: dark
-              ? const Color(0xFF252530)
-              : const Color(0xFFE7DBCE),
-          onSurfaceVariant: muted,
-          outline: dark ? const Color(0xFF454552) : const Color(0xFFD8CCBE),
-          outlineVariant: border,
-          error: dark ? MealTraceColors.darkError : MealTraceColors.error,
-          onError: dark ? const Color(0xFF690005) : Colors.white,
-        ),
-    scaffoldBackgroundColor: canvas,
-    appBarTheme: AppBarTheme(
-      centerTitle: false,
-      backgroundColor: appBar,
-      foregroundColor: ink,
-      iconTheme: IconThemeData(color: secondary),
-      actionsIconTheme: IconThemeData(color: secondary),
-      titleTextStyle: TextStyle(
-        color: ink,
-        fontSize: 20,
-        fontWeight: FontWeight.w800,
-      ),
-      scrolledUnderElevation: 0,
-      surfaceTintColor: Colors.transparent,
-    ),
-    navigationBarTheme: NavigationBarThemeData(
-      height: 72,
-      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      backgroundColor: dark ? const Color(0xFF17171F) : const Color(0xFFE8DFF0),
-      indicatorColor: secondaryContainer,
-      surfaceTintColor: Colors.transparent,
-      iconTheme: WidgetStateProperty.resolveWith<IconThemeData?>((states) {
-        final selected = states.contains(WidgetState.selected);
-        return IconThemeData(color: selected ? secondary : muted);
-      }),
-      labelTextStyle: WidgetStateProperty.resolveWith<TextStyle?>((states) {
-        final selected = states.contains(WidgetState.selected);
-        return TextStyle(
-          color: selected ? secondary : muted,
-          fontSize: 12,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-        );
-      }),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        backgroundColor: primary,
-        foregroundColor: onPrimary,
-        minimumSize: const Size(44, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(dark ? 14 : 12),
-        ),
-      ),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: secondary,
-        side: BorderSide(
-          color: dark ? const Color(0xFF5A4B6C) : const Color(0xFFD5C8E5),
-        ),
-        minimumSize: const Size(44, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    ),
-    textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        foregroundColor: secondary,
-        textStyle: const TextStyle(fontWeight: FontWeight.w700),
-      ),
-    ),
-    cardTheme: CardThemeData(
-      color: dark ? const Color(0xFF1E1E28) : surface,
-      elevation: dark ? 0 : 1,
-      shadowColor: dark ? Colors.transparent : const Color(0x1260503B),
-      surfaceTintColor: Colors.transparent,
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(dark ? 18 : 20),
-        side: BorderSide(color: border),
-      ),
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      border: OutlineInputBorder(borderRadius: inputRadius),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: inputRadius,
-        borderSide: BorderSide(color: border),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: inputRadius,
-        borderSide: BorderSide(color: secondary, width: 1.5),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: inputRadius,
-        borderSide: BorderSide(
-          color: dark ? MealTraceColors.darkError : MealTraceColors.error,
-        ),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: inputRadius,
-        borderSide: BorderSide(
-          color: dark ? MealTraceColors.darkError : MealTraceColors.error,
-          width: 1.5,
-        ),
-      ),
-      filled: true,
-      fillColor: dark ? const Color(0xFF1A1A23) : const Color(0xFFF1E7DC),
-    ),
-    bottomSheetTheme: BottomSheetThemeData(
-      showDragHandle: true,
-      backgroundColor: surface,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-    ),
-    progressIndicatorTheme: ProgressIndicatorThemeData(color: primary),
-    dividerColor: border,
-  );
-}
-
-ThemeData buildParentDarkTheme(ThemeData base) {
-  const canvas = Color(0xFF0F0F14);
-  const surface = Color(0xFF13131A);
-  const card = Color(0xFF1E1E28);
-  const border = Color(0xFF2C2C38);
-  const violet = Color(0xFF8A2BE2);
-  const green = Color(0xFF10B981);
-  final scheme = base.colorScheme.copyWith(
-    brightness: Brightness.dark,
-    primary: const Color(0xFFC0392B),
+final mealTraceTheme = ThemeData(
+  useMaterial3: true,
+  fontFamily: 'Roboto',
+  colorScheme: ColorScheme.fromSeed(seedColor: MealColors.primary).copyWith(
+    primary: MealColors.primary,
     onPrimary: Colors.white,
-    primaryContainer: const Color(0xFF48231F),
-    onPrimaryContainer: const Color(0xFFFFDAD2),
-    secondary: violet,
-    onSecondary: Colors.white,
-    secondaryContainer: const Color(0xFF302142),
-    onSecondaryContainer: const Color(0xFFE2D3FF),
-    tertiary: green,
-    onTertiary: const Color(0xFF06251B),
-    tertiaryContainer: const Color(0xFF15372D),
-    onTertiaryContainer: const Color(0xFFA7F3D0),
-    surface: surface,
-    onSurface: const Color(0xFFF4F2F8),
-    surfaceContainerLowest: canvas,
-    surfaceContainerLow: const Color(0xFF17171F),
-    surfaceContainer: card,
-    surfaceContainerHigh: const Color(0xFF252530),
-    onSurfaceVariant: const Color(0xFFAAA8B8),
-    outline: const Color(0xFF454552),
-    outlineVariant: border,
-  );
-  final inputBorder = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(16),
-    borderSide: const BorderSide(color: border),
-  );
-  return base.copyWith(
+    surface: Colors.white,
+    onSurface: MealColors.ink,
+    onSurfaceVariant: MealColors.muted,
+    outlineVariant: MealColors.border,
+    primaryContainer: MealColors.lavender,
+    secondaryContainer: MealColors.lavender,
+    onSecondaryContainer: MealColors.primary,
+  ),
+  scaffoldBackgroundColor: MealColors.background,
+  textTheme: ThemeData.light().textTheme
+      .apply(bodyColor: MealColors.ink, displayColor: MealColors.ink)
+      .copyWith(
+        titleLarge: const TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 21,
+          fontWeight: FontWeight.w800,
+          height: 1.3,
+          letterSpacing: -.4,
+        ),
+        titleMedium: const TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          height: 1.4,
+        ),
+        titleSmall: const TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          height: 1.4,
+        ),
+        bodyLarge: const TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 16,
+          height: 1.5,
+        ),
+        bodyMedium: const TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 14,
+          height: 1.5,
+        ),
+        bodySmall: const TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 12,
+          height: 1.5,
+        ),
+        labelLarge: const TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          height: 1.3,
+        ),
+      ),
+  appBarTheme: const AppBarTheme(
+    centerTitle: false,
+    backgroundColor: MealColors.background,
+    foregroundColor: MealColors.ink,
+    scrolledUnderElevation: 0,
+    elevation: 0,
+    toolbarHeight: 68,
+    titleTextStyle: TextStyle(
+      fontFamily: 'Roboto',
+      fontSize: 20,
+      fontWeight: FontWeight.w800,
+      color: MealColors.ink,
+    ),
+  ),
+  navigationBarTheme: NavigationBarThemeData(
+    height: 76,
+    backgroundColor: Colors.white,
+    indicatorColor: MealColors.lavender,
+    elevation: 0,
+    labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+    labelTextStyle: WidgetStateProperty.resolveWith(
+      (states) => TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 11,
+        fontWeight: states.contains(WidgetState.selected)
+            ? FontWeight.w800
+            : FontWeight.w500,
+        color: states.contains(WidgetState.selected)
+            ? MealColors.primary
+            : MealColors.muted,
+      ),
+    ),
+  ),
+  bottomSheetTheme: const BottomSheetThemeData(
+    showDragHandle: true,
+    backgroundColor: Colors.white,
+    dragHandleColor: MealColors.border,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+  ),
+  filledButtonTheme: FilledButtonThemeData(
+    style: FilledButton.styleFrom(
+      minimumSize: const Size(48, 52),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      textStyle: const TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 14,
+        fontWeight: FontWeight.w700,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+    ),
+  ),
+  outlinedButtonTheme: OutlinedButtonThemeData(
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      side: const BorderSide(color: Color(0xFFDED4EC)),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+    ),
+  ),
+  textButtonTheme: TextButtonThemeData(
+    style: TextButton.styleFrom(
+      minimumSize: const Size(48, 44),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    ),
+  ),
+  floatingActionButtonTheme: FloatingActionButtonThemeData(
+    backgroundColor: MealColors.primary,
+    foregroundColor: Colors.white,
+    elevation: 3,
+    focusElevation: 3,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    extendedTextStyle: const TextStyle(
+      fontFamily: 'Roboto',
+      fontWeight: FontWeight.w700,
+      fontSize: 14,
+    ),
+  ),
+  cardTheme: CardThemeData(
+    color: Colors.white,
+    elevation: 0,
+    margin: const EdgeInsets.symmetric(vertical: 7),
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(22),
+      side: const BorderSide(color: MealColors.border),
+    ),
+  ),
+  inputDecorationTheme: InputDecorationTheme(
+    filled: true,
+    fillColor: Colors.white,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+    labelStyle: const TextStyle(
+      fontFamily: 'Roboto',
+      color: MealColors.muted,
+      fontSize: 14,
+    ),
+    hintStyle: const TextStyle(
+      fontFamily: 'Roboto',
+      color: MealColors.muted,
+      fontSize: 14,
+    ),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(15),
+      borderSide: const BorderSide(color: MealColors.border),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(15),
+      borderSide: const BorderSide(color: MealColors.border),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(15),
+      borderSide: const BorderSide(color: MealColors.primary, width: 1.5),
+    ),
+  ),
+  listTileTheme: const ListTileThemeData(
+    contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+    iconColor: MealColors.muted,
+  ),
+  dividerTheme: const DividerThemeData(
+    color: MealColors.border,
+    thickness: 1,
+    space: 1,
+  ),
+  expansionTileTheme: const ExpansionTileThemeData(
+    shape: Border(),
+    collapsedShape: Border(),
+    iconColor: MealColors.primary,
+    collapsedIconColor: MealColors.muted,
+    tilePadding: EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+  ),
+  dialogTheme: DialogThemeData(
+    backgroundColor: Colors.white,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+  ),
+  snackBarTheme: SnackBarThemeData(
+    behavior: SnackBarBehavior.floating,
+    backgroundColor: MealColors.ink,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    contentTextStyle: const TextStyle(
+      fontFamily: 'Roboto',
+      color: Colors.white,
+      fontSize: 14,
+    ),
+  ),
+  progressIndicatorTheme: const ProgressIndicatorThemeData(
+    color: MealColors.primary,
+    linearTrackColor: MealColors.lavender,
+  ),
+);
+
+final mealTraceDarkTheme = ThemeData(
+  useMaterial3: true,
+  fontFamily: 'Roboto',
+  brightness: Brightness.dark,
+  colorScheme: ColorScheme.fromSeed(
+    seedColor: MealColors.primary,
     brightness: Brightness.dark,
-    colorScheme: scheme,
-    scaffoldBackgroundColor: canvas,
-    appBarTheme: base.appBarTheme.copyWith(
-      backgroundColor: surface,
-      foregroundColor: scheme.onSurface,
-      iconTheme: const IconThemeData(color: Color(0xFFBBA2FF)),
-      actionsIconTheme: const IconThemeData(color: Color(0xFFBBA2FF)),
-      titleTextStyle: base.textTheme.titleLarge?.copyWith(
-        color: scheme.onSurface,
-        fontWeight: FontWeight.w800,
-      ),
-    ),
-    cardTheme: base.cardTheme.copyWith(
-      color: card,
-      elevation: 0,
-      shadowColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: border),
-      ),
-    ),
-    inputDecorationTheme: base.inputDecorationTheme.copyWith(
-      filled: true,
-      fillColor: const Color(0xFF1A1A23),
-      border: inputBorder,
-      enabledBorder: inputBorder,
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: violet, width: 1.5),
-      ),
-    ),
-    floatingActionButtonTheme: base.floatingActionButtonTheme.copyWith(
-      backgroundColor: const Color(0xFFC0392B),
-      foregroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-    ),
-  );
-}
+  ),
+);

@@ -62,11 +62,21 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        expect(
+          repo.calls.last.operation,
+          SchoolOperation.reviewableParentLinks,
+        );
+        expect(repo.calls.last.input['status'], 'PENDING');
+        expect(find.text('Nguyễn An'), findsWidgets);
         await tester.tap(find.text('Lớp phụ trách'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('A3 · 2026-2027').last);
         await tester.pumpAndSettle();
         expect(repo.calls.last.input['classId'], schoolId);
+        if (find.text('Chọn yêu cầu trên trang').evaluate().isEmpty) {
+          await tester.tap(find.byTooltip('Thao tác'));
+          await tester.pumpAndSettle();
+        }
         await tester.tap(find.text('Chọn yêu cầu trên trang'));
         await tester.pumpAndSettle();
         final first = find.byType(CheckboxListTile).first;

@@ -1,7 +1,12 @@
 class AuthFailure implements Exception {
-  const AuthFailure(this.message, {this.unauthorized = false});
+  const AuthFailure(
+    this.message, {
+    this.unauthorized = false,
+    this.networkUnavailable = false,
+  });
   final String message;
   final bool unauthorized;
+  final bool networkUnavailable;
 }
 
 class CurrentUser {
