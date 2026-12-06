@@ -31,7 +31,8 @@ public sealed class ReportDraftMigratedPostgresTests
     private static readonly DateOnly Day = new(2026, 12, 1);
     private static readonly DateTimeOffset At = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
     private static DateOnly ActiveGrantExpiresOn() => SchoolTime.Today(DateTimeOffset.UtcNow).AddDays(30);
-    private static DateOnly ExpiredGrantExpiresOn() => SchoolTime.Today(DateTimeOffset.UtcNow).AddDays(-1);
+    // Use -2 days so ExpiresOn is strictly before both SchoolTime.Today (UTC+7) and DateTime.UtcNow (UTC) across 00:00-06:59 UTC+7.
+    private static DateOnly ExpiredGrantExpiresOn() => SchoolTime.Today(DateTimeOffset.UtcNow).AddDays(-2);
     private sealed class Barrier : DbCommandInterceptor
     {
         private TaskCompletionSource<bool> _seen = new(TaskCreationOptions.RunContinuationsAsynchronously);
