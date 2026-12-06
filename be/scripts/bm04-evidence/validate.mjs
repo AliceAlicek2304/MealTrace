@@ -8,20 +8,26 @@ import { readTrx } from './trx.mjs'
 
 const defaultMapping = fileURLToPath(new URL('./mapping.json', import.meta.url))
 const workflows = [
-  ['WF-01', 'Đạt', 5, 4, [1, 2, 4]],
-  ['WF-02', 'Hùng', 5, 4, [1, 2, 3, 4, 5]],
-  ['WF-03', 'Nam', 4, 3, [1, 2]],
-  ['WF-04', 'Nam', 4, 4, [1, 3, 4]],
-  ['WF-05', 'Cường', 6, 4, [1, 2, 5, 6]],
-  ['WF-06', 'Bảo', 6, 5, [1, 2, 4, 5]],
+  ['WF-01', 'Đạt', 5, 4, [1, 2, 4], [2, 4]],
+  ['WF-02', 'Hùng', 5, 4, [1, 2, 3, 4, 5], [1, 3, 4]],
+  ['WF-03', 'Nam', 4, 3, [1, 2], [2]],
+  ['WF-04', 'Nam', 4, 4, [1, 3, 4], [2, 3, 4]],
+  ['WF-05', 'Cường', 6, 4, [1, 2, 5, 6], [1, 3, 4]],
+  ['WF-06', 'Bảo', 6, 5, [1, 2, 4, 5], [1, 2, 3, 4, 5]],
 ]
 const caseIds = new Map()
 const demoIds = new Map()
-for (const [workflow, owner, count, ciCount, mainStoryCases] of workflows) {
+for (const [workflow, owner, count, ciCount, mainStoryCases, postgresCases] of workflows) {
   const number = workflow.slice(3)
   for (let index = 1; index <= count; index++) {
     const id = `W${number}-${String(index).padStart(2, '0')}`
-    caseIds.set(id, { workflow, owner, requiredInCi: index <= ciCount, mainPath: mainStoryCases.includes(index) })
+    caseIds.set(id, {
+      workflow,
+      owner,
+      requiredInCi: index <= ciCount,
+      mainPath: mainStoryCases.includes(index),
+      requiresPostgres: postgresCases.includes(index),
+    })
   }
   demoIds.set(`DS-${number}a`, { workflow, owner, kind: 'main' })
   demoIds.set(`DS-${number}b`, { workflow, owner, kind: 'exception' })
@@ -29,6 +35,13 @@ for (const [workflow, owner, count, ciCount, mainStoryCases] of workflows) {
 
 const statuses = ['VERIFIED', 'MISSING', 'BLOCKED', 'FAILED', 'SKIPPED', 'MANUAL_DEVICE_REQUIRED']
 const outcomes = new Set(['PASSED', 'FAILED', 'SKIPPED', 'BLOCKED'])
+const allowedBackings = new Set(['postgres', 'sqlite', 'fake', 'frontend', 'mobile'])
+const allowedBackingsByJob = new Map([
+  ['backend', new Set(['postgres', 'sqlite', 'fake'])],
+  ['frontend', new Set(['frontend'])],
+  ['mobile', new Set(['mobile'])],
+])
+const allowedReleaseEvents = new Set(['push', 'workflow_dispatch', 'release', 'pull_request'])
 const shaPattern = /^(?!0{40}$)[a-f0-9]{40}$/
 const isText = value => typeof value === 'string' && value.trim().length > 0
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -74,12 +87,19 @@ function validateMapping(mapping) {
   for (const [id, expected] of caseIds) {
     const row = cases.get(id)
     checkFields(row, ['id', 'workflow', 'owner', 'description', 'requirements', 'mandatoryMainPath',
-      'ci', 'evidenceSource', 'mappingState', 'tests'], id)
+      'ci', 'evidenceSource', 'mappingState', 'requiresPostgres', 'tests'], id)
     const device = id === 'W05-05' || id === 'W05-06'
     requireValid(row.workflow === expected.workflow && row.owner === expected.owner &&
       isText(row.description) && isText(row.requirements) &&
       typeof row.mandatoryMainPath === 'boolean' && typeof row.ci === 'boolean',
     `Invalid case mapping for ${id}`)
+    if (Object.hasOwn(row, 'requiresPostgres')) {
+      requireValid(typeof row.requiresPostgres === 'boolean', `Invalid requiresPostgres flag for ${id}`)
+      requireValid(!row.requiresPostgres || row.ci, `Non-CI case ${id} cannot require PostgreSQL CI`)
+    }
+    requireValid(!expected.requiresPostgres || row.requiresPostgres === true,
+      `Missing requiresPostgres designation for ${id}`)
+    const requiresPostgres = expected.requiresPostgres || row.requiresPostgres === true
     requireValid((!device || !row.ci) && (!expected.requiredInCi || row.ci) &&
       row.evidenceSource === (device ? 'device' : row.ci ? 'ci' : 'manual'),
     `Invalid CI designation or evidence source for ${id}`)
@@ -88,7 +108,23 @@ function validateMapping(mapping) {
       `Invalid mapping state for ${id}`)
     requireValid(Array.isArray(row.tests) && row.tests.every(test =>
       isObject(test) && isText(test.job) && isText(test.identity)), `Invalid test identities for ${id}`)
-    for (const test of row.tests) checkFields(test, ['job', 'identity'], id)
+    for (const test of row.tests) {
+      checkFields(test, ['job', 'identity', 'backing'], id)
+      if (Object.hasOwn(test, 'backing')) {
+        requireValid(allowedBackings.has(test.backing), `Invalid test backing for ${id}`)
+        const allowedForJob = allowedBackingsByJob.get(test.job)
+        if (allowedForJob) {
+          requireValid(allowedForJob.has(test.backing),
+            `Incompatible test backing ${test.backing} for job ${test.job} in ${id}`)
+        }
+      }
+    }
+    requireValid(!requiresPostgres || row.mappingState !== 'confirmed' ||
+      row.tests.some(test => test.job === 'backend' && test.backing === 'postgres'),
+    `PostgreSQL-required case ${id} cannot be confirmed without a backend postgres-backed test`)
+    requireValid(!requiresPostgres || row.tests.length === 0 ||
+      row.tests.some(test => test.job === 'backend'),
+    `PostgreSQL-required case ${id} must map at least one backend test`)
     requireValid(new Set(row.tests.map(testKey)).size === row.tests.length &&
       (row.mappingState !== 'confirmed' || row.tests.length > 0), `Missing or duplicate test identities for ${id}`)
   }
@@ -280,10 +316,28 @@ async function collectEvidence(manifestPath, releaseSha, sample, mapping) {
       requireValid(isObject(run) && isText(run.provenance) && isText(run.path), 'Invalid CI run descriptor')
       const provenance = await load(run.provenance)
       checkBinding(provenance, releaseSha, sample, run.provenance)
-      const { job, runId, runAttempt, format, artifactSha256, source } = provenance
+      checkFields(provenance, ['version', 'sample', 'releaseSha', 'job', 'runId', 'runAttempt',
+        'format', 'artifactSha256', 'source', 'eventName', 'checkoutSha'], run.provenance)
+      const { job, runId, runAttempt, format, artifactSha256, source, eventName, checkoutSha } = provenance
       requireValid([job, runId, source].every(isText) && Number.isSafeInteger(runAttempt) && runAttempt > 0 &&
         ['trx', 'ci-results-v1'].includes(format) && /^[a-f0-9]{64}$/.test(artifactSha256),
       `Invalid run provenance in ${run.provenance}`)
+      if (Object.hasOwn(provenance, 'eventName')) {
+        requireValid(typeof eventName === 'string' && allowedReleaseEvents.has(eventName),
+          `Invalid or disallowed CI eventName in ${run.provenance}`)
+      }
+      if (Object.hasOwn(provenance, 'checkoutSha')) {
+        requireValid(shaPattern.test(checkoutSha ?? '') && checkoutSha === releaseSha,
+          `Checkout SHA mismatch in ${run.provenance}`)
+      }
+      if (!sample) {
+        requireValid(typeof eventName === 'string' && allowedReleaseEvents.has(eventName),
+          `Missing or disallowed CI eventName in ${run.provenance}`)
+        requireValid(eventName !== 'pull_request' || Object.hasOwn(provenance, 'checkoutSha'),
+          `Pull request CI run in ${run.provenance} requires explicit checkoutSha matching releaseSha`)
+        requireValid(!/(?:^|\/)pull\/\d+\/merge\b|refs\/pull\//i.test(source),
+          `Synthetic pull request merge reference in ${run.provenance} is not release SHA provenance`)
+      }
       if (evidence.runs.has(job) || conflictedJobs.has(job)) {
         evidence.runs.delete(job)
         conflictedJobs.add(job)

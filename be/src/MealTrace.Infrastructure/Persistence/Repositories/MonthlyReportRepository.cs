@@ -3,6 +3,7 @@ using System.Text.Json;
 using MealTrace.Application.Abstractions.Repositories;
 using MealTrace.Application.Features.Reports.Draft;
 using MealTrace.Domain.Entities;
+using MealTrace.Domain.Time;
 using Microsoft.EntityFrameworkCore;
 
 namespace MealTrace.Infrastructure.Persistence.Repositories;
@@ -11,6 +12,47 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
     : IMonthlyReportRepository
 {
     private bool Postgres => db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+
+    public async Task<MonthlyReportPage> ListAsync(MonthlyReportListRequest request, CancellationToken ct)
+    {
+        var start = request.PeriodStart?.ToString("yyyy-MM-dd");
+        var end = request.PeriodEnd?.ToString("yyyy-MM-dd");
+        var classId = request.ClassId?.ToString("D");
+        // ScopeJson is stored as text. Filter in SQL before pagination; only the selected page is deserialized.
+        var reports = Postgres
+            ? db.MonthlyReports.FromSqlInterpolated($"""
+                SELECT * FROM "MonthlyReports" WHERE
+                  (CAST({start} AS text) IS NULL OR "ScopeJson"::jsonb->>'PeriodStart' = CAST({start} AS text)) AND
+                  (CAST({end} AS text) IS NULL OR "ScopeJson"::jsonb->>'PeriodEnd' = CAST({end} AS text)) AND
+                  (CAST({classId} AS text) IS NULL OR ("ScopeJson"::jsonb->'ClassIds') ? CAST({classId} AS text))
+                """)
+            : db.MonthlyReports.FromSqlInterpolated($"""
+                SELECT * FROM "MonthlyReports" WHERE
+                  ({start} IS NULL OR json_extract("ScopeJson", '$.PeriodStart') = {start}) AND
+                  ({end} IS NULL OR json_extract("ScopeJson", '$.PeriodEnd') = {end}) AND
+                  ({classId} IS NULL OR EXISTS (
+                      SELECT 1 FROM json_each("ScopeJson", '$.ClassIds') WHERE value = {classId}))
+                """);
+        var current = reports.AsNoTracking().Select(report => new
+        {
+            report.Id, report.ScopeJson, report.CurrentVersion, report.CreatedAt,
+            State = report.State == "APPROVED" ? "APPROVED" :
+                db.MonthlyReportDraftEvents.Any(e => e.MonthlyReportId == report.Id &&
+                    e.Version == report.CurrentVersion && e.Kind == "REJECTED") ? "REJECTED" : "DRAFT"
+        });
+        if (request.State is not null) current = current.Where(x => x.State == request.State);
+        var total = await current.CountAsync(ct);
+        var page = await current.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
+            .Skip((request.Page - 1) * request.PageSize).Take(request.PageSize).ToListAsync(ct);
+        var items = page.Select(x =>
+        {
+            var scope = JsonSerializer.Deserialize<ReportDraftRequest>(x.ScopeJson)
+                ?? throw new InvalidOperationException("Stored monthly report scope missing.");
+            return new MonthlyReportSummary(x.Id, scope.PeriodStart, scope.PeriodEnd,
+                scope.ClassIds, scope.MealTypes, x.CurrentVersion, x.State, x.CreatedAt);
+        }).ToArray();
+        return new(items, total, request.Page, request.PageSize);
+    }
 
     public async Task<MonthlyReportView> CreateAsync(MonthlyReportCreateRequest request, string actor, CancellationToken ct)
     {
@@ -114,12 +156,8 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
             request.Reason.Length > 2000 || request.ValidAt == default || request.KnownAt == default ||
             request.ValidAt > request.KnownAt || request.KnownAt > DateTimeOffset.UtcNow)
             throw new ArgumentException("Expected version, approved hash, validAt, knownAt and reason are required.");
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        if (Postgres)
-            await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"Classes\", \"MealDays\", \"PortionSettlements\", " +
-                "\"Servings\", \"ServingVersions\", \"ServedDishes\", \"IngredientUses\", " +
-                "\"SourceAllocations\", \"IngredientVersions\", \"IngredientSourceEntries\", " +
-                "\"IngredientSourceEntryVersions\", \"SupplierRevisions\" IN SHARE MODE", ct);
+        await using var tx = await db.Database.BeginTransactionAsync(
+            Postgres ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable, ct);
         var report = await db.MonthlyReports.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct)
             ?? throw new KeyNotFoundException("Monthly report not found.");
         if (report.State != "APPROVED" || report.CurrentVersion != request.ExpectedVersion)
@@ -133,6 +171,11 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
             throw new InvalidOperationException("Approved monthly report hash mismatch.");
         var approved = JsonSerializer.Deserialize<MonthlyReportApprovalDocument>(approval.CanonicalPayloadJson)
             ?? throw new InvalidOperationException("Approved document missing.");
+        // The approved projection is the frozen set of included meals. Current temporal Serving
+        // rows can omit a meal, so they cannot establish whether ValidAt covers the full report.
+        var validSchoolDate = SchoolTime.Today(request.ValidAt);
+        if (approved.Payload.Projection.Meals.Any(meal => meal.Date > validSchoolDate))
+            throw new MonthlyReportIncompleteException("HISTORICAL_INPUTS_INCOMPLETE");
         var scope = JsonSerializer.Deserialize<ReportDraftRequest>(report.ScopeJson)
             ?? throw new InvalidOperationException("Stored scope missing.");
         var evidence = await reader.ReadTemporalAsync(scope, request.ValidAt, request.KnownAt, ct);
@@ -142,7 +185,11 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
         if (!approvedKeys.SequenceEqual(recomputedKeys))
             throw new MonthlyReportIncompleteException("HISTORICAL_MEAL_SCOPE_UNAVAILABLE");
         if (payload.CompletenessStatus != "COMPLETE")
+        {
+            if (payload.Issues.Count > 0 && payload.Issues.All(i => i.Code == "STALE_PINNED_SETTLEMENT"))
+                throw new MonthlyReportIncompleteException("HISTORICAL_SETTLEMENT_STALE");
             throw new MonthlyReportIncompleteException("HISTORICAL_INPUTS_INCOMPLETE");
+        }
         var artifactId = Guid.NewGuid();
         var at = DateTimeOffset.UtcNow;
         var document = new MonthlyReportRecomputedDocument(id, artifactId, "RECOMPUTED",
@@ -185,16 +232,37 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
             !request.InputsHash.All(Uri.IsHexDigit) || string.IsNullOrWhiteSpace(request.Reason) ||
             request.Reason.Length > 2000)
             throw new ArgumentException("Expected version, SHA-256 inputs hash, and reason are required.");
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        if (Postgres)
-            await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"Classes\", \"MealDays\", \"PortionSettlements\", " +
-                "\"Servings\", \"ServingVersions\", \"ServedDishes\", \"IngredientUses\", " +
-                "\"SourceAllocations\", \"IngredientVersions\", \"IngredientSourceEntries\", " +
-                "\"IngredientSourceEntryVersions\", \"SupplierRevisions\" IN SHARE MODE", ct);
+        await using var tx = await db.Database.BeginTransactionAsync(
+            Postgres ? IsolationLevel.ReadCommitted : IsolationLevel.Serializable, ct);
         var (report, current) = await GetCurrentAsync(id, request.ExpectedVersion, request.InputsHash, ct,
             lockReport: true);
+        if (await db.MonthlyReports.AsNoTracking().AnyAsync(x =>
+            x.ScopeHash == report.ScopeHash && x.State == "APPROVED" && x.Id != id, ct))
+            throw new MonthlyReportConflictException("SCOPE_ALREADY_APPROVED");
         var scope = JsonSerializer.Deserialize<ReportDraftRequest>(report.ScopeJson)
             ?? throw new InvalidOperationException("Stored scope missing.");
+        if (Postgres)
+        {
+            // Acquire targeted row locks only for MealDays and Servings in scope, ordered by Id to stay
+            // deadlock-free with SettlePortionsAsync and PortionAmendmentService (which lock MealDays first).
+            var lockedDayIds = await db.MealDays.FromSqlInterpolated($"""
+                SELECT * FROM "MealDays"
+                WHERE "Date" >= {scope.PeriodStart} AND "Date" <= {scope.PeriodEnd}
+                  AND "MealType" = ANY({scope.MealTypes})
+                ORDER BY "Id"
+                FOR UPDATE
+                """).AsNoTracking().Select(x => x.Id).ToArrayAsync(ct);
+            if (lockedDayIds.Length > 0)
+            {
+                await db.Servings.FromSqlInterpolated($"""
+                    SELECT * FROM "Servings"
+                    WHERE "MealDayId" = ANY({lockedDayIds})
+                      AND "ClassId" = ANY({scope.ClassIds})
+                    ORDER BY "Id"
+                    FOR UPDATE
+                    """).AsNoTracking().Select(x => x.Id).ToListAsync(ct);
+            }
+        }
         var data = await reader.ReadAsync(scope, ct);
         var payload = MonthlyReportCalculator.Calculate(scope, data);
         var liveInputsHash = MonthlyReportCalculator.Hash(MonthlyReportCalculator.CanonicalJson(payload.Projection));
@@ -207,11 +275,13 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
             .SelectMany(x => x.IngredientUses).ToArray();
         if (payload.Projection.Meals.Count == 0 || payload.Projection.Meals.Any(x =>
                 x.Serving is null || x.Serving.Dishes.Count == 0 || x.LatestSettlement is null ||
-                x.PinnedSettlement?.Id != x.LatestSettlement.Id ||
+                x.PinnedSettlement is null ||
                 x.Serving.Dishes.Any(d => d.IngredientUses.Count == 0)) ||
             uses.Any(x => x.SourceStatus != "COMPLETE" || x.Allocations.Count == 0 ||
                 x.Allocations.Any(a => a.Source is null)))
             throw new MonthlyReportIncompleteException("REPORT_SOURCE_INCOMPLETE");
+        if (payload.Projection.Meals.Any(x => x.PinnedSettlement!.Id != x.LatestSettlement!.Id))
+            throw new MonthlyReportIncompleteException("REPORT_SETTLEMENT_STALE");
         if (uses.Any(x => x.NutrientVersionId is null || x.NutrientVersion is null ||
                 x.Nutrition?.Status != "COMPLETE" || x.Nutrition.Kcal is null ||
                 x.Nutrition.ProteinG is null || x.Nutrition.FatG is null || x.Nutrition.CarbG is null) ||
@@ -227,8 +297,17 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
             AlgorithmVersion = payload.AlgorithmVersion, RoundingVersion = rounding,
             CanonicalPayloadJson = json, ApprovedHash = MonthlyReportCalculator.Hash(json),
             ApprovedByUserId = actor, ApprovedAt = at, Reason = request.Reason.Trim() };
-        var changed = await db.MonthlyReports.Where(x => x.Id == id && x.CurrentVersion == current.Version &&
-            x.State == "DRAFT").ExecuteUpdateAsync(s => s.SetProperty(x => x.State, "APPROVED"), ct);
+        int changed;
+        try
+        {
+            changed = await db.MonthlyReports.Where(x => x.Id == id && x.CurrentVersion == current.Version &&
+                x.State == "DRAFT").ExecuteUpdateAsync(s => s.SetProperty(x => x.State, "APPROVED"), ct);
+        }
+        catch (Npgsql.PostgresException ex) when (ex.SqlState == "23505" &&
+            ex.ConstraintName == "IX_MonthlyReports_ScopeHash_Approved")
+        {
+            throw new MonthlyReportConflictException("SCOPE_ALREADY_APPROVED");
+        }
         if (changed != 1) throw new MonthlyReportConflictException("EXPECTED_VERSION_CONFLICT");
         db.MonthlyReportApprovals.Add(approval);
         await db.SaveChangesAsync(ct);
