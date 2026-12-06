@@ -1300,19 +1300,19 @@
   2. As `Inspector I`, call `GET /api/reports/{R1}`, `/trace`, `/csv`, and `/pdf`; verify `SupplierContact` is `null` (`Redacted = true`), secret contact string is absent from JSON/trace/CSV, and headers include `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`.
   3. As `Inspector I`, attempt to read an unscoped Class B report and call admin write routes (`POST /api/admin/reports/drafts`, `GET /api/admin/audit-logs`).
   4. As wrong roles (`Teacher TA`, `Kitchen K`, `Parent PA`), call `/api/reports/{R1}` and `/api/admin/audit-logs`.
-  5. Revoke `Inspector I`'s scope via `DELETE /api/admin/reports/{R1}/inspector-scopes/{scopeId}` and re-read `GET /api/reports/{R1}`; also test an expired `InspectorGrant` (`ExpiresOn < SchoolTime.Today`).
+  5. Revoke `Inspector I`'s scope via `DELETE /api/admin/reports/{R1}/inspector-scopes/{scopeId}` and re-read `GET /api/reports/{R1}`; also test an anonymous request and an expired `InspectorGrant` (`ExpiresOn` strictly before both `SchoolTime.Today` and UTC today, e.g., `SchoolTime.Today - 2 days`).
   6. Verify persisted ingredient/recipe version audit trails on PostgreSQL (`KitchenVersionAuditTests`) and audit export masking/nested redaction/formula safety (`GET /api/admin/audit-logs/export`).
 - **Expected Results (Aligned to Steps):**
   1. Draft scope returns `409 REPORT_NOT_APPROVED`; approved `R1` scope returns `201 Created`; duplicate active scope returns `409 INSPECTOR_SCOPE_ALREADY_ACTIVE`.
   2. All 4 scoped reads return `200 OK`, `SupplierContact` is redacted (`null` / absent), and `no-store` + `nosniff` headers are present.
   3. Unscoped report and admin write/audit routes return `403 Forbidden`.
   4. Wrong roles return `403 Forbidden` (`AUDIT_FORBIDDEN` on `/api/admin/audit-logs`).
-  5. Revocation returns `204 No Content` and subsequent Inspector read returns `403 Forbidden`; expired grant returns `401 Unauthorized`.
+  5. Revocation returns `204 No Content` and subsequent authenticated Inspector read returns `403 Forbidden` (`CanReadAsync` -> `Results.Forbid()`); anonymous request and fully expired `InspectorGrant` (`AuthenticationRegistration.cs:44-45` `OnTokenValidated` failure) return `401 Unauthorized`.
   6. Persisted ingredient/recipe version audits exist on PostgreSQL; audit CSV export masks phones/secrets, redacts nested sensitive fields, and escapes formula payloads without leaking secrets or child data.
 - **Actual API Routes & HTTP Status Codes:**
   - `POST /api/admin/reports/{id}/inspector-scopes` → `201 Created` / `409 REPORT_NOT_APPROVED` / `409 INSPECTOR_SCOPE_ALREADY_ACTIVE`
   - `DELETE /api/admin/reports/{id}/inspector-scopes/{scopeId}` → `204 No Content`
-  - `GET /api/reports/{id}` / `/trace` / `/csv` / `/pdf` → `200 OK` (scoped active) / `403 Forbidden` (unscoped/revoked/wrong role) / `401 Unauthorized` (expired grant)
+  - `GET /api/reports/{id}` / `/trace` / `/csv` / `/pdf` → `200 OK` (scoped active) / `403 Forbidden` (authenticated unscoped/revoked/wrong role via `CanReadAsync`) / `401 Unauthorized` (anonymous or expired `InspectorGrant` rejected by `JwtBearerEvents.OnTokenValidated`)
   - `GET /api/admin/audit-logs` & `/export` → `200 OK` (Admin) / `403 AUDIT_FORBIDDEN` (non-Admin)
 - **Database / State Transitions to Verify:**
   - `"MonthlyReportInspectorScopes"` records `RevokedAt` (never hard-deleted); `"AuditLogs"` preserves persisted ingredient/recipe version history.
@@ -1327,6 +1327,7 @@
 - **Execution Record:** Actual Result: *(blank)* | Execution Date: *(blank)* | Tester: *(blank)* | Defect ID: *(blank)*
 - **Discrepancies & Prerequisites:**
   - **`BLOCKED_BY_REVIEW_OR_POLICY`:** `LD-01` (4 standard roles + scoped `InspectorGrant`) is implemented and dry-run verified, awaiting formal Review 3 reviewer sign-off confirming FR-22/M5 compliance, plus owner (Bảo) mapping confirmation (`TKT-06`).
+  - **Timezone Boundary Discrepancy (`AuthenticationRegistration.cs:44` vs `MonthlyReportReadEndpoints.cs:193`):** Production JWT `OnTokenValidated` checks `ExpiresOn >= DateOnly.FromDateTime(DateTime.UtcNow)` (UTC -> `401 Unauthorized`), whereas `MonthlyReportReadEndpoints.CanReadAsync` checks `ExpiresOn >= SchoolTime.Today(DateTimeOffset.UtcNow)` (UTC+7 -> `403 Forbidden`). During `00:00–06:59 UTC+7` (`17:00–23:59 UTC`), a grant expiring on `SchoolTime.Today - 1` still passes JWT auth and is denied with `403` by `CanReadAsync` instead of `401`. Logged as a known production timezone discrepancy (not modified in this documentation/test PR).
 
 ---
 
