@@ -24,6 +24,7 @@ public static class MonthlyReportDiscoveryEndpoints
                 classId, state, number, size), ct));
         })
         .RequireAuthorization(p => p.RequireRole(RoleNames.Admin))
+        .AddEndpointFilter(ReportDraftEndpoints.ApplySensitiveReportHeadersAsync)
         .WithTags("Monthly report drafts")
         .WithName("ListMonthlyReports")
         .WithSummary("Tìm báo cáo tháng đã lưu")

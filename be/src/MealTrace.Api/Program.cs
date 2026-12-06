@@ -8,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+MonthlyReportPdfExport.EnsureFontResolver();
 if (builder.Environment.IsDevelopment())
 {
     builder.Configuration.AddJsonFile("appsettings.Development.local.json", optional: true, reloadOnChange: false);

@@ -48,7 +48,12 @@ public sealed class MonthlyReportDiscoveryTests
         Assert.Equal(HttpStatusCode.Forbidden,
             (await client.GetAsync("/api/admin/reports")).StatusCode);
         await Authorize(client, users.AdminEmail, users.Password);
-        var empty = await client.GetFromJsonAsync<MonthlyReportPage>("/api/admin/reports");
+        using var emptyResponse = await client.GetAsync("/api/admin/reports");
+        Assert.Equal(HttpStatusCode.OK, emptyResponse.StatusCode);
+        Assert.Equal("no-store, private", emptyResponse.Headers.CacheControl?.ToString());
+        Assert.True(emptyResponse.Headers.TryGetValues("X-Content-Type-Options", out var contentTypeOptions));
+        Assert.Contains("nosniff", contentTypeOptions);
+        var empty = await emptyResponse.Content.ReadFromJsonAsync<MonthlyReportPage>();
         Assert.NotNull(empty);
         Assert.Empty(empty.Items);
         Assert.Equal(0, empty.Total);
