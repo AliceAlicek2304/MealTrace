@@ -27,6 +27,12 @@ function isWithin(root, candidate) {
   return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
+function samePath(left, right) {
+  return process.platform === 'win32'
+    ? left.toLowerCase() === right.toLowerCase()
+    : left === right
+}
+
 export function evaluateCiTrx(records, options = {}) {
   const allowSkipped = new Set(options.allowSkipped ?? DEFAULT_ALLOW_SKIPPED)
   const requirePassed = options.requirePassed ?? DEFAULT_REQUIRE_PASSED
@@ -101,7 +107,7 @@ async function walkTrustedPath(canonicalRoot, parts) {
       throw new Error('TRX path escapes trusted roots (working directory or RUNNER_TEMP)')
     }
   }
-  if (current === canonicalRoot) {
+  if (samePath(current, canonicalRoot)) {
     throw new Error('TRX path escapes trusted roots (working directory or RUNNER_TEMP)')
   }
   return current
@@ -123,15 +129,21 @@ export async function resolveTrustedTrxPath(target, trustedRoots) {
   const validRawRoots = trustedRoots
     .filter(root => typeof root === 'string' && root.trim().length > 0)
     .map(root => resolve(root))
-  const rootPairs = await Promise.all(
-    validRawRoots.map(async rawRoot => ({ rawRoot, canonicalRoot: await realpath(rawRoot) }))
-  )
+  const rootPairs = []
+  for (const rawRoot of validRawRoots) {
+    try {
+      rootPairs.push({ rawRoot, canonicalRoot: await realpath(rawRoot) })
+    } catch (error) {
+      if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') continue
+      throw error
+    }
+  }
   if (rootPairs.length === 0) throw new Error('No valid trusted root directory available')
 
   const resolved = resolve(rootPairs[0].canonicalRoot, target)
   const matched = rootPairs.find(({ rawRoot, canonicalRoot }) =>
-    (resolved !== canonicalRoot && isWithin(canonicalRoot, resolved)) ||
-    (resolved !== rawRoot && isWithin(rawRoot, resolved))
+    (!samePath(resolved, canonicalRoot) && isWithin(canonicalRoot, resolved)) ||
+    (!samePath(resolved, rawRoot) && isWithin(rawRoot, resolved))
   )
   if (!matched) {
     throw new Error('TRX path escapes trusted roots (working directory or RUNNER_TEMP)')
@@ -187,7 +199,7 @@ async function main() {
   // select the approved file without granting access to a different one.
   const configuredTrx = process.env.MEALTRACE_CI_TRX?.trim() || ''
   const approvedTrx = resolve(process.cwd(), configuredTrx || 'backend.trx')
-  if (values.trx && resolve(process.cwd(), values.trx) !== approvedTrx) {
+  if (values.trx && !samePath(resolve(process.cwd(), values.trx), approvedTrx)) {
     throw new Error('--trx must match backend.trx or the operator-configured MEALTRACE_CI_TRX')
   }
 

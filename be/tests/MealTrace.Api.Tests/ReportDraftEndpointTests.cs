@@ -28,6 +28,7 @@ public sealed class ReportDraftEndpointTests
     {
         public string? LastActor { get; private set; }
         public Exception? NextFailure { get; set; }
+        public void ResetActor() => LastActor = null;
 
         public Task<MonthlyReportView> CreateAsync(MonthlyReportCreateRequest request, string actor, CancellationToken ct)
         {
@@ -103,28 +104,44 @@ public sealed class ReportDraftEndpointTests
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         Assert.Equal(adminId.ToString(), stub.LastActor);
 
+        stub.ResetActor();
         stub.NextFailure = new DbUpdateException("Wrapped 40001", FakePostgresException("40001"));
         var draftConflict = await client.PostAsJsonAsync("/api/admin/reports/drafts",
             new MonthlyReportCreateRequest(new(2026, 11, 1), new(2026, 11, 30), [seeded.ClassId], ["Lunch"], Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.Conflict, draftConflict.StatusCode);
+        Assert.Equal(adminId.ToString(), stub.LastActor);
         Assert.Equal("CONCURRENT_DRAFT_WRITE", (await draftConflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
 
+        stub.ResetActor();
+        stub.NextFailure = new DbUpdateException("Wrapped 40001", FakePostgresException("40001"));
+        var reviseConflict = await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/revisions",
+            new MonthlyReportRevisionRequest(1, "Revision concurrency test"));
+        Assert.Equal(HttpStatusCode.Conflict, reviseConflict.StatusCode);
+        Assert.Equal(adminId.ToString(), stub.LastActor);
+        Assert.Equal("CONCURRENT_DRAFT_WRITE", (await reviseConflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        stub.ResetActor();
         stub.NextFailure = new DbUpdateException("Wrapped 40P01", FakePostgresException("40P01"));
         var approveConflict = await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/approve",
             new MonthlyReportApproveRequest(1, new string('a', 64), "Concurrent test"));
         Assert.Equal(HttpStatusCode.Conflict, approveConflict.StatusCode);
+        Assert.Equal(adminId.ToString(), stub.LastActor);
         Assert.Equal("CONCURRENT_REPORT_CHANGE", (await approveConflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
 
+        stub.ResetActor();
         stub.NextFailure = new DbUpdateException("Wrapped 40001", FakePostgresException("40001"));
         var recomputeConflict = await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/recomputations",
             new MonthlyReportRecomputeRequest(1, new string('a', 64), DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow, "Concurrent test"));
         Assert.Equal(HttpStatusCode.Conflict, recomputeConflict.StatusCode);
+        Assert.Equal(adminId.ToString(), stub.LastActor);
         Assert.Equal("CONCURRENT_REPORT_CHANGE", (await recomputeConflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
 
+        stub.ResetActor();
         stub.NextFailure = FakePostgresException("40P01");
         var directDeadlock = await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/reject",
             new MonthlyReportRejectRequest(1, new string('a', 64), "Concurrent deadlock test"));
         Assert.Equal(HttpStatusCode.Conflict, directDeadlock.StatusCode);
+        Assert.Equal(adminId.ToString(), stub.LastActor);
         Assert.Equal("CONCURRENT_DRAFT_WRITE", (await directDeadlock.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
@@ -165,9 +182,24 @@ public sealed class ReportDraftEndpointTests
         Assert.Equal(HttpStatusCode.Unauthorized, create.StatusCode);
         Assert.Null(stub.LastActor);
 
+        var revise = await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/revisions",
+            new MonthlyReportRevisionRequest(1, "Should not run"));
+        Assert.Equal(HttpStatusCode.Unauthorized, revise.StatusCode);
+        Assert.Null(stub.LastActor);
+
+        var reject = await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/reject",
+            new MonthlyReportRejectRequest(1, new string('a', 64), "Should not run"));
+        Assert.Equal(HttpStatusCode.Unauthorized, reject.StatusCode);
+        Assert.Null(stub.LastActor);
+
         var approve = await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/approve",
             new MonthlyReportApproveRequest(1, new string('a', 64), "Should not run"));
         Assert.Equal(HttpStatusCode.Unauthorized, approve.StatusCode);
+        Assert.Null(stub.LastActor);
+
+        var recompute = await client.PostAsJsonAsync($"/api/admin/reports/{Guid.NewGuid()}/recomputations",
+            new MonthlyReportRecomputeRequest(1, new string('a', 64), DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow, "Should not run"));
+        Assert.Equal(HttpStatusCode.Unauthorized, recompute.StatusCode);
         Assert.Null(stub.LastActor);
     }
 

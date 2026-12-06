@@ -8,20 +8,26 @@ import { readTrx } from './trx.mjs'
 
 const defaultMapping = fileURLToPath(new URL('./mapping.json', import.meta.url))
 const workflows = [
-  ['WF-01', 'Đạt', 5, 4, [1, 2, 4]],
-  ['WF-02', 'Hùng', 5, 4, [1, 2, 3, 4, 5]],
-  ['WF-03', 'Nam', 4, 3, [1, 2]],
-  ['WF-04', 'Nam', 4, 4, [1, 3, 4]],
-  ['WF-05', 'Cường', 6, 4, [1, 2, 5, 6]],
-  ['WF-06', 'Bảo', 6, 5, [1, 2, 4, 5]],
+  ['WF-01', 'Đạt', 5, 4, [1, 2, 4], [2, 4]],
+  ['WF-02', 'Hùng', 5, 4, [1, 2, 3, 4, 5], [1, 3, 4]],
+  ['WF-03', 'Nam', 4, 3, [1, 2], [2]],
+  ['WF-04', 'Nam', 4, 4, [1, 3, 4], [2, 3, 4]],
+  ['WF-05', 'Cường', 6, 4, [1, 2, 5, 6], [1, 3, 4]],
+  ['WF-06', 'Bảo', 6, 5, [1, 2, 4, 5], [1, 2, 3, 4, 5]],
 ]
 const caseIds = new Map()
 const demoIds = new Map()
-for (const [workflow, owner, count, ciCount, mainStoryCases] of workflows) {
+for (const [workflow, owner, count, ciCount, mainStoryCases, postgresCases] of workflows) {
   const number = workflow.slice(3)
   for (let index = 1; index <= count; index++) {
     const id = `W${number}-${String(index).padStart(2, '0')}`
-    caseIds.set(id, { workflow, owner, requiredInCi: index <= ciCount, mainPath: mainStoryCases.includes(index) })
+    caseIds.set(id, {
+      workflow,
+      owner,
+      requiredInCi: index <= ciCount,
+      mainPath: mainStoryCases.includes(index),
+      requiresPostgres: postgresCases.includes(index),
+    })
   }
   demoIds.set(`DS-${number}a`, { workflow, owner, kind: 'main' })
   demoIds.set(`DS-${number}b`, { workflow, owner, kind: 'exception' })
@@ -30,6 +36,11 @@ for (const [workflow, owner, count, ciCount, mainStoryCases] of workflows) {
 const statuses = ['VERIFIED', 'MISSING', 'BLOCKED', 'FAILED', 'SKIPPED', 'MANUAL_DEVICE_REQUIRED']
 const outcomes = new Set(['PASSED', 'FAILED', 'SKIPPED', 'BLOCKED'])
 const allowedBackings = new Set(['postgres', 'sqlite', 'fake', 'frontend', 'mobile'])
+const allowedBackingsByJob = new Map([
+  ['backend', new Set(['postgres', 'sqlite', 'fake'])],
+  ['frontend', new Set(['frontend'])],
+  ['mobile', new Set(['mobile'])],
+])
 const allowedReleaseEvents = new Set(['push', 'workflow_dispatch', 'release', 'pull_request'])
 const shaPattern = /^(?!0{40}$)[a-f0-9]{40}$/
 const isText = value => typeof value === 'string' && value.trim().length > 0
@@ -86,6 +97,9 @@ function validateMapping(mapping) {
       requireValid(typeof row.requiresPostgres === 'boolean', `Invalid requiresPostgres flag for ${id}`)
       requireValid(!row.requiresPostgres || row.ci, `Non-CI case ${id} cannot require PostgreSQL CI`)
     }
+    requireValid(!expected.requiresPostgres || row.requiresPostgres === true,
+      `Missing requiresPostgres designation for ${id}`)
+    const requiresPostgres = expected.requiresPostgres || row.requiresPostgres === true
     requireValid((!device || !row.ci) && (!expected.requiredInCi || row.ci) &&
       row.evidenceSource === (device ? 'device' : row.ci ? 'ci' : 'manual'),
     `Invalid CI designation or evidence source for ${id}`)
@@ -98,12 +112,17 @@ function validateMapping(mapping) {
       checkFields(test, ['job', 'identity', 'backing'], id)
       if (Object.hasOwn(test, 'backing')) {
         requireValid(allowedBackings.has(test.backing), `Invalid test backing for ${id}`)
+        const allowedForJob = allowedBackingsByJob.get(test.job)
+        if (allowedForJob) {
+          requireValid(allowedForJob.has(test.backing),
+            `Incompatible test backing ${test.backing} for job ${test.job} in ${id}`)
+        }
       }
     }
-    requireValid(!row.requiresPostgres || row.mappingState !== 'confirmed' ||
+    requireValid(!requiresPostgres || row.mappingState !== 'confirmed' ||
       row.tests.some(test => test.job === 'backend' && test.backing === 'postgres'),
     `PostgreSQL-required case ${id} cannot be confirmed without a backend postgres-backed test`)
-    requireValid(!row.requiresPostgres || row.tests.length === 0 ||
+    requireValid(!requiresPostgres || row.tests.length === 0 ||
       row.tests.some(test => test.job === 'backend'),
     `PostgreSQL-required case ${id} must map at least one backend test`)
     requireValid(new Set(row.tests.map(testKey)).size === row.tests.length &&

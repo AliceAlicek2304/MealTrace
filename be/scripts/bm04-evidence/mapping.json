@@ -625,7 +625,7 @@
         {
           "job": "backend",
           "identity": "MealTrace.Api.Tests.AuditTests.ExportRangeEncodingInjectionMaskingAndNestedRedaction",
-          "backing": "sqlite"
+          "backing": "fake"
         }
       ]
     },

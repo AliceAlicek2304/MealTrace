@@ -610,6 +610,29 @@ test('rejects pull_request merge-commit provenance, missing/unknown eventName an
   })
   report = await ws.run({ sample: false, manifestPath: ws.path('manifest.json') })
   assert.match(report.errors.join(' | '), /Checkout SHA mismatch/)
+
+  for (const mergeSource of [
+    'https://github.com/AliceAlicek2304/MealTrace/actions/runs/99/pull/19/merge',
+    'refs/pull/19/merge',
+  ]) {
+    await ws.write(run.provenance, {
+      version: 1, sample: false, releaseSha, job: 'backend', runId: '101', runAttempt: 1,
+      format: 'ci-results-v1', artifactSha256: digest(payload),
+      source: mergeSource,
+      eventName: 'pull_request', checkoutSha: releaseSha,
+    })
+    report = await ws.run({ sample: false, manifestPath: ws.path('manifest.json') })
+    assert.match(report.errors.join(' | '), /Synthetic pull request merge reference/)
+  }
+
+  await ws.write(run.provenance, {
+    version: 1, sample: false, releaseSha, job: 'backend', runId: '102', runAttempt: 1,
+    format: 'ci-results-v1', artifactSha256: digest(payload),
+    source: 'https://github.com/AliceAlicek2304/MealTrace/actions/runs/102',
+    eventName: 'pull_request', checkoutSha: releaseSha,
+  })
+  report = await ws.run({ sample: false, manifestPath: ws.path('manifest.json') })
+  assert.deepEqual(report.errors, [])
 })
 
 test('enforces requiresPostgres cases to map a postgres-backed backend test before confirmation', async t => {
@@ -622,6 +645,18 @@ test('enforces requiresPostgres cases to map a postgres-backed backend test befo
     await ws.write('mapping.json', mapping)
     await assert.rejects(ws.run({ mappingPath: ws.path('mapping.json') }), /cannot be confirmed without a backend postgres-backed test/)
   }
+  const droppedFlag = structuredClone(original)
+  delete droppedFlag.cases.find(row => row.id === 'W02-01').requiresPostgres
+  await ws.write('mapping.json', droppedFlag)
+  await assert.rejects(ws.run({ mappingPath: ws.path('mapping.json') }), /Missing requiresPostgres designation for W02-01/)
+
+  const badBackingForJob = structuredClone(original)
+  badBackingForJob.cases.find(row => row.id === 'W01-01').tests = [
+    { job: 'backend', identity: 'SAMPLE.mismatch', backing: 'frontend' },
+  ]
+  await ws.write('mapping.json', badBackingForJob)
+  await assert.rejects(ws.run({ mappingPath: ws.path('mapping.json') }), /Incompatible test backing frontend for job backend in W01-01/)
+
   const mapping = structuredClone(original)
   const target = mapping.cases.find(row => row.id === 'W04-02')
   target.requiresPostgres = true
@@ -690,4 +725,20 @@ test('CI TRX gate enforces path confinement, cross-workflow PG tests, minPassed,
   })
   assert.equal(runnerTempResult.status, 1)
   assert.match(runnerTempResult.stderr, /Unexpected skipped CI tests/)
+
+  const missingRunnerTemp = spawnSync(process.execPath, [ciGateCli], {
+    cwd: ws.path('.'), encoding: 'utf8',
+    env: { ...process.env, MEALTRACE_CI_TRX: '', RUNNER_TEMP: ws.path('non-existent-runner-temp') },
+  })
+  assert.equal(missingRunnerTemp.status, 1)
+  assert.match(missingRunnerTemp.stderr, /Unexpected skipped CI tests/)
+
+  if (process.platform === 'win32') {
+    const differentCaseTrx = spawnSync(process.execPath, [ciGateCli, '--trx', 'BACKEND.TRX'], {
+      cwd: ws.path('.'), encoding: 'utf8',
+      env: { ...process.env, MEALTRACE_CI_TRX: '', RUNNER_TEMP: '' },
+    })
+    assert.equal(differentCaseTrx.status, 1)
+    assert.match(differentCaseTrx.stderr, /Unexpected skipped CI tests/)
+  }
 })
