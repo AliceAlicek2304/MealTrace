@@ -1698,4 +1698,131 @@ public sealed class ReportDraftMigratedPostgresTests
             .SelectMany(x => x.IngredientUses).SelectMany(x => x.Allocations),
             x => x.Source?.LotRef == "FUTURE-RECEIPT");
     }
+
+    [PostgresFact]
+    public async Task MonthlyAcceptanceDryRun_ExactRecompute100To110Over1000gAndSupplierContactRedaction()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        const string secretContact = "0901-SECRET-CONTACT";
+        Guid inspectorId;
+        var inspectorEmail = "inspector-redact-" + Guid.NewGuid().ToString("N") + "@test.local";
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var admin = (await manager.FindByEmailAsync(seed.Email))!;
+            var inspector = new ApplicationUser { FullName = "Inspector Redact", UserName = inspectorEmail,
+                Email = inspectorEmail, EmailConfirmed = true };
+            Assert.True((await manager.CreateAsync(inspector, seed.Password)).Succeeded);
+            inspectorId = inspector.Id;
+            db.InspectorGrants.Add(new InspectorGrant { UserId = inspectorId,
+                ExpiresOn = Day.AddDays(30), GrantedById = admin.Id });
+
+            var supplierWithContact = new SupplierRevision
+            {
+                SupplierId = seed.SupplierId, Version = 2, PriorVersionId = seed.SupplierV1,
+                Name = "Contacted Farm", Reference = "ref-contact", Contact = secretContact,
+                RecordedAt = At.AddMinutes(-30)
+            };
+            var sourceWithContact = new IngredientSourceEntryVersion
+            {
+                SourceEntryId = seed.SourceEntryId, Version = 2, PriorVersionId = seed.SourceV1,
+                SupplierRevisionId = supplierWithContact.Id, ReferenceDate = Day,
+                Quantity = 600, Unit = "g", DeliveryRef = "D1-C", LotRef = "L1-C",
+                RecordedAt = At.AddMinutes(-20)
+            };
+            var v2 = new ServingVersion
+            {
+                ServingId = seed.ServingId, Version = 2, PriorVersionId = seed.ServingV1,
+                MenuVersionId = seed.MenuVersionId, SettlementId = seed.SettlementV1,
+                SnapshotToken = new string('C', 64), ResponsibleStaffId = "staff-text",
+                CorrectionReason = "1000g complete serving with supplier contact",
+                RecordedAt = At.AddMinutes(-10)
+            };
+            var dish = new ServedDish
+            {
+                ServingVersionId = v2.Id, PlannedRecipeVersionId = seed.PlannedRecipeId,
+                ActualRecipeVersionId = seed.ActualRecipeId, ServedPortions = 20
+            };
+            var use = new IngredientUse
+            {
+                ServedDishId = dish.Id, IngredientId = seed.IngredientId,
+                NutrientVersionId = seed.NutrientVersionId, Quantity = 1000m, Unit = "g", WeightBasis = "gross"
+            };
+            db.AddRange(supplierWithContact, sourceWithContact, v2, dish, use,
+                new SourceAllocation { IngredientUseId = use.Id, SourceEntryVersionId = sourceWithContact.Id, Quantity = 600m, Unit = "g" },
+                new SourceAllocation { IngredientUseId = use.Id, SourceEntryVersionId = seed.Source2, Quantity = 400m, Unit = "g" });
+            await db.SaveChangesAsync();
+        }
+
+        await Authorize(client, seed.Email, seed.Password);
+        var draft = await CreateMonthlyDraft(client, factory, seed);
+        Assert.Equal("COMPLETE", draft.Payload.CompletenessStatus);
+        Assert.Equal(1000m, draft.Payload.Totals.Kcal.UnroundedTotalIfKnown);
+        var approveRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+            new MonthlyReportApproveRequest(1, draft.InputsHash, "Approve 1000g baseline"));
+        Assert.Equal(HttpStatusCode.OK, approveRes.StatusCode);
+        var approved = (await approveRes.Content.ReadFromJsonAsync<MonthlyReportApprovedView>())!;
+        Assert.Equal(1000m, approved.Document.Payload.Totals.Kcal.UnroundedTotalIfKnown);
+        var approvedBeforeJson = await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved");
+        Assert.Contains(secretContact, approvedBeforeJson);
+
+        var grantRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/inspector-scopes",
+            new MonthlyReportReadEndpoints.InspectorScopeRequest(inspectorId, seed.ClassA, Day, Day));
+        Assert.Equal(HttpStatusCode.Created, grantRes.StatusCode);
+
+        await Authorize(client, inspectorEmail, seed.Password);
+        var scopedRead = await client.GetAsync($"/api/reports/{draft.Id}");
+        Assert.Equal(HttpStatusCode.OK, scopedRead.StatusCode);
+        Assert.Contains("no-store", scopedRead.Headers.CacheControl?.ToString() ?? "");
+        Assert.Equal("nosniff", Assert.Single(scopedRead.Headers.GetValues("X-Content-Type-Options")));
+        var scopedText = await scopedRead.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(secretContact, scopedText);
+        var scopedReport = JsonSerializer.Deserialize<MonthlyReportReadEndpoints.ScopedMonthlyReportResponse>(
+            scopedText, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.True(scopedReport.Redacted);
+        Assert.All(scopedReport.Payload.Projection.Meals.Single().Serving!.Dishes
+            .SelectMany(d => d.IngredientUses).SelectMany(u => u.Allocations),
+            a => Assert.Null(a.Source!.SupplierContact));
+
+        var traceRes = await client.GetAsync($"/api/reports/{draft.Id}/trace");
+        Assert.Equal(HttpStatusCode.OK, traceRes.StatusCode);
+        Assert.Contains("no-store", traceRes.Headers.CacheControl?.ToString() ?? "");
+        Assert.Equal("nosniff", Assert.Single(traceRes.Headers.GetValues("X-Content-Type-Options")));
+        Assert.DoesNotContain(secretContact, await traceRes.Content.ReadAsStringAsync());
+
+        var csvRes = await client.GetAsync($"/api/reports/{draft.Id}/csv");
+        Assert.Equal(HttpStatusCode.OK, csvRes.StatusCode);
+        Assert.Contains("no-store", csvRes.Headers.CacheControl?.ToString() ?? "");
+        Assert.Equal("nosniff", Assert.Single(csvRes.Headers.GetValues("X-Content-Type-Options")));
+        Assert.DoesNotContain(secretContact, Encoding.UTF8.GetString(await csvRes.Content.ReadAsByteArrayAsync()));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            db.IngredientVersions.Add(new IngredientVersion
+            {
+                IngredientId = seed.IngredientId, Version = 2,
+                EnergyKcalPer100G = 110m, ProteinGPer100G = 10m, FatGPer100G = 5m, CarbGPer100G = 2m,
+                EdibleFraction = 1m, EffectiveFrom = At.AddDays(-1),
+                SupersedesId = seed.NutrientVersionId
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await Authorize(client, seed.Email, seed.Password);
+        var recomputeRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/recomputations",
+            new MonthlyReportRecomputeRequest(1, approved.ApprovedHash,
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Nutrient 100->110 over 1000g"));
+        Assert.Equal(HttpStatusCode.Created, recomputeRes.StatusCode);
+        var recomputed = (await recomputeRes.Content.ReadFromJsonAsync<MonthlyReportRecomputedView>())!;
+        var kcalDelta = Assert.Single(recomputed.Document.Comparison.NutrientDeltas, x => x.Nutrient == "kcal");
+        Assert.Equal(1000m, kcalDelta.Approved);
+        Assert.Equal(1100m, kcalDelta.Recomputed);
+        Assert.Equal(100m, kcalDelta.Delta);
+        Assert.Equal(approvedBeforeJson, await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved"));
+    }
 }
