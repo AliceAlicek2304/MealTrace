@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using MealTrace.Application.Abstractions.Repositories;
 using MealTrace.Application.Dtos.Kitchen;
 using MealTrace.Application.Dtos.Meals;
 using MealTrace.Application.Features.Reports.Draft;
@@ -1471,14 +1472,60 @@ public sealed class ReportDraftMigratedPostgresTests
         Assert.Equal(HttpStatusCode.OK, approvedRes.StatusCode);
         var approved = (await approvedRes.Content.ReadFromJsonAsync<MonthlyReportApprovedView>())!;
 
+        var recomputeUrl = $"/api/admin/reports/{draft.Id}/recomputations";
+        var knownAt = new DateTimeOffset(2026, 11, 21, 10, 0, 0, TimeSpan.FromHours(7));
+        var beforeLastMeal = new MonthlyReportRecomputeRequest(1, approved.ApprovedHash,
+            new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.FromHours(7)), knownAt,
+            "Mid-month scope must fail closed");
+        async Task AssertRejectedWithoutArtifact(MonthlyReportRecomputeRequest request)
+        {
+            var response = await client.PostAsJsonAsync(recomputeUrl, request);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("HISTORICAL_INPUTS_INCOMPLETE", body.GetProperty("code").GetString());
+            using var verifyScope = factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            Assert.Equal(0, await verifyDb.MonthlyReportRecomputations.CountAsync(x => x.MonthlyReportId == draft.Id));
+        }
+
+        Assert.Equal(new[] { nov1, nov20 }, approved.Document.Payload.Projection.Meals.Select(x => x.Date).Order().ToArray());
+        await AssertRejectedWithoutArtifact(beforeLastMeal);
+
+        // A current temporal read now omits Nov 20, but the approved projection still requires it.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            await db.MealDays.Where(x => x.Date == nov20 && x.MealType == mealType)
+                .ExecuteUpdateAsync(x => x.SetProperty(day => day.IsCancelled, true));
+            var current = await scope.ServiceProvider.GetRequiredService<IReportDraftReadRepository>()
+                .ReadAsync(approved.Document.Payload.Projection.Scope, CancellationToken.None);
+            Assert.Equal(new[] { nov1 }, current.Days.Select(x => x.Date).ToArray());
+            Assert.DoesNotContain(current.Servings, x => x.MealDayId == approved.Document.Payload.Projection.Meals
+                .Single(m => m.Date == nov20).MealDayId);
+        }
+        await AssertRejectedWithoutArtifact(beforeLastMeal with
+        {
+            ValidAt = new DateTimeOffset(2026, 11, 19, 23, 59, 0, TimeSpan.FromHours(7))
+        });
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            await db.MealDays.Where(x => x.Date == nov20 && x.MealType == mealType)
+                .ExecuteUpdateAsync(x => x.SetProperty(day => day.IsCancelled, false));
+        }
+
         // 02:00 UTC+7 on 2026-11-20 is 2026-11-19T19:00:00Z (previous UTC day).
         // Must NOT fail with HISTORICAL_SOURCE_NOT_VALID_AT, and must pick nutV1 for Nov 1 and nutV2 for Nov 20.
         var validAt = new DateTimeOffset(2026, 11, 20, 2, 0, 0, TimeSpan.FromHours(7));
-        var knownAt = new DateTimeOffset(2026, 11, 21, 10, 0, 0, TimeSpan.FromHours(7));
-        var recomputeRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/recomputations",
+        var recomputeRes = await client.PostAsJsonAsync(recomputeUrl,
             new MonthlyReportRecomputeRequest(1, approved.ApprovedHash, validAt, knownAt, "UTC+7 multi-date check"));
         Assert.Equal(HttpStatusCode.Created, recomputeRes.StatusCode);
         var recomputed = (await recomputeRes.Content.ReadFromJsonAsync<MonthlyReportRecomputedView>())!;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            Assert.Equal(1, await db.MonthlyReportRecomputations.CountAsync(x => x.MonthlyReportId == draft.Id));
+        }
         var m1 = recomputed.Document.Payload.Projection.Meals.Single(m => m.Date == nov1);
         var m2 = recomputed.Document.Payload.Projection.Meals.Single(m => m.Date == nov20);
         Assert.Equal(nutV1Id, m1.Serving!.Dishes[0].IngredientUses[0].NutrientVersionId);

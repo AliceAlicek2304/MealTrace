@@ -3,6 +3,7 @@ using System.Text.Json;
 using MealTrace.Application.Abstractions.Repositories;
 using MealTrace.Application.Features.Reports.Draft;
 using MealTrace.Domain.Entities;
+using MealTrace.Domain.Time;
 using Microsoft.EntityFrameworkCore;
 
 namespace MealTrace.Infrastructure.Persistence.Repositories;
@@ -129,6 +130,11 @@ internal sealed class MonthlyReportRepository(MealTraceDbContext db, IReportDraf
             throw new InvalidOperationException("Approved monthly report hash mismatch.");
         var approved = JsonSerializer.Deserialize<MonthlyReportApprovalDocument>(approval.CanonicalPayloadJson)
             ?? throw new InvalidOperationException("Approved document missing.");
+        // The approved projection is the frozen set of included meals. Current temporal Serving
+        // rows can omit a meal, so they cannot establish whether ValidAt covers the full report.
+        var validSchoolDate = SchoolTime.Today(request.ValidAt);
+        if (approved.Payload.Projection.Meals.Any(meal => meal.Date > validSchoolDate))
+            throw new MonthlyReportIncompleteException("HISTORICAL_INPUTS_INCOMPLETE");
         var scope = JsonSerializer.Deserialize<ReportDraftRequest>(report.ScopeJson)
             ?? throw new InvalidOperationException("Stored scope missing.");
         var evidence = await reader.ReadTemporalAsync(scope, request.ValidAt, request.KnownAt, ct);
