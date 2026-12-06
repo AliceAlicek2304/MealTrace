@@ -130,6 +130,11 @@
       "tests": [
         {
           "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenMenuAndEstimatePostgresTests.MenuLifecycleDraftSubmitRejectResubmitPublishPreservesHistoryOnPostgreSql",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
           "identity": "MealTrace.Api.Tests.KitchenBe1Tests.MenuVersionsFollowDraftSubmitReviewPublishAndKeepRejectedHistory",
           "backing": "fake"
         },
@@ -206,6 +211,11 @@
       "evidenceSource": "ci",
       "mappingState": "unresolved",
       "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenMenuAndEstimatePostgresTests.IngredientEstimateUsesLatestPortionsRejectsUnpublishedAndStaleTokensAndSanitizesCsvOnPostgreSql",
+          "backing": "postgres"
+        },
         {
           "job": "backend",
           "identity": "MealTrace.Api.Tests.KitchenBe1Tests.EstimateUsesLatestClassCountsRejectsStaleTokensAndNeverChangesAfterwards",
