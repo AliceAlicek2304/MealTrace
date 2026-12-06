@@ -49,11 +49,14 @@ All staging seed data must be **100% synthetic** (no real children, no faces in 
 - **S1 — Identity & Enrollment (WF-01):**
   - Academic year `2026-2027`; `Class A` (`Lớp Mầm A`, 20 enrolled children including `Child CA`, initially **unlinked** at start of `DS-01a`) and `Class B` (`Lớp Chồi B`, 10 enrolled children).
   - Valid XLSX fixture (new students) + invalid/duplicate XLSX fixture (missing required columns / duplicate code) for `W01-04`.
-- **S2 — Meal Operations & Settlement (WF-03, WF-04):**
-  - Meal date `D` (e.g., `2026-11-19`, SchoolTime UTC+7): 3 meal types (`Breakfast` cutoff `D-1 21:00+07:00`, `Lunch` cutoff `D 07:00+07:00`, `Snack` cutoff `D 07:00+07:00`).
-  - Initial settled counts: `Class A = 18` (2 absences before cutoff), `Class B = 10` → initial total `28`.
-  - Post-cutoff amendment on Class A (`+2` → `A-v2 = 20`) → latest total `30` (never history sum `48`).
-  - 1 cancelled `MealDay` (must never settle) + 1 student transferred from Class A to Class B at `07:15+07:00` (after cutoff, before delayed worker recovery).
+- **S2 — Meal Operations & Settlement (Split into two distinct fixtures to avoid contradicting `W03-04` recovery):**
+  - **`S2-WF03-RECOVERY` (UNSETTLED fixture for `W03-04` / `DS-03a` / `DS-03b` — isolated disposable PostgreSQL 18 harness only):**
+    - Active meal date `D` (e.g., `2026-11-19`, SchoolTime UTC+7): 3 **unsettled** `MealDays` (`Breakfast` cutoff `2026-11-18 21:00+07:00`, `Lunch` cutoff `2026-11-19 07:00+07:00`, `Snack` cutoff `2026-11-19 07:00+07:00`). All 3 MUST start with `SettledAt IS NULL` and **zero** `PortionSettlements` rows.
+    - Cancelled `MealDay` placed on a **separate date `D+1` (`2026-11-20`, `MealType = 'Breakfast'`, `IsCancelled = true`, `CutoffAt = 2026-11-19 21:00+07:00`, `SettledAt IS NULL`)** so it satisfies `UNIQUE("Date", "MealType")` (`MealDayConfiguration.cs:11`) without colliding with `D`'s 3 meal types.
+    - Never count preexisting `PortionSettlements` rows as proof of worker recovery.
+  - **`S2-WF04-SETTLED` (ALREADY-SETTLED fixture for `WF-04` amendments, `DS-04a/b`, and `DS-02a` estimates — separate meal date, e.g., `2026-11-17`):**
+    - Initial settled counts: `Class A = 18` (`Version = 1`), `Class B = 10` (`Version = 1`) → initial total `28`.
+    - Post-cutoff amendment on Class A (`+2` → `A-v2 = 20`) → latest total `30` (never history sum `48`).
 - **S3 — Menu, Nutrition, Sources & Serving (WF-02, WF-05, WF-06):**
   - Ingredient `Egg` (`unit: g`, `ediblePercent: 100`, `100 kcal / 10g protein / 5g fat / 2g carb per 100g`, source label `"SYNTHETIC TEST ONLY"`).
   - Ingredient `Cooking Oil` (`unit: ml`, missing density fixture for `W02-02` negative check; valid `0.92 g/ml` fixture for conversion check).
@@ -109,7 +112,7 @@ Execute in **4 ordered waves** on the single frozen RC SHA:
 | **W03-01** | Nam | CI | RC SHA CI (`backend`) | Run `SchoolTimeTests.{MealSpecificCutoffCalculatesCorrectTimestampsForBreakfastAndDaytimeMeals,ParentChangeAtExactCutoffCannotRewriteDecisionBeforeCutoff}` (+ unknown `mealType` 400 check). | `21:00 D-1` (Breakfast) and `07:00 D` (Lunch/Snack) UTC+7 enforced; before cutoff accepted, exact cutoff denied; unknown meal type `400`. | `backend.trx` + provenance |
 | **W03-02** | Nam | CI (PG) | RC SHA CI (`backend` PG18) | Run `MealSettlementWorkerTests.Worker_DelayedRecovery_AppliesAbsencesBeforeCutoff_AndIgnoresAbsencesAfterCutoff`, `PostgresConcurrencyTests.SimultaneousAbsencesAndSettlementsDoNotDuplicateRows`. | Delayed/restarted/concurrent worker produces exactly 1 original snapshot per class using only before-cutoff decisions. | `backend.trx` + provenance |
 | **W03-03** | Nam | CI | RC SHA CI (`backend`) | Run `MealSettlementWorkerTests.Worker_SkipsCancelledMealDay` (+ scope/range assertions confirmed by Nam). | Teacher wrong class `403`; parent range edit/cancel preserves locked snapshots and updates only future open meals; cancelled meal never settles. | `backend.trx` + provenance |
-| **W03-04** | Nam | Manual *(Blocked by test infra)* | Isolated controllable-clock test harness + disposable PG18 + S2 seed *(Staging uses `TimeProvider.System`)* | Follow §7 isolated controllable-clock harness stop/advance-clock/restart procedure across Breakfast/Lunch/Snack cutoffs (never mutate OS clock or shared DB). | Worker automatically settles all due meals after restart with actor=`system`, accurate counts, and zero manual settlement calls. | `observations.json` + isolated harness worker logs + DB SQL query dump |
+| **W03-04** | Nam | Manual *(Blocked by test infra)* | Isolated controllable-clock test harness + disposable PG18 + **`S2-WF03-RECOVERY`** (unsettled) *(Staging uses `TimeProvider.System`)* | Follow §7 isolated controllable-clock harness procedure (verify pre-restart unsettled state, execute Approach A worker-only pause or Approach B deterministic DB transfer fixture, restart worker across `D` cutoffs + `D+1` cancelled cutoff). | Worker automatically creates 1 initial `Version = 1` settlement per class/meal on `D` (`SettledBy = 'system'`); `D+1` cancelled meal day never settles; zero manual `/settle` calls. | `observations.json` + pre/post SQL dumps + isolated harness worker logs |
 | **W04-01** | Nam | CI | RC SHA CI (`backend`, **confirmed**) | Run `PortionAmendmentTests.{ApprovalCreatesNewVersionPreservesOriginalAndKitchenReadsAppliedTotal,RejectionKeepsCountAndStalePendingRequestCannotBeApproved}`. | Teacher amendment → Admin approve creates v2 & preserves v1; reject preserves counts and blocks stale pending approval. | `backend.trx` + provenance |
 | **W04-02** | Nam | CI (PG) | RC SHA CI (`backend` PG18, **confirmed**) | Run `PortionAmendmentTests.ConcurrentApprovalsOfDifferentRequestsOnSameSourceHaveOneWinner`. | 2 concurrent approvals on same source version → 1 applied, 1 `409`, zero partial/duplicate rows. | `backend.trx` + provenance |
 | **W04-03** | Nam | CI (PG) | RC SHA CI (`backend` PG18, `mobile`) | Run `KitchenSettlementRegressionTests.PostgreSqlNewSettlementVersionMustRequireFreshKitchenAcknowledgement`, `mobile/test/kitchen_settlements_test.dart`. | Amendment changes `snapshotToken` → old ack `409`, new ack `201`, retry returns same ID; Admin ack `403`; old ack retained. | `backend.trx` + `mobile-results.json` + provenance |
@@ -171,35 +174,53 @@ Execute in **4 ordered waves** on the single frozen RC SHA:
 
 ## 7. Worker Restart & Clock-Controlled Recovery Procedure (`W03-04`)
 
-> **Infrastructure Reality Check (BLOCKED_BY_TEST_INFRASTRUCTURE until harness is provisioned):**
-> Current DI registers `TimeProvider.System` (`DependencyInjection.cs`). **The Staging host does NOT currently provide a clock-override endpoint or fake clock.** Do **NOT** modify the OS system clock, shared Development/Staging DB, or shared worker to simulate time.
+> **Infrastructure Reality Check (`BLOCKED_BY_TEST_INFRASTRUCTURE` until isolated harness is provisioned):**
+> Current DI registers `TimeProvider.System` (`DependencyInjection.cs`). **Shared Staging does NOT provide a controllable clock or worker-pause endpoint.** Do **NOT** modify the OS system clock, shared Development/Staging DB, Golden DB, or shared worker to simulate time.
 >
-> **Required Prerequisite:** Provision an **isolated, disposable controllable-clock test harness** (e.g., a dedicated local/CI host instance running the exact RC SHA with an injected test `TimeProvider` against a disposable PostgreSQL 18 database and isolated `MealSettlementWorker`). Until this harness exists, `W03-04` remains **`BLOCKED_BY_TEST_INFRASTRUCTURE`** (within `MANUAL_ONLY`).
+> **Required Prerequisite:** Provision an **isolated, disposable controllable-clock test harness** running the exact RC SHA against a **disposable PostgreSQL 18 database** (31 migrations applied) with an injected controllable `TimeProvider` and explicit control over `MealSettlementWorker` start/stop. Until this harness is implemented, `W03-04` remains **`BLOCKED_BY_TEST_INFRASTRUCTURE`** (within `MANUAL_ONLY`).
 
-Once the isolated controllable-clock harness is available, execute on a **disposable PostgreSQL 18 database** with `S2` seeded (`Breakfast` cutoff `D-1 21:00+07:00`, `Lunch` & `Snack` cutoffs `D 07:00+07:00`, 1 cancelled `MealDay`):
+### 7.1 Preconditions & Pre-Restart Unsettled State (`S2-WF03-RECOVERY`)
+Seed **`S2-WF03-RECOVERY`** (distinct from the already-settled `S2-WF04-SETTLED` fixture) into the disposable PostgreSQL 18 database, recording the exact seeded `MealDay` IDs (`<id_D_breakfast>`, `<id_D_lunch>`, `<id_D_snack>`, `<id_D1_cancelled>`):
+- `D = 2026-11-19`: `Breakfast` (`CutoffAt = 2026-11-18 21:00+07:00`), `Lunch` (`CutoffAt = 2026-11-19 07:00+07:00`), `Snack` (`CutoffAt = 2026-11-19 07:00+07:00`) — all active (`IsCancelled = false`) and **unsettled** (`SettledAt IS NULL`).
+- `D+1 = 2026-11-20`: `Breakfast` (`CutoffAt = 2026-11-19 21:00+07:00`, `IsCancelled = true`, `SettledAt IS NULL`) — separate date avoids violating `UNIQUE("Date", "MealType")` (`MealDayConfiguration.cs:11`).
 
-1. Set the isolated harness clock to `D-1 20:30+07:00`.
-2. As **Parent PA**, submit an absence for **Child CA** on `Breakfast` (`201/200` — before cutoff).
+**Mandatory pre-run SQL assertion (save as `w03-04-pre-db.txt`):**
+```sql
+SELECT md."Id", md."Date", md."MealType", md."IsCancelled", md."CutoffAt", md."SettledAt",
+       COUNT(ps."Id") AS settlement_rows
+FROM "MealDays" md
+LEFT JOIN "PortionSettlements" ps ON ps."MealDayId" = md."Id"
+WHERE md."Id" IN ('<id_D_breakfast>', '<id_D_lunch>', '<id_D_snack>', '<id_D1_cancelled>')
+GROUP BY md."Id", md."Date", md."MealType", md."IsCancelled", md."CutoffAt", md."SettledAt"
+ORDER BY md."Date", md."MealType";
+```
+**Must confirm before proceeding:** Every row has `SettledAt IS NULL` and `settlement_rows = 0`. Never count preexisting settlement rows as proof of worker recovery.
+
+### 7.2 Execution Steps (Choose Approach A or Approach B — Never Claim HTTP Calls While Host Is Stopped)
+1. Start the isolated harness with injected clock set to `2026-11-18 20:30+07:00` (`D-1 20:30+07:00`).
+2. As **Parent PA**, submit an absence for **Child CA** on `D` `Breakfast` (`200/201` — before `21:00` cutoff).
 3. As **Teacher TA**, submit a valid Class A meal exception before cutoff.
-4. **Stop** the isolated harness API / `MealSettlementWorker` process completely (simulate outage/restart). Record stop timestamp in `w03-04-worker.log`.
-5. Advance the isolated harness clock to `D 07:20+07:00` (past all 3 cutoffs: `21:00 D-1` and `07:00 D`).
-6. Record a post-cutoff student transfer timestamped at `D 07:15+07:00` in the isolated harness (must **not** retroactively alter the `07:00` settled snapshot).
-7. **Start** the isolated harness API / `MealSettlementWorker` process. Do **not** call any manual `/settle` endpoint!
-8. Wait 1 worker polling interval (`<= 35s`) and inspect worker logs + isolated DB:
+4. **Pause/stop worker & record post-cutoff `07:15+07:00` transfer (pick one technically consistent mode):**
+   - **Approach A (Recommended — worker-only pause/restart):** Pause/stop **only** `MealSettlementWorker` via the isolated harness while keeping the isolated API host running. Advance the injected `TimeProvider` to `2026-11-19 07:15+07:00`, submit the Class A → Class B student transfer via real HTTP `POST /api/admin/students/{id}/enrollments` (`204 No Content`), then advance the injected clock to `2026-11-19 07:20+07:00` and start `MealSettlementWorker`.
+   - **Approach B (Fallback — full isolated host stop + deterministic DB transfer fixture):** Stop the entire isolated API + worker process, record stop timestamp in `w03-04-worker.log`, and insert a clearly labeled deterministic transfer fixture directly into the disposable PostgreSQL `Enrollments` table (closing the Class A enrollment with `EndDate = '2026-11-19'` and inserting the Class B enrollment with `StartDate = '2026-11-19'`, `EndDate IS NULL`, `RecordedAt = '2026-11-19 07:15:00+07:00'`, respecting `UNIQUE("StudentId") WHERE "EndDate" IS NULL`, `UNIQUE("StudentId", "StartDate")`, and `CK_Enrollment_Dates`). Restart the isolated host with injected clock set to `2026-11-19 07:20+07:00`.
+     - *Boundary note for Approach B:* This proves `MealSettlementWorker` settlement projection against a post-cutoff transfer record, but does **not** independently prove the HTTP enrollment-update workflow (covered separately by `EnrollmentTests` / WF-01). Never claim an HTTP request occurred while the host was stopped.
+5. Do **not** call any manual `/settle` endpoint. Wait 1 worker polling interval (`<= 35s`) for automatic recovery on `D` (`Breakfast`, `Lunch`, `Snack`).
+6. Advance the isolated harness clock to `2026-11-19 21:05+07:00` (past `D+1` cancelled `Breakfast` cutoff `2026-11-19 21:00+07:00`) and wait 1 worker polling interval (`<= 35s`) so the cancelled meal day is genuinely evaluated after its cutoff.
+7. Run the **post-recovery SQL assertion (save as `w03-04-post-db.txt`):**
    ```sql
-   SELECT md."Date", md."MealType", md."IsCancelled", md."SettledAt",
+   SELECT md."Id", md."Date", md."MealType", md."IsCancelled", md."SettledAt",
           ps."ClassName", ps."Version", ps."Count", ps."SettledBy"
    FROM "MealDays" md
    LEFT JOIN "PortionSettlements" ps ON ps."MealDayId" = md."Id"
-   WHERE md."Date" = DATE '2026-11-19'
-   ORDER BY md."MealType", ps."ClassName", ps."Version";
+   WHERE md."Id" IN ('<id_D_breakfast>', '<id_D_lunch>', '<id_D_snack>', '<id_D1_cancelled>')
+   ORDER BY md."Date", md."MealType", ps."ClassName", ps."Version";
    ```
-9. **Verify:**
-   - Breakfast, Lunch, and Snack each have **exactly 1** `Version = 1` settlement per class with `SettledBy = 'system'`.
+8. **Verify:**
+   - `D` (`Breakfast`, `Lunch`, `Snack`) each transitioned from `SettledAt IS NULL` / `0` rows → `SettledAt IS NOT NULL` and **exactly 1** `Version = 1` row per applicable class with `SettledBy = 'system'`.
    - Before-cutoff absence & exception are reflected; post-cutoff `07:15` transfer is excluded from `Version = 1`.
-   - Cancelled `MealDay` has `SettledAt IS NULL` and **0** `PortionSettlements` rows.
-10. Restart the isolated worker a **second time** and verify zero duplicate `PortionSettlements` rows are created.
-11. **Capture Evidence:** Save worker stdout/stderr log (`w03-04-worker.log`) and SQL query output (`w03-04-db.txt`).
+   - `D+1` cancelled `Breakfast` (`<id_D1_cancelled>`) still has `SettledAt IS NULL` and **0** `PortionSettlements` rows even after `2026-11-19 21:05+07:00`.
+9. Restart the isolated worker a **second time** and re-run the SQL query to verify zero duplicate `PortionSettlements` rows are created.
+10. **Capture Evidence:** Save `w03-04-pre-db.txt`, `w03-04-post-db.txt`, and `w03-04-worker.log`.
 
 ---
 
@@ -222,16 +243,19 @@ For each viewport, execute and screenshot:
 
 ### 9.1 3-Year Dataset & NFR-06 Latency Protocol
 - **Approved BM04 NFR-06 Targets:** `Class register <= 5 s` and `monthly report <= 10 s` on a documented 3-year dataset ("Targets pass on stated test dataset. Automated timing in documented environment").
-- **Proposed Measurement Statistic (pending school/reviewer sign-off per P3 §5 `P3-B03`):** BM04 NFR-06 does **not** prescribe `p95` or request count explicitly. The `30 authenticated requests` + `p95` / `max` reporting below is a **proposed test methodology** to be confirmed with the reviewer/school alongside exact dataset counts, hardware specs, and concurrency; do not treat `p95` as silently replacing the approved 5s/10s targets.
+- **Proposed Measurement Statistic (pending school/reviewer sign-off per P3 §5 `P3-B03`):** BM04 NFR-06 does **not** prescribe `p95` or request count explicitly. The `30 requests` + `p95` / `max` reporting below is a **PROPOSED measurement methodology** to be confirmed with the reviewer/school alongside exact dataset counts, hardware specs, and concurrency; do not treat `p95` as silently replacing the approved 5s/10s targets.
 
-1. Provision an isolated Staging PostgreSQL 18 database (`mealtrace_perf_3y`) with all 31 migrations applied.
-2. Seed 3 academic years (`2024-2025`, `2025-2026`, `2026-2027`) with realistic school volume (e.g., `10 classes/year`, `30 students/class`, `200 school days/year × 3 meals`, corresponding settlements, servings, source entries, and audit logs). Record exact `COUNT(*)` per table, concurrency level, and host CPU/RAM/PostgreSQL version in `dataset-3y-manifest.json`.
-3. Warm up the API process (3 warmup requests, excluded from measurement).
-4. Execute **30 authenticated requests** (proposed methodology) for each endpoint, recording `min`, `p50`, `p95`, `max`, and HTTP status:
-   - **Class register (`<= 5.0s` target):** `GET /api/classes/{classId}/students` (and daily meal register read).
-   - **Monthly report generation/preview (`<= 10.0s` target):** `POST /api/report-drafts/preview` and `POST /api/admin/reports/drafts` for a full 1-month scope on the 3-year database.
-5. Verify measured response times satisfy the `<= 5.0s` (class register) and `<= 10.0s` (monthly report) targets under the agreed statistic (proposed: `p95`, also report `max`), with `0` HTTP `5xx` errors.
-6. Export an approved monthly report PDF (`GET /api/reports/{id}/pdf`) and visually inspect all pages:
+1. Provision an isolated disposable PostgreSQL 18 database (`mealtrace_perf_3y`) with all 31 migrations applied, seeded with 3 academic years (`2024-2025`, `2025-2026`, `2026-2027`) — e.g., `10 classes/year`, `30 students/class`, `200 school days/year × 3 meals`, corresponding settlements, servings, source entries, and audit logs. Save a clean baseline dump (`perf-3y-baseline.dump`) and record exact `COUNT(*)` per table, concurrency level (`1` sequential or documented `N`), and host CPU/RAM/PostgreSQL version in `dataset-3y-manifest.json`.
+2. **Separate read-only measurements from write/create measurements** (because `POST /api/admin/reports/drafts` is a **WRITE** endpoint returning `201 Created` that persists rows and would contaminate the DB if repeated blindly):
+   - **Warmup (excluded from statistics):** 3 warmup calls per endpoint (discarded; for draft creation, delete or restore baseline before timed run).
+   - **Benchmark A — Class Register (Read-only, target `<= 5.0s`):** Execute **30 authenticated requests** (proposed) against `GET /api/classes/{classId}/students` (and daily meal register read). Accepted status: `200 OK`.
+   - **Benchmark B — Monthly Report Preview (Read-only, target `<= 10.0s`):** Execute **30 authenticated requests** (proposed) against `POST /api/report-drafts/preview` for a full 1-month scope on `mealtrace_perf_3y`. Accepted status: `200 OK` (zero DB writes).
+   - **Benchmark C — Monthly Report Draft Create (Write, target `<= 10.0s`, non-contaminating):** Execute **30 independent creates** (proposed) against `POST /api/admin/reports/drafts` using a **fresh unique `clientRequestId` UUID** for every request (never silently reuse the same `clientRequestId` to claim 30 independent creates). To prevent 30 accumulated draft rows from distorting latency or causing conflicts:
+     - Either restore `perf-3y-baseline.dump` (or clean disposable benchmark draft rows via isolated DB reset) between batches/runs, **or** use 30 distinct non-overlapping `(periodStart, periodEnd, classId)` scopes across the 3-year dataset and explicitly document the row growth in `w06-06-benchmark.json`.
+     - Accepted status: **`201 Created`** only.
+   - **Error / Conflict / Retry Rules:** Zero client retries during timed requests. Any `409 Conflict`, `422`, `4xx`, or `5xx` is recorded as a **protocol/run failure** (never silently dropped or counted as pass) and must be investigated before re-running on a clean baseline.
+3. Report `min`, `p50`, `p95`, `max`, HTTP status counts, and dataset baseline for Benchmarks A, B, and C in `w06-06-benchmark.json`, verifying the `<= 5.0s` (class register) and `<= 10.0s` (monthly report) targets under the agreed statistic (proposed: `p95`, also reporting `max`).
+4. Export an approved monthly report PDF (`GET /api/reports/{id}/pdf`) and visually inspect all pages:
    - Vietnamese diacritics render cleanly (no tofu/boxes).
    - Tables do not clip or split mid-row awkwardly across pages.
    - Frozen `ApprovedHash`, `AlgorithmVersion`, `RoundingVersion`, lineage receipts, and `RECOMPUTED` comparison table (when applicable) are all present.
@@ -260,13 +284,17 @@ For each viewport, execute and screenshot:
    - Verify zero orphan photo metadata rows (every `ServingPhotos` row resolves to an existing file in `D:\restore-verify-photos`).
 5. Drop `mealtrace_restore_verify` and remove `D:\restore-verify-photos` after capturing `w06-06-restore.log`.
 
-### 9.3 `W06-06` & Defense Readiness Evidence Checklist
-Before marking `W06-06` observed `PASSED` in `observations.json`, verify every item below is attached and hashed:
-- [ ] **All 5 team laptops / owner packs verified:** Đạt (WF-01 / `DS-01a/b`), Hùng (WF-02 / `DS-02a/b`), Nam (WF-03 & WF-04 / `DS-03a/b`, `DS-04a/b`), Cường (WF-05 + Android device / `DS-05a/b`), Bảo (WF-06 / `DS-06a/b`) — each connected to the same RC SHA staging build.
+### 9.3 `W06-06` Backup/Restore Checklist vs. 5-Laptop Demonstration Readiness Checklist
+Keep these two checklists distinct (BM04 does **not** require performing 5 separate database restorations; only 1 independent Staging backup/restore rehearsal is required, alongside demonstration readiness across all 5 workflow owners):
+
+**A. Independent `W06-06` Technical Evidence Checklist (1 rehearsal):**
 - [ ] **31 EF Core migrations verified:** `test-postgres-migrations.ps1` parity log (`0 → 31` == `30 → 31`) + `__EFMigrationsHistory` count = `31` on Staging and restored DB.
 - [ ] **Approved-report hash integrity verified:** Pre-backup and post-restore `ApprovedHash = H1` match across JSON, CSV, and PDF exports.
 - [ ] **Private photo storage consistency verified:** `LocalPhotoStorage` archive restored alongside PostgreSQL; authorized private reads (`200` for linked Parent PA / Admin A; `403` for unlinked Parent PX) verified post-restore.
-- [ ] **3-year benchmark & Vietnamese PDF attached:** `dataset-3y-manifest.json`, `w06-06-benchmark.json`, and inspected `sample-vn.pdf`.
+- [ ] **3-year benchmark & Vietnamese PDF attached:** `dataset-3y-manifest.json`, `w06-06-benchmark.json` (read-only preview vs non-contaminating create separated), and inspected `sample-vn.pdf`.
+
+**B. Five-Laptop Demonstration Readiness & Owner Evidence Packs:**
+- [ ] **All 5 workflow owners ready on the exact RC SHA:** Đạt (WF-01 / `DS-01a/b`), Hùng (WF-02 / `DS-02a/b`), Nam (WF-03 & WF-04 / `DS-03a/b`, `DS-04a/b`), Cường (WF-05 + Android device / `DS-05a/b`), Bảo (WF-06 / `DS-06a/b`).
 
 ---
 
@@ -278,12 +306,12 @@ Every demo must run on **Staging** deployed from the exact **RC SHA** and be rec
 | --- | --- | --- | --- | --- | --- | --- |
 | **DS-01a** | Main | Đạt | S1 (`Child CA` unlinked) | Parent PA registers with valid OTP → signs in → submits link request for `Child CA` → Teacher TA/Admin approves → Parent PA reads `Child CA`. | Role is `Parent` only; pending state cannot read child; approved link records actor/time; `Child CA` returns `200`. | `W01-01`, `W01-02`, `W01-04` |
 | **DS-01b** | Exception | Đạt | S1 | Submit wrong/expired OTP (`400`, no user); reject link with reason (Parent still denied); Teacher TA requests Class B (`403`); cancel/revoke retains history. | Zero privilege escalation via client payload; full link history preserved; cross-class blocked `403`. | `W01-01`, `W01-02`, `W01-03` |
-| **DS-02a** | Main | Hùng | S3 + S2 (`30` portions) | Kitchen K drafts daily menu & views week → submits → Admin A approves & publishes → inspects kcal/macros & approved age-group comparison → creates planning estimate (`100g × 30 = 3000g`) & exports CSV. | Published menu & nutrition snapshot frozen; physical source entries separate from nutrient `SourceRef`; CSV matches `3000g`. | `W02-01..05` |
+| **DS-02a** | Main | Hùng | S3 + `S2-WF04-SETTLED` (`30` portions) | Kitchen K drafts daily menu & views week → submits → Admin A approves & publishes → inspects kcal/macros & approved age-group comparison → creates planning estimate (`100g × 30 = 3000g`) & exports CSV. | Published menu & nutrition snapshot frozen; physical source entries separate from nutrient `SourceRef`; CSV matches `3000g`. | `W02-01..05` |
 | **DS-02b** | Exception | Hùng | S3 | Attempt publish on `ml` recipe missing density or legacy missing macro → `422` listing missing field; Admin rejects with reason; Kitchen creates v2 after fix → submit/approve; unknown age group shows explicit `reference_missing` (never `0`). | Published v1 unchanged by rejected revision; missing data fails closed `422`. | `W02-01`, `W02-02`, `W02-05` |
-| **DS-03a** | Main | Nam | S1 + S2 | Parent PA submits absence before cutoff; Teacher TA records Class A exception; advance staging clock past `21:00 D-1` & `07:00 D`; worker auto-settles; restart worker. | Exact meal-specific cutoffs applied; before-cutoff decisions included; 1 original snapshot/class with actor=`system`; no manual settle button. | `W03-01`, `W03-02` |
-| **DS-03b** | Exception | Nam | S2 | Submit late absence after cutoff; cancel a `MealDay`; transfer child at `07:15` before delayed worker runs; Teacher TA calls Class B (`403`). | Locked decisions unchanged; cancelled meal unsettled; future open meals updated; unauthorized Teacher `403`. | `W03-02`, `W03-03`, `W03-04` |
-| **DS-04a** | Main | Nam | S2 (`A=18, B=10`) | Teacher TA submits justified `+2` amendment for Class A → Admin A approves (`A-v2 = 20`) → Kitchen K views diff (`latest total = 30`) and acknowledges with new `snapshotToken` → retries ack. | `A-v1 = 18` retained; ack records actor/time/latest version; retry returns same ack ID. | `W04-01`, `W04-03`, `W04-04` |
-| **DS-04b** | Exception | Nam | S2 | Run 2 concurrent reviews on same source version (or reject request); Kitchen acks with stale `snapshotToken`; Admin attempts Kitchen ack (`403`). | Concurrent loser `409` / rejected count unchanged; stale ack `409`; Admin ack `403`; total never double-counted as `48`. | `W04-02`, `W04-03`, `W04-04` |
+| **DS-03a** | Main | Nam | S1 + `S2-WF03-RECOVERY` | **On Staging (`TimeProvider.System`):** Parent PA submits absence before future cutoff; Teacher TA records Class A exception. **Time-dependent cutoff & worker recovery (`21:00 D-1` / `07:00 D` auto-settle + restart):** Execute on the **isolated controllable-clock harness (§7)** — do **not** attempt to advance the shared Staging clock. *(Mark time-dependent step `BLOCKED_BY_TEST_INFRASTRUCTURE` until §7 harness is provisioned; never mark `PASSED` without execution.)* | Staging accepts valid before-cutoff inputs; isolated harness proves exact meal-specific cutoffs, 1 initial `Version = 1` snapshot/class with actor=`system`, zero manual settle clicks. | `W03-01`, `W03-02`, `W03-04` |
+| **DS-03b** | Exception | Nam | `S2-WF03-RECOVERY` | **On Staging (`TimeProvider.System`):** Teacher TA calls Class B (`403`); submit late absence against an already-passed cutoff meal (`409`/denied); inspect cancelled meal day (`D+1`). **Delayed-worker recovery after `07:15` transfer:** Execute on the **isolated controllable-clock harness (§7)** via Approach A or Approach B — never advance shared Staging clock. *(Mark unavailable harness step `BLOCKED_BY_TEST_INFRASTRUCTURE`, never `PASSED`.)* | Locked decisions unchanged; cancelled `D+1` meal never settles; unauthorized Teacher `403`; delayed worker excludes `07:15` transfer from `07:00` snapshot. | `W03-02`, `W03-03`, `W03-04` |
+| **DS-04a** | Main | Nam | `S2-WF04-SETTLED` (`A=18, B=10`) | Teacher TA submits justified `+2` amendment for Class A → Admin A approves (`A-v2 = 20`) → Kitchen K views diff (`latest total = 30`) and acknowledges with new `snapshotToken` → retries ack. | `A-v1 = 18` retained; ack records actor/time/latest version; retry returns same ack ID. | `W04-01`, `W04-03`, `W04-04` |
+| **DS-04b** | Exception | Nam | `S2-WF04-SETTLED` | Run 2 concurrent reviews on same source version (or reject request); Kitchen acks with stale `snapshotToken`; Admin attempts Kitchen ack (`403`). | Concurrent loser `409` / rejected count unchanged; stale ack `409`; Admin ack `403`; total never double-counted as `48`. | `W04-02`, `W04-03`, `W04-04` |
 | **DS-05a** | Main | Cường | S3 + S4 | Kitchen K records Class A serving (`20 portions`, `1000g Egg` split `600g Source A + 400g Source B`); captures photo on Android in Airplane Mode → force-kill → relaunch → reconnect → syncs 1 photo; Admin A approves; Parent PA views image bytes. | Actual lineage preserved; `capturedAt` + server `receivedAt` intact; private image bytes visible only to linked Parent PA. | `W05-01`, `W05-02`, `W05-05`, `W05-06` |
 | **DS-05b** | Exception | Cường | S3 + S4 | Simulate lost response & retry upload 3×; send same `clientPhotoId` with altered bytes (`409`); Parent PX & revoked parent request photo (`403`); record serving missing `400g` source. | Single object stored (`200` same ID / `409` hash mismatch); unauthorized guardian `403`; pending/rejected hidden; missing `400g` displays explicit gap. | `W05-03`, `W05-04`, `W05-06` |
 | **DS-06a** | Main | Bảo | S3 + S4 | Admin A generates Class A monthly actual report (`1000 kcal`, `50 kcal/portion`), approves (`H1`), exports **both PDF & CSV**, drills down to 2 dated receipts & responsible staff; grants Inspector I Class A scope → Inspector reads (`200`) and fails admin write (`403`). | Frozen IDs/values/hash `H1`; settled vs actual separated; Inspector scoped read works with `SupplierContact` redacted. | `W06-01`, `W06-02`, `W06-04`, `W06-05` |
@@ -326,7 +354,7 @@ be/artifacts/rc-<shortSha>-<YYYYMMDD>/
 ├── manual/
 │   ├── w01-05-320.png             # + 390, 768, 1440 + w01-05-notes.txt
 │   ├── w02-05-handcalc.pdf        # + API JSON + school reference approval note
-│   ├── w03-04-worker.log          # + w03-04-db.txt
+│   ├── w03-04-worker.log          # + w03-04-pre-db.txt + w03-04-post-db.txt
 │   └── w06-06-benchmark.json      # + dataset-3y-manifest.json + sample-vn.pdf + w06-06-restore.log
 ├── device/
 │   ├── w05-05-device.mp4          # + w05-05-adb.log + w05-05-upload-and-replay.json + w05-05-kitchen-photo-detail.json + w05-05-admin-pending.json
