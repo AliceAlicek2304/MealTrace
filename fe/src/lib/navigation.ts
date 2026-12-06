@@ -9,8 +9,11 @@ const permissions: Record<Page, string[]> = {
   sources: ['ADMIN', 'KITCHEN_STAFF'], menus: ['ADMIN', 'KITCHEN_STAFF'], 'parent-menus': ['PARENT'],
   kitchen: ['ADMIN', 'KITCHEN_STAFF'],
   links: ['ADMIN', 'TEACHER', 'PARENT'], accounts: ['ADMIN'], classes: ['ADMIN', 'TEACHER'], calendar: ['ADMIN'],
+export type Page = 'links' | 'accounts' | 'classes' | 'attendance' | 'calendar' | 'portions' | 'absences' | 'meals' | 'kitchen' | 'profile'
+const permissions: Record<Page, string[]> = {
+  links: ['ADMIN', 'TEACHER', 'PARENT'], accounts: ['ADMIN'], classes: ['ADMIN', 'TEACHER'], attendance: ['TEACHER'], calendar: ['ADMIN'],
   portions: ['ADMIN', 'TEACHER', 'KITCHEN_STAFF'], absences: ['PARENT'],
-  meals: ['ADMIN', 'KITCHEN_STAFF'], profile: [],
+  meals: ['ADMIN', 'KITCHEN_STAFF'], kitchen: ['ADMIN', 'KITCHEN_STAFF'], profile: [],
 }
 export function pageFromHash(): Page | null {
   const [path, query] = window.location.hash.slice(2).split('?', 2)
@@ -25,6 +28,9 @@ export function defaultPage(roles: string[], inspectorAccessUntil?: string | nul
   if (roles.includes('PARENT')) return 'absences'
   if (roles.some(role => ['TEACHER', 'KITCHEN_STAFF'].includes(role))) return 'portions'
   return canOpenPage('reports', roles, inspectorAccessUntil) ? 'reports' : 'profile'
+  if (roles.includes('KITCHEN_STAFF')) return 'kitchen'
+  if (roles.includes('TEACHER')) return 'attendance'
+  return 'profile'
 }
 export function usePageNavigation() {
   const [page, setPage] = useState<Page | null>(pageFromHash)
