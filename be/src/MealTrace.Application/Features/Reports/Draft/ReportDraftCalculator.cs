@@ -62,7 +62,7 @@ public static class ReportDraftCalculator
 
     private static DraftSettlementLine? MapSettlement(MealTrace.Domain.Entities.PortionSettlement? s) =>
         s is null ? null : new DraftSettlementLine(s.Id, s.Version, s.Count, s.KitchenAdjustment, s.SettledBy, s.SettledAt)
-        { CutoffAt = s.CutoffAt, SupersedesId = s.SupersedesId, Reason = s.Reason };
+        { ClassId = s.ClassId, CutoffAt = s.CutoffAt, SupersedesId = s.SupersedesId, Reason = s.Reason };
 
     private static DraftDishLine BuildDish(MealTrace.Domain.Entities.ServedDish dish, IReadOnlyDictionary<Guid, DraftSource> sources,
         IReadOnlyDictionary<Guid, IngredientVersion>? pins)

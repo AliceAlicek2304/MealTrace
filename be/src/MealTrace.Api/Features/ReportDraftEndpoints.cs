@@ -18,12 +18,14 @@ public static class ReportDraftEndpoints
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_DRAFT_SCOPE", detail = ex.Message }); }
         })
         .RequireAuthorization(p => p.RequireRole(RoleNames.Admin))
+        .AddEndpointFilter(ApplySensitiveReportHeadersAsync)
         .WithTags("Report drafts")
         .WithName("PreviewReportDraft")
         .Produces<ReportDraftPreview>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest);
 
         var reports = app.MapGroup("/api/admin/reports").RequireAuthorization(p => p.RequireRole(RoleNames.Admin))
+            .AddEndpointFilter(ApplySensitiveReportHeadersAsync)
             .WithTags("Monthly report drafts");
         reports.MapPost("/drafts", async (MonthlyReportCreateRequest request,
             IMonthlyReportRepository repository, HttpContext http, CancellationToken ct) =>
@@ -84,7 +86,7 @@ public static class ReportDraftEndpoints
             catch (MonthlyReportConflictException ex) { return Results.Conflict(new { code = ex.Code }); }
             catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_DRAFT_WRITE" }); }
-            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when
+            catch (DbUpdateException ex) when
                 (ex.InnerException is Npgsql.PostgresException { SqlState: "23505",
                     ConstraintName: "IX_MonthlyReportDraftEvents_MonthlyReportId_Version_Kind" })
             { return Results.Conflict(new { code = "DRAFT_REJECTED" }); }
@@ -102,8 +104,16 @@ public static class ReportDraftEndpoints
             { return Results.UnprocessableEntity(new { code = ex.Code }); }
             catch (Exception ex) when (IsTransientConcurrencyConflict(ex))
             { return Results.Conflict(new { code = "CONCURRENT_REPORT_CHANGE" }); }
-            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when
-                (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+            catch (DbUpdateException ex) when
+                (ex.InnerException is Npgsql.PostgresException { SqlState: "23505",
+                    ConstraintName: "IX_MonthlyReports_ScopeHash_Approved" })
+            { return Results.Conflict(new { code = "SCOPE_ALREADY_APPROVED" }); }
+            catch (DbUpdateException ex) when
+                (ex.InnerException is Npgsql.PostgresException
+                {
+                    SqlState: "23505",
+                    ConstraintName: "IX_MonthlyReportApprovals_MonthlyReportId" or "IX_MonthlyReportApprovals_DraftVersionId"
+                })
             { return Results.Conflict(new { code = "REPORT_ALREADY_APPROVED" }); }
         }).WithName("ApproveMonthlyReport")
             .Produces<MonthlyReportApprovedView>(StatusCodes.Status200OK);
@@ -115,7 +125,7 @@ public static class ReportDraftEndpoints
             try
             {
                 var result = await repository.RecomputeAsync(id, request, actor, ct);
-                return Results.Created($"/api/reports/{id}/recomputations/{result.Document.ArtifactId}", result);
+                return Results.Created($"/api/reports/{id}?view=recomputed&artifactId={result.Document.ArtifactId:D}", result);
             }
             catch (ArgumentException ex) { return Results.BadRequest(new { code = "INVALID_RECOMPUTATION", detail = ex.Message }); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
@@ -127,6 +137,16 @@ public static class ReportDraftEndpoints
         }).WithName("RecomputeMonthlyReport")
             .Produces<MonthlyReportRecomputedView>(StatusCodes.Status201Created);
         return app;
+    }
+
+    internal static ValueTask<object?> ApplySensitiveReportHeadersAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var headers = context.HttpContext.Response.Headers;
+        headers.CacheControl = "no-store, private";
+        headers.Pragma = "no-cache";
+        headers.XContentTypeOptions = "nosniff";
+        return next(context);
     }
 
     private static bool IsTransientConcurrencyConflict(Exception exception)

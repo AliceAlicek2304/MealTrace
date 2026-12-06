@@ -14,7 +14,10 @@ public sealed record MonthlyReportRecomputeRequest(int ExpectedVersion, string A
 public sealed record MonthlyReportNutrientDelta(string Nutrient, decimal Approved, decimal Recomputed,
     decimal Delta);
 public sealed record MonthlyReportInputDifference(Guid InputId, string Kind, string? ApprovedValue,
-    string? RecomputedValue, string? Reason);
+    string? RecomputedValue, string? Reason)
+{
+    public Guid? ClassId { get; init; }
+}
 public sealed record MonthlyReportComparison(IReadOnlyList<MonthlyReportNutrientDelta> NutrientDeltas,
     IReadOnlyList<MonthlyReportInputDifference> InputDifferences);
 public sealed record MonthlyReportRecomputedDocument(Guid ReportId, Guid ArtifactId, string View,
@@ -69,9 +72,11 @@ public static class MonthlyReportCalculator
                 complete ? Math.Round(known, digits, MidpointRounding.AwayFromZero) : null);
         }
         var missingSettlements = projection.Meals.Count(x => x.LatestSettlement is null);
+        var hasSchoolWideSettlement = projection.Meals.Any(x => x.LatestSettlement is { ClassId: null });
         var missingServings = projection.Meals.Count(x => x.Serving is null);
         var totals = new MonthlyReportTotals(
-            missingSettlements == 0 ? projection.Meals.Sum(x => x.LatestSettlement!.Count) : null,
+            missingSettlements == 0 && !hasSchoolWideSettlement
+                ? projection.Meals.Sum(x => x.LatestSettlement!.Count) : null,
             missingServings == 0 ? projection.Meals.SelectMany(x => x.Serving!.Dishes).Sum(x => x.ServedPortions) : null,
             missingSettlements, missingServings,
             Sum(uses.Select(x => x.Nutrition?.Kcal), 0), Sum(uses.Select(x => x.Nutrition?.ProteinG), 1),
