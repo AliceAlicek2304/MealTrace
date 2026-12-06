@@ -14,6 +14,7 @@ import 'package:mealtrace_mobile/features/school/domain/kitchen_commands.dart';
 import 'package:mealtrace_mobile/features/school/domain/school_models.dart';
 import 'package:mealtrace_mobile/features/school/presentation/kitchen_catalog_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/kitchen_editor_page.dart';
+import 'support/flutter_assets.dart';
 import 'package:mealtrace_mobile/features/school/presentation/recipe_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/report_lookup_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/notification_test_page.dart';
@@ -792,7 +793,7 @@ void main() {
     addTearDown(() => debugDisableShadows = true);
     await tester.runAsync(() async {
       final icons = File(
-        'C:/Flutter/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+        materialIconsFontPath(),
       );
       await (FontLoader('MaterialIcons')
             ..addFont(icons.readAsBytes().then((b) => b.buffer.asByteData())))

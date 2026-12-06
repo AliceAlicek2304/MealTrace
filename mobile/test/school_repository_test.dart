@@ -60,6 +60,9 @@ void main() {
                         'classes': [
                           {'className': 'M1'},
                         ],
+                        'students': [
+                          {'fullName': 'Nguyễn An'},
+                        ],
                         'days': [
                           {'date': schoolToday()},
                         ],

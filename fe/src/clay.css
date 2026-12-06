@@ -525,6 +525,8 @@ h1 { color: #28374e; }
   .operations-filter { padding-inline: 12px; }
   .operations-dish { grid-template-columns: minmax(0, 1fr) auto; }
   .operations-dish > strong { grid-column: 1 / -1; }
+}
+
 /* Teacher roll-call is separate from meal portions. */
 .attendance-page > .lead { max-width: 760px; }
 .attendance-scope-note { display: flex; align-items: flex-start; gap: 8px; width: fit-content; max-width: 100%; margin: -12px 0 20px; padding: 9px 12px; border: 1px solid #eadcb8; border-radius: 12px; background: #fff7df; color: #766032; font-size: 12px; font-weight: 800; line-height: 1.5; }

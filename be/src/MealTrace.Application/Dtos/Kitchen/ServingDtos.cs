@@ -47,7 +47,9 @@ public record ServingResponse(
 public record CreateServingVersionRequest(
     int ExpectedVersion,
     string Reason,
-    List<ServedDishInput> Dishes);
+    List<ServedDishInput> Dishes,
+    Guid? SettlementId = null,
+    string? SnapshotToken = null);
 
 public record ServingDetailResponse(
     Guid Id,

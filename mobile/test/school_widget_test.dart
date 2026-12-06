@@ -14,6 +14,7 @@ import 'package:mealtrace_mobile/features/school/presentation/school_controller.
 import 'package:mealtrace_mobile/features/school/presentation/school_forms.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_form_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_page.dart';
+import 'support/flutter_assets.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_widgets.dart';
 import 'support/auth_fixtures.dart';
 import 'support/school_fixtures.dart';
@@ -456,7 +457,7 @@ void main() {
     size(tester, 390);
     await tester.runAsync(() async {
       final icons = File(
-        'C:/Flutter/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+        materialIconsFontPath(),
       );
       if (await icons.exists()) {
         await (FontLoader('MaterialIcons')..addFont(

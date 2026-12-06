@@ -14,6 +14,7 @@ import 'notification_test_page.dart';
 import 'student_import_history_page.dart';
 import 'parent_link_review_page.dart';
 import 'student_import_page.dart';
+import 'teacher_attendance_page.dart';
 import 'package:flutter/material.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../domain/school_models.dart';
