@@ -1021,6 +1021,10 @@
 - **Test Category:** Offline Reliability, Device E2E, Idempotency
 - **Preconditions:**
   - Physical Android device (record exact Model & Android OS) with RC-SHA Staging APK installed, USB debugging enabled (`adb`), Staging API reachable over Wi-Fi/LTE, `S3` + `S4` seeded (Class A Lunch serving exists).
+  - **Pre-Reconnect Preservation Prerequisite (Replay Sub-Step):** In `mobile/lib/features/school/data/serving_device_store.dart`, `FileServingDeviceStore` stores queued items under `getApplicationSupportDirectory()/serving/<sha256(scope)>/` as `photo-<clientPhotoId>.bin` and `photo-<clientPhotoId>.json`, and `updatePhoto()` **deletes `photo-<clientPhotoId>.bin` immediately when `photo.sync == PhotoSync.synced`**. Therefore, before executing the idempotent replay sub-step, an authorized capture mechanism MUST be provisioned:
+    - **Method A (Debuggable authorized test build):** Verified `adb shell run-as <package_name>` access to copy app-private `photo-<clientPhotoId>.bin` and `photo-<clientPhotoId>.json` **while still offline before reconnect**. *(Do NOT assume `adb run-as` works on non-debuggable release APKs; do NOT root the device or bypass Android sandbox protections.)*
+    - **Method B (Non-debuggable RC release APK):** An explicitly authorized, pre-configured Staging request-capture mechanism (e.g., authorized Staging proxy/ingress capture) that preserves the original uploaded JPEG bytes and metadata JSON during initial synchronization (stripping/redacting all `Authorization` tokens from stored evidence).
+    - **Blocker Rule:** If neither Method A nor Method B is provisioned and approved, mark the replay sub-step **`BLOCKED_BY_TEST_INFRASTRUCTURE`** (do not claim it is executable or invent an app export feature).
 - **Required Accounts & Roles:** `Kitchen K` (`KitchenStaff`), `Admin A` (`Admin`, for pending queue verification).
 - **Exact Synthetic Test Data & Fixture Dependencies:**
   - Physical synthetic food-only dish (no human faces); wall-clock capture time `T_capture` (UTC+7).
@@ -1031,32 +1035,35 @@
   4. Capture a food-only serving photo; record wall-clock `T_capture` (UTC+7) and verify UI shows `Đang chờ đồng bộ (Queued)` with thumbnail and `clientPhotoId`.
   5. **Force-kill** the app (`adb shell am force-stop <package_name>`).
   6. Wait 10 seconds, then **relaunch** the app while still in Airplane Mode; verify thumbnail, `clientPhotoId`, and `capturedAt ≈ T_capture` are still intact.
-  7. **[Physical Android Reconnect & Initial Sync]** Disable **Airplane Mode** and allow the mobile app (`photo_sync_controller.dart`) to sync automatically; capture the initial `POST /api/kitchen/servings/{servingId}/photos` request and response (`201 Created` → record exact `photoId`, `clientPhotoId`, `capturedAt`, `receivedAt >= T_capture`, and the exact uploaded JPEG file + `metadata` JSON).
-  8. **[Authorized Captured-Request Replay Procedure on Staging]** Because the Flutter mobile app marks an uploaded item as synced and does not provide a UI control to re-upload an already-synced photo, execute the idempotent replay using an approved HTTP client (e.g., `curl` or PowerShell `Invoke-WebRequest`) authenticated with `Kitchen K`'s valid Bearer JWT against Staging `POST /api/kitchen/servings/{servingId}/photos`, resending the **exact original multipart payload** (identical `clientPhotoId`, identical JPEG file bytes & SHA-256 hash, identical `metadata` JSON including `capturedAt`, and identical `servingId`). Verify HTTP **`200 OK`** returning the exact same `photoId` and `receivedAt`.
-  9. Verify metadata via `GET /api/kitchen/photos/{photoId}` (`200 OK`), verify 1 pending entry in `GET /api/admin/photos` (`Admin A`), and run read-only Staging SQL `SELECT count(*) FROM "ServingPhotos" WHERE "ClientPhotoId" = '<uuid>';`.
+  7. **[PRE-RECONNECT Preservation — While Still Offline]** Because `FileServingDeviceStore.updatePhoto()` deletes `photo-<clientPhotoId>.bin` as soon as `sync == PhotoSync.synced`, preserve the original queued synthetic food-only JPEG bytes and metadata (`clientPhotoId`, `servingId`, `servingVersionId`, `capturedAt`, `sha256`, `contentType`) **before** reconnecting (Method A: copy `photo-<clientPhotoId>.bin` & `photo-<clientPhotoId>.json` via authorized `adb shell run-as <package_name>` on a debuggable test build) **or** confirm Method B (authorized Staging request-capture mechanism) is armed for the upcoming initial upload on a non-debuggable RC APK. *(Never root the device, never bypass sandbox protections, and never expose Bearer auth tokens in saved evidence.)*
+  8. **[Physical Android Reconnect & Initial Sync]** Disable **Airplane Mode** and allow the mobile app (`photo_sync_controller.dart`) to sync automatically; capture the initial `POST /api/kitchen/servings/{servingId}/photos` response (`201 Created` → record exact `photoId`, `clientPhotoId`, `capturedAt`, `receivedAt >= T_capture`).
+  9. **[Pre-Replay Integrity Check & Authorized Replay on Staging]** Before replaying: compute SHA-256 of the preserved JPEG bytes and verify it equals `sha256` in the queued metadata JSON and the initial upload hash, and confirm `clientPhotoId`, `servingId`, `servingVersionId`, `capturedAt`, and `contentType` match. Using an authenticated `KitchenStaff` HTTP client (`Kitchen K` Bearer JWT, never stored in evidence artifacts) against `POST /api/kitchen/servings/{servingId}/photos`, resend the **identical JPEG bytes** and **identical semantic metadata values** (multipart boundaries need not be byte-for-byte identical) and verify HTTP **`200 OK`** returning the exact same `photoId` and `receivedAt`.
+  10. Verify metadata via `GET /api/kitchen/photos/{photoId}` (`200 OK`), verify 1 pending entry in `GET /api/admin/photos` (`Admin A`), and run read-only Staging SQL `SELECT count(*) FROM "ServingPhotos" WHERE "ClientPhotoId" = '<uuid>';`.
 - **Expected Results (Aligned to Steps):**
   1. Kitchen K opens Class A serving screen cleanly.
   2. Screen recording and `adb logcat` capture full session.
   3. Device is completely offline.
-  4. Photo queues locally with `capturedAt ≈ T_capture`.
+  4. Photo queues locally (`photo-<clientPhotoId>.bin` + `.json`) with `capturedAt ≈ T_capture`.
   5. App process terminates completely.
   6. Relaunched app retains local image file, thumbnail, `clientPhotoId`, and `capturedAt` without loss.
-  7. Reconnect syncs photo (`201 Created`) with `capturedAt ≈ T_capture` and `receivedAt >= T_capture`.
-  8. Replay returns `200 OK` with identical `photoId` and `receivedAt`.
-  9. `GET /api/kitchen/photos/{photoId}` returns `200 OK`, Admin pending list shows exactly `1` entry, and Staging SQL + `PhotoStorage:RootPath` confirm exactly `1` DB row and `1` private file.
+  7. Original queued JPEG bytes and metadata are preserved via authorized Method A (pre-reconnect) or Method B (authorized Staging capture) with zero auth tokens exposed in evidence.
+  8. Reconnect syncs photo (`201 Created`) with `capturedAt ≈ T_capture` and `receivedAt >= T_capture` (mobile app then deletes local `.bin` upon `PhotoSync.synced`).
+  9. Preserved JPEG SHA-256 and metadata match the initial upload; authenticated replay returns **`200 OK`** with the exact same `photoId` and `receivedAt`.
+  10. `GET /api/kitchen/photos/{photoId}` returns `200 OK`, Admin pending list shows exactly `1` entry, and Staging SQL + `PhotoStorage:RootPath` confirm exactly `1` DB row and `1` private file.
 - **Actual API Routes & HTTP Status Codes:**
   - `POST /api/kitchen/servings/{id}/photos` → `201 Created` (initial) / `200 OK` (replay)
   - `GET /api/kitchen/photos/{id}` → `200 OK` *(note: no `GET /api/kitchen/servings/{id}/photos` route exists)*
   - `GET /api/admin/photos` → `200 OK`
 - **Database / State Transitions to Verify:**
   - Exactly `1` row in `"ServingPhotos"` for `clientPhotoId` with `CapturedAt` preserved and `ReceivedAt >= CapturedAt`; `1` file in `PhotoStorage:RootPath`.
-- **Required Evidence:** `observations.json` (`kind: "device"`, `device: "<Model / Android OS>"`), `w05-05-device.mp4`, `w05-05-adb.log`, `w05-05-upload-and-replay.json`, `w05-05-kitchen-photo-detail.json`, `w05-05-admin-pending.json` with SHA-256 digests.
+- **Required Evidence:** `observations.json` (`kind: "device"`, `device: "<Model / Android OS>"`), `w05-05-device.mp4`, `w05-05-adb.log`, preserved synthetic food-only JPEG + sanitized metadata JSON (`w05-05-preserved-sha256.txt`, zero auth tokens), `w05-05-upload-and-replay.json`, `w05-05-kitchen-photo-detail.json`, `w05-05-admin-pending.json` with SHA-256 digests.
 - **Existing Automated Test Method Identities:** *(None — physical device test; `tests: []` in `mapping.json`)*
 - **Test Environment:** Physical Android Device + Staging API (`device`)
 - **Current Execution Status:** `NOT_RUN`
 - **Execution Record:** Actual Result: *(blank)* | Execution Date: *(blank)* | Tester: *(blank)* | Defect ID: *(blank)*
 - **Discrepancies & Prerequisites:**
   - Requires RC-SHA Android APK installed on physical Android hardware (never emulator).
+  - **Replay Capture Prerequisite:** Because `FileServingDeviceStore.updatePhoto()` deletes `photo-<clientPhotoId>.bin` when synced, the replay sub-step requires an approved Method A (debuggable `adb run-as` pre-reconnect copy) or Method B (authorized Staging request-capture) mechanism; if neither is provisioned, the replay sub-step is **`BLOCKED_BY_TEST_INFRASTRUCTURE`**.
 
 ---
 
