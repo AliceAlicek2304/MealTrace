@@ -8,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+MonthlyReportPdfExport.EnsureFontResolver();
 if (builder.Environment.IsDevelopment())
 {
     builder.Configuration.AddJsonFile("appsettings.Development.local.json", optional: true, reloadOnChange: false);
@@ -55,6 +56,7 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.OperationFilter<AuditOpenApiFilter>();
     options.OperationFilter<EvidenceOpenApiFilter>();
+    options.OperationFilter<MonthlyReportOpenApiFilter>();
     options.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "MealTrace API",
@@ -114,6 +116,7 @@ app.MapAccountEndpoints();
 app.MapNotificationEndpoints();
 app.MapMealEndpoints();
 app.MapReportDraftEndpoints();
+app.MapMonthlyReportReadEndpoints();
 app.MapWorkflowEndpoints();
 app.MapMealExceptionEndpoints();
 app.MapMealCalendarEndpoints();

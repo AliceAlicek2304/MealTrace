@@ -4,7 +4,7 @@ namespace MealTrace.Application.Features.Reports.Draft;
 /// <summary>Projects only actual persisted serving and receipt evidence; nutrition remains uncalculated.</summary>
 public static class ReportDraftCalculator
 {
-    public static ReportDraftPreview Calculate(ReportDraftRequest scope, DraftReadData data)
+    public static ReportDraftPreview Calculate(ReportDraftRequest scope, DraftReadData data, bool includeNutrition = false)
     {
         var settlements = data.Settlements.GroupBy(x => (x.MealDayId, x.ClassId))
             .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Version)
@@ -37,35 +37,47 @@ public static class ReportDraftCalculator
                 if (pinned is not null && latest is not null && pinned.Id != latest.Id)
                     issues.Add(new("STALE_PINNED_SETTLEMENT", "Serving retains an earlier settlement; latest settlement is shown separately.", version.Id));
             }
-            var dishes = version?.Dishes.OrderBy(x => x.Id).Select(d => BuildDish(d, data.Sources)).ToArray() ?? [];
+            var dishes = version?.Dishes.OrderBy(x => x.Id)
+                .Select(d => BuildDish(d, data.Sources, includeNutrition ? data.PinnedVersions : null)).ToArray() ?? [];
+            if (version is not null && dishes.Length == 0)
+                issues.Add(new("MISSING_SERVED_DISH", "No actual dishes were recorded for this serving version.", version.Id));
             foreach (var dish in dishes) issues.AddRange(dish.Issues);
             var line = new DraftMealLine(day.Id, day.Date, day.MealType, classId,
                 MapSettlement(pinned), MapSettlement(latest),
-                version is null ? null : new(version.Id, version.ServingId, version.Version, version.MenuVersionId,
-                    version.SettlementId, version.SnapshotToken, version.ResponsibleStaffId, version.RecordedAt, dishes),
+                version is null ? null : new DraftServingLine(version.Id, version.ServingId, version.Version, version.MenuVersionId,
+                    version.SettlementId, version.SnapshotToken, version.ResponsibleStaffId, version.RecordedAt, dishes)
+                    { PriorVersionId = version.PriorVersionId, CorrectionReason = version.CorrectionReason },
                 null, "UNAVAILABLE", issues);
             lines.Add(line);
             allIssues.AddRange(issues);
         }
         if (lines.Count == 0) allIssues.Add(new("NO_APPLICABLE_MEALS", "No selected meal days match the selected classes and school years."));
-        return new("DRAFT", "UNCALCULATED", scope, lines, allIssues);
+        var nutritionStatus = !includeNutrition ? "UNCALCULATED" :
+            lines.Count > 0 && lines.All(x => x.Serving is not null && x.Serving.Dishes.Count > 0 &&
+                x.Serving.Dishes.All(d => d.IngredientUses.Count > 0 &&
+                    d.IngredientUses.All(u => u.Nutrition?.Status == "COMPLETE")))
+                ? "COMPLETE" : "INCOMPLETE";
+        return new("DRAFT", nutritionStatus, scope, lines, allIssues);
     }
 
     private static DraftSettlementLine? MapSettlement(MealTrace.Domain.Entities.PortionSettlement? s) =>
-        s is null ? null : new(s.Id, s.Version, s.Count, s.KitchenAdjustment, s.SettledBy, s.SettledAt);
+        s is null ? null : new DraftSettlementLine(s.Id, s.Version, s.Count, s.KitchenAdjustment, s.SettledBy, s.SettledAt)
+        { ClassId = s.ClassId, CutoffAt = s.CutoffAt, SupersedesId = s.SupersedesId, Reason = s.Reason };
 
-    private static DraftDishLine BuildDish(MealTrace.Domain.Entities.ServedDish dish, IReadOnlyDictionary<Guid, DraftSource> sources)
+    private static DraftDishLine BuildDish(MealTrace.Domain.Entities.ServedDish dish, IReadOnlyDictionary<Guid, DraftSource> sources,
+        IReadOnlyDictionary<Guid, IngredientVersion>? pins)
     {
         var issues = new List<DraftIssue>();
         if (dish.IngredientUses.Count == 0)
             issues.Add(new("MISSING_ACTUAL_USE", "No actual ingredient uses were recorded for this dish.", dish.Id));
-        var uses = dish.IngredientUses.OrderBy(x => x.Id).Select(u => BuildUse(u, sources)).ToArray();
+        var uses = dish.IngredientUses.OrderBy(x => x.Id).Select(u => BuildUse(u, sources, pins)).ToArray();
         foreach (var use in uses) issues.AddRange(use.Issues);
         return new(dish.Id, dish.PlannedRecipeVersionId, dish.ActualRecipeVersionId,
             dish.ServedPortions, dish.SubstitutionReason, uses, issues);
     }
 
-    private static DraftUseLine BuildUse(MealTrace.Domain.Entities.IngredientUse use, IReadOnlyDictionary<Guid, DraftSource> sources)
+    private static DraftUseLine BuildUse(MealTrace.Domain.Entities.IngredientUse use, IReadOnlyDictionary<Guid, DraftSource> sources,
+        IReadOnlyDictionary<Guid, IngredientVersion>? pins)
     {
         var issues = new List<DraftIssue>();
         var family = Normalize(use.Quantity, use.Unit);
@@ -98,8 +110,16 @@ public static class ReportDraftCalculator
         var status = issues.Any(x => x.Code is "UNSUPPORTED_UNIT" or "UNIT_FAMILY_MISMATCH") ? "UNSUPPORTED_UNIT" :
             issues.Any(x => x.Code is "MISSING_SOURCE" or "SOURCE_INGREDIENT_MISMATCH" or "SOURCE_BALANCE" or "MISSING_GAP_REASON") ? "INCOMPLETE" :
             gap > 0 ? "EXPLICIT_GAP" : "COMPLETE";
-        return new(use.Id, use.IngredientId, use.NutrientVersionId, use.Quantity, use.Unit, use.WeightBasis,
-            allocations, use.MissingQuantity, use.MissingReason, status, "UNCALCULATED", issues);
+        var nutrition = pins is null ? null : ActualUseNutritionCalculator.Calculate(use, pins);
+        if (nutrition is not null)
+            issues.AddRange(nutrition.Issues.Select(code => new DraftIssue(code, "Actual-use nutrition input is incomplete or unsupported.", use.Id)));
+        return new DraftUseLine(use.Id, use.IngredientId, use.NutrientVersionId, use.Quantity, use.Unit, use.WeightBasis,
+            allocations, use.MissingQuantity, use.MissingReason, status, nutrition?.Status ?? "UNCALCULATED", issues)
+        { Nutrition = nutrition,
+            NutrientVersion = use.NutrientVersionId is { } id && pins is not null && pins.TryGetValue(id, out var version)
+                ? new DraftNutrientVersion(version.Id, version.Version, version.IngredientId,
+                    version.EffectiveFrom, version.EffectiveTo, version.RecordedAt,
+                    version.SupersedesId, version.Source, version.SourceRef) : null };
     }
 
     private static (decimal Quantity, string Family)? Normalize(decimal amount, string unit) =>

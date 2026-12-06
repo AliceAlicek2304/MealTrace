@@ -249,6 +249,36 @@ public sealed class ServingService(
             throw new KitchenException(409, "VERSION_CONFLICT", "Dữ liệu đã có phiên bản mới hơn.");
         }
 
+        var targetSettlementId = latestVersion.SettlementId;
+        var targetSnapshotToken = latestVersion.SnapshotToken;
+        if (request.SettlementId.HasValue || !string.IsNullOrWhiteSpace(request.SnapshotToken))
+        {
+            if (!request.SettlementId.HasValue || request.SettlementId.Value == Guid.Empty ||
+                string.IsNullOrWhiteSpace(request.SnapshotToken))
+            {
+                throw new KitchenException(400, "INVALID_SETTLEMENT_SNAPSHOT",
+                    "Cần cung cấp đầy đủ SettlementId và SnapshotToken hợp lệ khi gắn lại bản chốt suất ăn.");
+            }
+
+            var normalizedToken = request.SnapshotToken.Trim();
+            var settlementStatus = await _repository.ValidateSettlementAsync(
+                request.SettlementId.Value, serving.MealDayId, serving.ClassId, normalizedToken, ct);
+            if (settlementStatus == ServingSettlementValidationStatus.Stale)
+            {
+                throw new KitchenException(409, "STALE_SETTLEMENT",
+                    "Bản chốt suất ăn hoặc SnapshotToken đã cũ. Vui lòng tải lại bản chốt mới nhất.");
+            }
+
+            if (settlementStatus == ServingSettlementValidationStatus.Invalid)
+            {
+                throw new KitchenException(400, "INVALID_SETTLEMENT_SNAPSHOT",
+                    "Bản chốt suất ăn hoặc SnapshotToken không khớp với phiên ăn và lớp học.");
+            }
+
+            targetSettlementId = request.SettlementId.Value;
+            targetSnapshotToken = normalizedToken;
+        }
+
         await ValidateMenuVersionAsync(latestVersion.MenuVersionId, serving.MealDayId, request.Dishes.Select(d => d.PlannedRecipeVersionId).Distinct().ToArray(), ct);
 
         await ValidateMasterDataAsync(serving.MealDayId, request.Dishes, ct);
@@ -267,8 +297,8 @@ public sealed class ServingService(
             Version = newVersionNumber,
             PriorVersionId = latestVersion.Id,
             MenuVersionId = latestVersion.MenuVersionId,
-            SettlementId = latestVersion.SettlementId,
-            SnapshotToken = latestVersion.SnapshotToken,
+            SettlementId = targetSettlementId,
+            SnapshotToken = targetSnapshotToken,
             RecordedAt = recordedAt,
             ResponsibleStaffId = staffId,
             CorrectionReason = request.Reason.Trim(),
