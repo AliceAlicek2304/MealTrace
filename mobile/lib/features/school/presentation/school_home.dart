@@ -9,6 +9,7 @@ import 'kitchen_serving_page.dart';
 import 'photo_sync_controller.dart';
 import 'recipe_page.dart';
 import 'report_lookup_page.dart';
+import 'monthly_report_page.dart';
 import 'notification_test_page.dart';
 import 'student_import_history_page.dart';
 import 'parent_link_review_page.dart';
@@ -175,6 +176,11 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
         icon: Icons.receipt_long_outlined,
       ),
       (
+        operation: SchoolOperation.monthlyReportView,
+        title: 'Báo cáo tháng',
+        icon: Icons.assessment_outlined,
+      ),
+      (
         operation: SchoolOperation.sendTestNotification,
         title: 'Kiểm tra gửi tin',
         icon: Icons.chat_outlined,
@@ -184,7 +190,7 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
         title: 'Lịch sử xử lý',
         icon: Icons.history,
       ),
-    ].where((section) => canExecute(section.operation, roles)).toList();
+    ].where((section) => controller.allows(section.operation)).toList();
   }
 
   @override
@@ -194,6 +200,7 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
       widget.repository,
       widget.auth.user!.roles,
       widget.auth.invalidateSession,
+      inspectorUntil: widget.auth.user!.inspectorAccessUntil,
     );
     final userId = widget.auth.user!.id;
     final store = widget.servingStore;
@@ -252,6 +259,8 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
               roles: widget.auth.user!.roles,
               onUnauthorized: widget.auth.invalidateSession,
             )
+          : section.operation == SchoolOperation.monthlyReportView
+          ? MonthlyReportsPage(school: controller)
           : section.operation == SchoolOperation.reportLineage
           ? ReportLookupPage(
               repository: widget.repository,
@@ -368,7 +377,8 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
     SchoolOperation.nutrition => 'Bếp & dinh dưỡng',
     SchoolOperation.users ||
     SchoolOperation.yearConfiguration => 'Quản trị nhà trường',
-    SchoolOperation.reportLineage => 'Báo cáo',
+    SchoolOperation.reportLineage ||
+    SchoolOperation.monthlyReportView => 'Báo cáo',
     SchoolOperation.sendTestNotification => 'Thông báo',
     _ => 'Lớp học & gia đình',
   };

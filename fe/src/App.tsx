@@ -7,6 +7,39 @@ import { canOpenPage, defaultPage, pageFromHash, usePageNavigation } from './lib
 import type { CurrentUser, LoginResponse } from './features/access/authApi'
 import { LoginPage } from './features/access/LoginPage'
 import { ProfilePage } from './features/access/ProfilePage'
+
+const KitchenWorkspace = lazy(() => import('./features/kitchen/KitchenWorkspace').then(module => ({ default: module.KitchenWorkspace })))
+const KitchenSourcesPage = lazy(() => import('./features/kitchen/KitchenSourcesPage').then(module => ({ default: module.KitchenSourcesPage })))
+const KitchenMenusPage = lazy(() => import('./features/kitchen/KitchenMenusPage').then(module => ({ default: module.KitchenMenusPage })))
+const PhotoReviewPage = lazy(() => import('./features/kitchen/PhotoReviewPage').then(module => ({ default: module.PhotoReviewPage })))
+const MonthlyReportsPage = lazy(() => import('./features/reports/MonthlyReportsPage').then(module => ({ default: module.MonthlyReportsPage })))
+const ParentMenusPage = lazy(() => import('./features/kitchen/ParentMenusPage').then(module => ({ default: module.ParentMenusPage })))
+const AdminToolsPage = lazy(() => import('./features/access/AdminToolsPage').then(module => ({ default: module.AdminToolsPage })))
+const KitchenSettlementsPage = lazy(() => import('./features/kitchen/KitchenSettlementsPage').then(module => ({ default: module.KitchenSettlementsPage })))
+const ParentLinksPage = lazy(() => import('./features/workflow/ParentLinksPage').then(module => ({ default: module.ParentLinksPage })))
+const AccountsPage = lazy(() => import('./features/access/AccountsPage').then(module => ({ default: module.AccountsPage })))
+const MealDaysPage = lazy(() => import('./features/meals/MealDaysPage').then(module => ({ default: module.MealDaysPage })))
+const ClassesPage = lazy(() => import('./features/workflow/ClassesPage').then(module => ({ default: module.ClassesPage })))
+const AbsencesPage = lazy(() => import('./features/workflow/AbsencesPage').then(module => ({ default: module.AbsencesPage })))
+const PortionsPage = lazy(() => import('./features/workflow/PortionsPage').then(module => ({ default: module.PortionsPage })))
+const MealCalendarPage = lazy(() => import('./features/workflow/MealCalendarPage').then(module => ({ default: module.MealCalendarPage })))
+
+class PageLoadBoundary extends Component<Readonly<{ children: ReactNode }>, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (this.state.failed) return <div role="alert" className="empty compact"><p>Chưa mở được chức năng. Vui lòng tải lại trang hoặc chọn mục khác.</p><button type="button" className="button secondary" onClick={() => window.location.reload()}>Tải lại trang</button></div>
+    return this.props.children
+  }
+}
+
+const mealRoles = new Set(['ADMIN', 'KITCHEN_STAFF'])
+const pageLabels: Record<NonNullable<ReturnType<typeof usePageNavigation>[0]>, string> = {
+  catalog: 'Nguyên liệu & công thức', audit: 'Lịch sử xử lý', kitchen: 'Tiếp nhận suất ăn', links: 'Liên kết trẻ', accounts: 'Quản lý tài khoản', classes: 'Lớp và trẻ', calendar: 'Lịch bữa ăn',
+  portions: 'Số suất', absences: 'Báo vắng', meals: 'Theo dõi bữa ăn', profile: 'Thông tin cá nhân',
+  sources: 'Nguồn nguyên liệu', menus: 'Thực đơn', 'parent-menus': 'Thực đơn của trẻ',
+  'photo-review': 'Ảnh minh chứng',
+  reports: 'Báo cáo tháng',
 import { MealDaysPage } from './features/meals/MealDaysPage'
 import { ClassesPage } from './features/workflow/ClassesPage'
 import { AbsencesPage } from './features/workflow/AbsencesPage'
@@ -67,7 +100,9 @@ export default function App() {
   }, [restoreAttempt])
 
   useEffect(() => {
-    if (user && (!page || !canOpenPage(page, user.roles))) setPage(defaultPage(user.roles), true)
+    if (user && (!page || !canOpenPage(page, user.roles, user.inspectorAccessUntil))) {
+      setPage(defaultPage(user.roles, user.inspectorAccessUntil), true)
+    }
   }, [user, page])
 
   useEffect(() => {
@@ -93,7 +128,8 @@ export default function App() {
     setAccessToken(result.accessToken)
     setUser(result.user)
     const requested = pageFromHash()
-    setPage(requested && canOpenPage(requested, result.user.roles) ? requested : defaultPage(result.user.roles), true)
+    const { roles, inspectorAccessUntil } = result.user
+    setPage(requested && canOpenPage(requested, roles, inspectorAccessUntil) ? requested : defaultPage(roles, inspectorAccessUntil), true)
   }
 
   if (restoring) return <output className="session-status" aria-live="polite">Đang khôi phục phiên đăng nhập…</output>
@@ -101,6 +137,9 @@ export default function App() {
   if (!user) return <LoginPage onLogin={onLogin} />
   const pageName = page ? pageLabels[page] : pageLabels.profile
 
+  const navProps = { page, isAdmin, canRegisterStudents, canSeePortions, isParent, isMealStaff,
+    canSeeReports: canOpenPage('reports', user.roles, user.inspectorAccessUntil),
+    onNavigate: (nextPage: NonNullable<typeof page>) => { setPage(nextPage); setMenuOpen(false) } }
   const navProps = { page, isAdmin, isTeacher, canRegisterStudents, canSeePortions, isParent, isMealStaff, onNavigate: (nextPage: NonNullable<typeof page>) => { setPage(nextPage); setMenuOpen(false) } }
 
   return <div className="shell">
@@ -129,9 +168,11 @@ type NavigationProps = {
   canSeePortions: boolean
   isParent: boolean
   isMealStaff: boolean
+  canSeeReports: boolean
   onNavigate: (page: NonNullable<ReturnType<typeof usePageNavigation>[0]>) => void
 }
 
+function AppNavigation({ id, page, isAdmin, canRegisterStudents, canSeePortions, isParent, isMealStaff, canSeeReports, onNavigate }: Readonly<NavigationProps>) {
 function AppNavigation({ id, page, isAdmin, isTeacher, canRegisterStudents, canSeePortions, isParent, isMealStaff, onNavigate }: Readonly<NavigationProps>) {
   const items = [
     { id: 'accounts', label: 'Quản lý tài khoản', icon: Users, visible: isAdmin },
@@ -141,6 +182,14 @@ function AppNavigation({ id, page, isAdmin, isTeacher, canRegisterStudents, canS
     { id: 'portions', label: 'Số suất', icon: ClipboardList, visible: canSeePortions },
     { id: 'absences', label: 'Báo vắng', icon: CalendarOff, visible: isParent },
     { id: 'meals', label: 'Theo dõi bữa ăn', icon: CalendarDays, visible: isMealStaff },
+    { id: 'kitchen', label: 'Tiếp nhận suất ăn', icon: ClipboardList, visible: isMealStaff },
+    { id: 'catalog', label: 'Nguyên liệu & công thức', icon: Leaf, visible: isMealStaff },
+    { id: 'sources', label: 'Nguồn nguyên liệu', icon: Leaf, visible: isMealStaff },
+    { id: 'menus', label: 'Thực đơn', icon: CalendarDays, visible: isMealStaff },
+    { id: 'parent-menus', label: 'Thực đơn của trẻ', icon: CalendarDays, visible: isParent },
+    { id: 'photo-review', label: 'Ảnh minh chứng', icon: ClipboardList, visible: isAdmin },
+    { id: 'reports', label: 'Báo cáo tháng', icon: ClipboardList, visible: canSeeReports },
+    { id: 'audit', label: 'Lịch sử xử lý', icon: ClipboardList, visible: isAdmin },
     { id: 'kitchen', label: 'Nhà bếp & thực phẩm', icon: ChefHat, visible: isMealStaff },
     { id: 'links', label: 'Liên kết trẻ', icon: Users, visible: isParent || canRegisterStudents },
     { id: 'profile', label: 'Thông tin cá nhân', icon: UserRound, visible: true },
@@ -165,9 +214,25 @@ function PageContent({ page, user, isAdmin, isTeacher, canRegisterStudents, canS
   onPasswordChanged: () => void
 }>) {
   const profile = <ProfilePage user={user} onPasswordChanged={onPasswordChanged} />
-  if (page && !canOpenPage(page, user.roles)) return profile
+  if (page && !canOpenPage(page, user.roles, user.inspectorAccessUntil)) return profile
   const isAdmin = user.roles.includes('ADMIN')
   switch (page) {
+    case 'catalog': return <KitchenWorkspace />
+    case 'sources': return <KitchenSourcesPage />
+    case 'menus': return <KitchenMenusPage isAdmin={isAdmin} />
+    case 'parent-menus': return <ParentMenusPage />
+    case 'photo-review': return <PhotoReviewPage />
+    case 'reports': return <MonthlyReportsPage isAdmin={isAdmin} />
+    case 'audit': return <AdminToolsPage />
+    case 'kitchen': return <KitchenSettlementsPage canAcknowledge={!isAdmin && user.roles.includes('KITCHEN_STAFF')} />
+    case 'accounts': return <AccountsPage />
+    case 'classes': return <ClassesPage isAdmin={isAdmin} />
+    case 'calendar': return <MealCalendarPage />
+    case 'portions': return <PortionsPage roles={user.roles} />
+    case 'absences': return <AbsencesPage />
+    case 'meals': return <MealDaysPage />
+    case 'links': return <ParentLinksPage roles={user.roles} />
+    default: return profile
     case 'accounts': if (isAdmin) return <AccountsPage />; break
     case 'classes': if (canRegisterStudents) return <ClassesPage isAdmin={isAdmin} />; break
     case 'attendance': if (isTeacher) return <AttendancePage />; break

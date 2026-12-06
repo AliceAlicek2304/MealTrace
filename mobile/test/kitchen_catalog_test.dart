@@ -761,39 +761,28 @@ void main() {
     ) async {
       final auth = await mountApp(tester, FakeSchoolRepository(), role);
       await tap(tester, find.text('Xem tất cả chức năng'));
-      if (role == 'ADMIN' || role == 'KITCHEN_STAFF') {
-        await tester.scrollUntilVisible(
-          find.descendant(
-            of: find.byType(BottomSheet),
-            matching: find.text(
-              role == 'ADMIN' ? 'Kiểm tra gửi tin' : 'Công thức & dinh dưỡng',
-            ),
-          ),
-          250,
-          scrollable: find.byType(Scrollable).last,
+      final hasKitchenAccess = role == 'ADMIN' || role == 'KITCHEN_STAFF';
+      for (final entry in {
+        'Nguyên liệu': hasKitchenAccess,
+        'Công thức & dinh dưỡng': hasKitchenAccess,
+        'Truy vết báo cáo': role == 'ADMIN',
+        'Báo cáo tháng': role == 'ADMIN',
+        'Kiểm tra gửi tin': role == 'ADMIN',
+      }.entries) {
+        final item = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(entry.key),
         );
-        await tester.pumpAndSettle();
+        if (entry.value) {
+          await tester.scrollUntilVisible(
+            item,
+            180,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(item, entry.value ? findsOneWidget : findsNothing);
       }
-      expect(
-        find.text('Nguyên liệu'),
-        role == 'ADMIN' || role == 'KITCHEN_STAFF'
-            ? findsWidgets
-            : findsNothing,
-      );
-      expect(
-        find.text('Công thức & dinh dưỡng'),
-        role == 'ADMIN' || role == 'KITCHEN_STAFF'
-            ? findsWidgets
-            : findsNothing,
-      );
-      expect(
-        find.text('Truy vết báo cáo'),
-        role == 'ADMIN' ? findsOneWidget : findsNothing,
-      );
-      expect(
-        find.text('Kiểm tra gửi tin'),
-        role == 'ADMIN' ? findsOneWidget : findsNothing,
-      );
       await tester.pumpWidget(const SizedBox());
       auth.dispose();
     });
