@@ -10,7 +10,7 @@
 - **Verified Upstream `origin/main` HEAD SHA:** `3fce53b6eb58d8c07b370e6ae57b3038863169c4` (`Merge pull request #27 from AliceAlicek2304/acceptance/bm04-readiness-hardening`)
 - **PR #27 Ancestor Verification:** `git merge-base --is-ancestor e94f0ecf01f5f459e8c96b1fd43ef99ce28164e1 origin/main` exited `0` (confirmed ancestor).
 - **Isolated Dry-Run Branch / Worktree:** `acceptance/be3-wf06-dryrun` (`D:\Capstone\MealTrace-be3-wf06-dryrun`, branched directly from `3fce53b6eb58d8c07b370e6ae57b3038863169c4`; PR #27 branch untouched).
-- **Test Execution Baseline:** `3fce53b6eb58d8c07b370e6ae57b3038863169c4` + 1 test-only addition (`ReportDraftMigratedPostgresTests.MonthlyAcceptanceDryRun_ExactRecompute100To110Over1000gAndSupplierContactRedaction`). **Zero production code changes; `mapping.json` untouched (`mappingState` remains `"unresolved"`).**
+- **Test Execution Baseline:** `3fce53b6eb58d8c07b370e6ae57b3038863169c4` + test-only updates in `ReportDraftMigratedPostgresTests` (added `MonthlyAcceptanceDryRun_ExactRecompute100To110Over1000gAndSupplierContactRedaction` with non-vacuous lineage/redaction assertions, and decoupled `InspectorGrant.ExpiresOn` from fixed historical `Day` via `SchoolTime.Today(DateTimeOffset.UtcNow)`). **Zero production code changes; `mapping.json` untouched (`mappingState` remains `"unresolved"`).**
 
 ---
 
@@ -26,9 +26,9 @@
 | **EF Core Migrations Applied** | **31 / 31** (`20260930031430_InitialCreate` .. `20261205152119_MonthlyReportConcurrencyAndTriggerHardening`), 0 pending. |
 | **Migration Parity Rehearsal** | `be/scripts/test-postgres-migrations.ps1` **PASS** (`22 -> 31` upgrade parity vs fresh `0 -> 31` schema dump exact match; 6 legacy fixture rows preserved). |
 | **BM04 Evidence Validator Tests** | `node --test be/scripts/bm04-evidence/validate.test.mjs` — **38 / 38 PASS** (`0 fail`, `0 skip`). |
-| **Focused BE3 Test Run** | `dotnet test` (`Release`, `--blame-hang-timeout 3m`) — **126 / 126 PASS** (`0 failed`, `0 skipped`, `0 notExecuted`, duration `3.04 min`). |
+| **Focused BE3 Test Run** | `dotnet test` (`Release`, `--blame-hang-timeout 3m`) — **126 / 126 PASS** (`0 failed`, `0 skipped`, `0 notExecuted`, duration `3.16 min`). |
 | **TRX Artifact Location** | `C:\Users\Acer\.gemini\antigravity\brain\875af5cd-314d-4a70-92c2-16505171094f\scratch\be3-wf06-dryrun\be3-wf06-dryrun.trx` |
-| **TRX SHA-256** | `f2bf23fd70d982df18c86b1b176d2fe389c78a0ee132ca88dc6847bbdb2b72c7` |
+| **TRX SHA-256** | `d5a8a996794a289cd2b882c25cd53dd4cd9f9cdf9f2c3e72442fbc45f744d307` |
 
 ---
 
@@ -52,8 +52,8 @@
 ## 4. Evidence Separation Summary (A vs. B vs. C)
 
 ### A. Engineering Tests Passed (Completed in this Dry-Run)
-- **Focused BE3 / WF-06 Suite (disposable PG 18.6 + unit):** `126 / 126 PASSED`, `0 failed`, `0 skipped` (`be3-wf06-dryrun.trx`, SHA-256 `f2bf23fd70d982df18c86b1b176d2fe389c78a0ee132ca88dc6847bbdb2b72c7`), including:
-  - All `16 / 16` tests in `ReportDraftMigratedPostgresTests` (real PG 18.6, 31 EF Core migrations).
+- **Focused BE3 / WF-06 Suite (disposable PG 18.6 + unit):** `126 / 126 PASSED`, `0 failed`, `0 skipped` (`be3-wf06-dryrun.trx`, SHA-256 `d5a8a996794a289cd2b882c25cd53dd4cd9f9cdf9f2c3e72442fbc45f744d307`), including:
+  - `16/16` PostgreSQL tests (real PG 18.6, 31 EF Core migrations) plus `1/1` non-PostgreSQL configuration test (`PrivateHostConfigurationIsPreparedBeforeStartupAndFailsClosed`) in `ReportDraftMigratedPostgresTests`.
   - `KitchenVersionAuditTests` (`2 / 2`, PG 18.6 + SQLite).
   - `ReportCsvWriterTests`, `AuditTests`, `MonthlyReportReviewBlockersTests`, `MonthlyReportDiscoveryTests`, `ReportDraftEndpointTests`, `ActualUseNutritionCalculatorTests`, `CloudDNutritionFixtureTests`.
 - **PostgreSQL 18.6 Migration Parity (`test-postgres-migrations.ps1`):** `PASS` (`22 -> 31` vs `0 -> 31` identical schema dump; 6 legacy fixture rows preserved; 0 pending model changes).
@@ -103,7 +103,7 @@ Per `docs/acceptance/REVIEW3-ACCEPTANCE-RUNBOOK.md` §9, `W06-06` remains `NEEDS
 ## 7. BE3 Engineering Verdict
 
 - **BE3 (WF-06) Engineering Dry-Run Verdict (`W06-01`..`W06-05`):** **ENGINEERING GO**
-  - All 126 focused BE3/WF-06 tests (including 16/16 migrated PostgreSQL 18.6 integration tests and 1/1 PostgreSQL 18.6 audit integration test) passed with `0` failures and `0` skips.
+  - All 126 focused BE3/WF-06 tests (including `16/16` PostgreSQL tests plus `1/1` non-PostgreSQL configuration test in `ReportDraftMigratedPostgresTests`, and `1/1` PostgreSQL 18.6 audit integration test) passed with `0` failures and `0` skips.
   - PostgreSQL 18.6 migration parity (`22 -> 31` vs `0 -> 31`) and BM04 validator tests (`38/38`) passed cleanly.
   - Zero production defects were found; the two test-coverage nuances (`+100 kcal` exact fixture math and `SupplierContact` redaction) are now covered on migrated PG 18.6.
 - **Formal BM04 Review 3 Acceptance Verdict:** **NOT READY / `NOT_RUN`** (blocked by open reviewer/policy sign-offs, owner `mappingState` confirmation, Staging `DS-06a/b` execution, and `W06-06` 3-year benchmark/restore).
