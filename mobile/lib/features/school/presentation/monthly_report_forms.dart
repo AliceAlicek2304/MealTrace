@@ -529,9 +529,14 @@ class _ReportTextFormState extends State<ReportTextForm> {
 }
 
 class MonthlyRecomputeForm extends StatefulWidget {
-  const MonthlyRecomputeForm({super.key, required this.submit});
+  const MonthlyRecomputeForm({
+    super.key,
+    required this.submit,
+    this.latestMealDate,
+  });
   final Future<String> Function(String validAt, String knownAt, String reason)
   submit;
+  final String? latestMealDate;
 
   @override
   State<MonthlyRecomputeForm> createState() => _MonthlyRecomputeFormState();
@@ -580,22 +585,21 @@ class _MonthlyRecomputeFormState extends State<MonthlyRecomputeForm> {
     final valid = validAt;
     final known = knownAt;
     if (busy) return;
-    if (valid == null ||
-        known == null ||
-        valid.isAfter(known) ||
-        known.isAfter(DateTime.now()) ||
-        reason.text.trim().isEmpty) {
-      workflowNotice(
-        context,
-        'Chọn thời điểm hiệu lực trước hoặc bằng thời điểm ghi nhận, rồi nhập lý do.',
-      );
+    final validation = monthlyRecomputeValidationMessage(
+      validAt: valid,
+      knownAt: known,
+      reason: reason.text,
+      latestMealDate: widget.latestMealDate,
+    );
+    if (validation != null) {
+      workflowNotice(context, validation);
       return;
     }
     setState(() => busy = true);
     try {
       final id = await widget.submit(
-        valid.toIso8601String(),
-        known.toIso8601String(),
+        valid!.toIso8601String(),
+        known!.toIso8601String(),
         reason.text.trim(),
       );
       if (mounted) Navigator.pop(context, id);
@@ -626,6 +630,15 @@ class _MonthlyRecomputeFormState extends State<MonthlyRecomputeForm> {
           padding: const EdgeInsets.all(16),
           children: [
             const Text('Thời gian theo giờ Việt Nam (UTC+7).'),
+            if (widget.latestMealDate != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Ngày bữa ăn cuối trong bản đã duyệt: ${widget.latestMealDate}. '
+                  'Mốc hiệu lực cần bao phủ ngày này; hệ thống vẫn kiểm tra '
+                  'tính đầy đủ của dữ liệu lịch sử.',
+                ),
+              ),
             ListTile(
               title: const Text('Hiệu lực tại'),
               subtitle: Text(

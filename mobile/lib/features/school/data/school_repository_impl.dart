@@ -613,6 +613,16 @@ class SchoolRepositoryImpl implements SchoolRepository {
               _ =>
                 'Báo cáo thiếu dữ liệu cần thiết. Kiểm tra các mục chưa đầy đủ.',
             },
+          422 when operation == SchoolOperation.recomputeMonthlyReport =>
+            switch (_errorCode(response.body)) {
+              'HISTORICAL_INPUTS_INCOMPLETE' =>
+                'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.',
+              'HISTORICAL_MEAL_SCOPE_UNAVAILABLE' =>
+                'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.',
+              'HISTORICAL_SETTLEMENT_STALE' =>
+                'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.',
+              _ => _businessError(response.body),
+            },
           400 || 422 => _businessError(response.body),
           413 => 'Ảnh vượt quá 10 MB.',
           429 => 'Thao tác quá nhanh. Vui lòng chờ và thử lại.',

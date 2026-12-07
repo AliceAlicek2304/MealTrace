@@ -293,6 +293,13 @@ class _ReportMealState extends State<_ReportMeal> {
                     ),
                   ReportIssueList(meal.records('issues')),
                   if (serving != null)
+                    if (widget.trace) ...[
+                      Text('Mã phiên phục vụ · ${serving.text('servingId')}'),
+                      Text(
+                        'Nhân sự phụ trách · ${serving.text('responsibleStaffId').isEmpty ? 'Chưa có mã nhân sự' : serving.text('responsibleStaffId')}',
+                      ),
+                    ],
+                  if (serving != null)
                     for (final (index, dish)
                         in serving.records('dishes').indexed)
                       ExpansionTile(

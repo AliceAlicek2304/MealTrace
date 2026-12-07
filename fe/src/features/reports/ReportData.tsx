@@ -98,7 +98,10 @@ function MealLine({ meal, names, trace }: Readonly<{ meal: ReportMeal; names: Cl
       {meal.pinnedSettlement && <p>Bản chốt dùng khi phục vụ {meal.pinnedSettlement.version} · {meal.pinnedSettlement.count} suất</p>}
       <ReportIssues issues={meal.issues} />
       {!meal.serving && <p>Chưa có bản ghi phục vụ.</p>}
-      {meal.serving && <p>Phục vụ phiên bản {meal.serving.version}{trace && <> · <span className="report-id">{meal.serving.servingId}</span></>}</p>}
+      {meal.serving && <>
+        <p>Phục vụ phiên bản {meal.serving.version}{trace && <> · <span className="report-id">{meal.serving.servingId}</span></>}</p>
+        {trace && <p className="report-id">Nhân sự phụ trách · {meal.serving.responsibleStaffId || 'Chưa có mã nhân sự'}</p>}
+      </>}
       {meal.serving?.dishes.map((dish, index) => <div key={dish.id} className="report-line">
         <strong>Món {index + 1} · {dish.servedPortions} suất</strong>
         {dish.substitutionReason && <p>Đổi món · {dish.substitutionReason}</p>}

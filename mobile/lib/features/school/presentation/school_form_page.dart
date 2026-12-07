@@ -271,6 +271,32 @@ class _SchoolFormPageState extends State<SchoolFormPage> {
           ),
         );
       }
+      if (!mounted) return;
+      if (widget.form.operation == SchoolOperation.reportAbsence ||
+          widget.form.operation == SchoolOperation.replaceAbsence ||
+          widget.form.operation == SchoolOperation.cancelAbsence) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(
+              widget.form.operation == SchoolOperation.reportAbsence
+                  ? 'Đã lưu đăng ký không ăn'
+                  : widget.form.operation == SchoolOperation.replaceAbsence
+                  ? 'Đã cập nhật đăng ký không ăn'
+                  : 'Đã hủy đăng ký không ăn',
+            ),
+            content: const Text(
+              'Phiên đã qua giờ chốt giữ nguyên số suất chốt trước đó. Phiên chưa qua giờ chốt sẽ tính theo trạng thái báo vắng hiện tại.',
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Đã hiểu'),
+              ),
+            ],
+          ),
+        );
+      }
       if (mounted) Navigator.pop(context, true);
     } on SchoolFailure catch (failure) {
       if (mounted) {

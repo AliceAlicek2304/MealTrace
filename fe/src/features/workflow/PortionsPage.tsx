@@ -21,7 +21,7 @@ type Portions = { id: string; date: string; mealType: string; cutoffAt: string; 
 const mealTypeOptions = [
   { value: 'Breakfast', label: 'Bữa sáng' },
   { value: 'Lunch', label: 'Bữa trưa' },
-  { value: 'Snack', label: 'Bữa xế' },
+  { value: 'Snack', label: 'Bữa phụ' },
 ]
 const mealTypeLabel = (value: string) => mealTypeOptions.find(option => option.value === value)?.label ?? value
 function workflowStatusLabel(day: Day): string {
@@ -72,7 +72,7 @@ export function PortionsPage({ roles }: Readonly<{ roles: string[] }>) {
     {createOpen && <Modal title="Tạo phiên ăn" busy={createDay.isPending} onClose={() => setCreateOpen(false)}><form className="workflow-form" onSubmit={submitDay}>
       <label className="field">Ngày ăn<input type="date" required value={date} onChange={e => setDate(e.target.value)} /></label>
       <label className="field">Phiên ăn<select required value={mealType} onChange={e => setMealType(e.target.value)}>{mealTypeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-      <p className="form-help">Giờ chốt: bữa sáng 21:00 hôm trước; bữa trưa và bữa xế 07:00 trong ngày.</p>
+      <p className="form-help">Giờ chốt: bữa sáng 21:00 hôm trước; bữa trưa và bữa phụ 07:00 trong ngày.</p>
       <SchoolYearPicker value={schoolYear} onChange={setSchoolYear} configuredOnly />
       <button type="submit" className="button primary" disabled={createDay.isPending}>Tạo phiên</button>
     </form></Modal>}
