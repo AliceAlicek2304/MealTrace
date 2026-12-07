@@ -1321,15 +1321,12 @@ finally {
 
 if ($null -ne $primaryError -and $cleanupErrors.Count -gt 0) {
     $cleanMsg = ($cleanupErrors -join '; ')
-    Write-Error "PRIMARY FAILURE: $($primaryError.Exception.Message)"
-    Write-Error "CLEANUP FAILURE(S): $cleanMsg"
-    throw "Rehearsal failed AND cleanup failed. Primary: $($primaryError.Exception.Message) | Cleanup: $cleanMsg"
+    throw "PRIMARY FAILURE: $($primaryError.Exception.Message) | CLEANUP FAILURE(S): $cleanMsg"
 }
 if ($null -ne $primaryError) {
     throw $primaryError
 }
 if ($cleanupErrors.Count -gt 0) {
     $cleanMsg = ($cleanupErrors -join '; ')
-    Write-Error "CLEANUP FAILURE(S): $cleanMsg"
-    throw "Rehearsal completed primary steps but cleanup failed: $cleanMsg"
+    throw "CLEANUP FAILURE(S): $cleanMsg"
 }
