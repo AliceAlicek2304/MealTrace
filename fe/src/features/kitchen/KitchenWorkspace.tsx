@@ -803,7 +803,7 @@ export function KitchenWorkspace() {
           </button>
         </div>
         <div className="recipe-catalog">
-          <h3>Danh sách mã công thức</h3>
+          <h3 className="recipe-catalog-title">Danh sách công thức</h3>
           <FilterPanel activeCount={recipeSearch ? 1 : 0}>
             <div className="list-toolbar">
               <label className="field">

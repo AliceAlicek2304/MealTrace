@@ -132,6 +132,8 @@ h1 { color: #28374e; }
 .list-toolbar { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; padding: 20px 24px; border-bottom: 1px solid #f1e9df; }
 .list-toolbar .field { flex: 1 1 190px; min-width: 0; max-width: 340px; }
 .list-toolbar .table-actions { flex: 1 1 100%; }
+.recipe-catalog-title { margin: 0; padding: 18px 24px 0; color: #344057; font-size: 18px; font-weight: 800; line-height: 1.35; }
+.recipe-catalog > .filter-panel .list-toolbar { padding-top: 12px; padding-bottom: 18px; border-bottom: 0; }
 .table-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
 .parent-summary { border: 0; background: transparent; color: inherit; font: inherit; text-align: left; padding: 4px 0; cursor: pointer; }
 .parent-summary:hover { color: #7653b1; text-decoration: underline; }
@@ -165,6 +167,8 @@ h1 { color: #28374e; }
 .panel-head > div:first-child { min-width: 0; }
 @media (max-width: 700px) {
   .list-toolbar { padding: 16px; gap: 12px; }
+  .recipe-catalog-title { padding: 16px 16px 0; }
+  .recipe-catalog > .filter-panel .list-toolbar { padding: 12px 16px; }
   .list-toolbar .field { flex-basis: 100%; max-width: none; }
   .link-status-filter { max-width: none; }
   .table-wrap td, .table-wrap th { padding: 12px; }

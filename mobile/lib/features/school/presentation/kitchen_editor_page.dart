@@ -50,7 +50,6 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
   late final SchoolController controller;
   DateTime validFrom = DateTime.now().toUtc().add(const Duration(hours: 7));
   String unit = 'g';
-  String kcalDecimals = '', macroDecimals = '';
   bool busy = false, confirming = false, correcting = false;
   bool get ingredient => widget.operation == SchoolOperation.createIngredient;
   bool get nutrient => widget.operation == SchoolOperation.ingredientVersion;
@@ -205,13 +204,6 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
                 reason.text.trim().isNotEmpty)
               'reason': reason.text.trim(),
             'servingBasis': int.tryParse(basis.text.trim()),
-            if (kcalDecimals.isNotEmpty || macroDecimals.isNotEmpty)
-              'roundingRule': {
-                if (kcalDecimals.isNotEmpty)
-                  'kcalDecimals': int.parse(kcalDecimals),
-                if (macroDecimals.isNotEmpty)
-                  'macroDecimals': int.parse(macroDecimals),
-              },
             'lines': lines
                 .map(
                   (line) => recipeLine(
@@ -417,53 +409,6 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
                     max: 500,
                   ),
                 field(basis, 'Số suất của công thức', number: true),
-                Text(
-                  widget.operation == SchoolOperation.createRecipe
-                      ? 'Quy tắc làm tròn tuỳ chọn. Để mặc định để dùng thiết lập của hệ thống.'
-                      : 'Quy tắc làm tròn tuỳ chọn. Để mặc định để kế thừa từ phiên bản trước.',
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: kcalDecimals,
-                  decoration: const InputDecoration(
-                    labelText: 'Số chữ số thập phân cho năng lượng',
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text('Dùng mặc định'),
-                    ),
-                    for (var decimals = 0; decimals <= 3; decimals++)
-                      DropdownMenuItem(
-                        value: '$decimals',
-                        child: Text('$decimals chữ số'),
-                      ),
-                  ],
-                  onChanged: busy
-                      ? null
-                      : (value) => setState(() => kcalDecimals = value ?? ''),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: macroDecimals,
-                  decoration: const InputDecoration(
-                    labelText: 'Số chữ số thập phân cho các chất dinh dưỡng',
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text('Dùng mặc định'),
-                    ),
-                    for (var decimals = 0; decimals <= 3; decimals++)
-                      DropdownMenuItem(
-                        value: '$decimals',
-                        child: Text('$decimals chữ số'),
-                      ),
-                  ],
-                  onChanged: busy
-                      ? null
-                      : (value) => setState(() => macroDecimals = value ?? ''),
-                ),
                 const SizedBox(height: 16),
                 const Text(
                   'Khối lượng bên dưới là tổng cho toàn bộ số suất, không phải mỗi suất.',

@@ -416,7 +416,7 @@ List<String> queryFields(SchoolOperation operation) => switch (operation) {
     'format',
   ],
   SchoolOperation.ingredients => ['search', 'page', 'pageSize'],
-  SchoolOperation.nutrition => ['validAt', 'knownAt'],
+  SchoolOperation.nutrition => ['mode', 'validAt', 'knownAt'],
   SchoolOperation.parentLinks || SchoolOperation.reviewableParentLinks => [
     'status',
     'page',
