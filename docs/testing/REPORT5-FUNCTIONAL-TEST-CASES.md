@@ -1241,10 +1241,10 @@
 
 ---
 
-### W06-04 — Approved Frozen CSV/PDF Exports, Formula/Quote/Newline Safety, Rejected History & Unapproved Export 404 vs 409 Blocker
+### W06-04 — Approved Frozen CSV/PDF Exports, Formula/Quote/Newline Safety, Rejected History & Unapproved Export 404 Sign-off
 - **Workflow & Owner:** `WF-06` | Owner: **Bảo**
 - **Related FR/NFR & Commitment:** `FR-06`, `FR-23`, `FR-24`, `NFR-01`, `NFR-02` | `M5` | `mandatoryMainPath: true` | `evidenceSource: ci` (`requiresPostgres: true`)
-- **Test Objective:** Verify on migrated PostgreSQL 18 that exporting an approved monthly report as CSV and PDF returns `200 OK` with identical frozen figures (`ApprovedHash`, `AlgorithmVersion`, `RoundingVersion`), neutralizes CSV formula injection (`=SUM(...)`), quotes, and embedded newlines, preserves rejected/stale draft history, and denies exporting unapproved/rejected drafts (**actual API returns `404 Not Found`**, while P3 §7 ledger cited `409` — tracked as an explicit reviewer-signoff blocker).
+- **Test Objective:** Verify on migrated PostgreSQL 18 that exporting an approved monthly report as CSV and PDF returns `200 OK` with identical frozen figures (`ApprovedHash`, `AlgorithmVersion`, `RoundingVersion`), neutralizes CSV formula injection (`=SUM(...)`), quotes, and embedded newlines, preserves rejected/stale draft history, and denies exporting unapproved/rejected drafts (`404 Not Found`; formal reviewer sign-off remains pending).
 - **Test Category:** Export / Formatting, Security (CSV Injection), Negative, Lifecycle
 - **Preconditions:**
   - Migrated PostgreSQL 18 (`31` migrations); approved monthly report `R1` + unapproved draft `D1` + rejected draft `D2`; malicious supplier/source fixture containing `=SUM(1,1)`, quotes, and newlines.
@@ -1263,14 +1263,14 @@
   2. Frozen figures and `ApprovedHash` match `R1` identically across JSON, CSV, and PDF; PDF parses cleanly with `PageCount >= 1`.
   3. Formula payloads (`=SUM(1,1)`) are prefixed (`'=SUM(1,1)`), and quotes/newlines stay safely escaped inside their own CSV fields.
   4. Rejected draft history (`reason`, `actor`, `timestamp`) is preserved; stale approval against rejected/superseded draft is blocked.
-  5. **Actual production API (`MonthlyReportReadEndpoints.cs:63-94`) returns HTTP `404 Not Found`** for unapproved/rejected exports (hiding unapproved drafts from scoped read routes). **DISCREPANCY:** P3 §7 ledger cited `409`; **do NOT mark `W06-04` confirmed until reviewer reconciles `404` vs `409`.**
+  5. **Implementation verified:** `MonthlyReportReadEndpoints.cs:63-94` returns HTTP `404 Not Found` for authorized unapproved/rejected As-Approved exports because no approved artifact exists; PostgreSQL tests assert this behavior. **Documentation reconciled:** P3 §5 and §7 now record `404`. **Formal sign-off pending:** do not mark `W06-04` confirmed until reviewers acknowledge this contract decision.
 - **Actual API Routes & HTTP Status Codes:**
-  - `GET /api/reports/{id}/csv` → `200 OK` (approved) / **`404 Not Found`** (unapproved/rejected — actual API; P3 §7 ledger cited `409`)
-  - `GET /api/reports/{id}/pdf` → `200 OK` (approved) / **`404 Not Found`** (unapproved/rejected — actual API; P3 §7 ledger cited `409`)
+  - `GET /api/reports/{id}/csv` → `200 OK` (approved) / **`404 Not Found`** (authorized unapproved/rejected As-Approved export)
+  - `GET /api/reports/{id}/pdf` → `200 OK` (approved) / **`404 Not Found`** (authorized unapproved/rejected As-Approved export)
   - `POST /api/admin/reports/{id}/reject` → `200 OK`
 - **Database / State Transitions to Verify:**
   - Rejected draft remains in `"MonthlyReports"` (`Status = REJECTED`) with zero rows in `"MonthlyReportApprovals"`; exports are strictly read-only.
-- **Required Evidence:** `backend.trx` (PG18 migrated `public` + unit), `backend-run.json`, signed reviewer reconciliation of `404` vs `409`.
+- **Required Evidence:** `backend.trx` (PG18 migrated `public` + unit), `backend-run.json`, signed reviewer acknowledgment of the `404` export contract.
 - **Existing Automated Test Method Identities:**
   - `MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlySlice3_RecomputeFrozenExportsAndInspectorScope` (`backend`, `backing: "postgres"`)
   - `MealTrace.Api.Tests.ReportCsvWriterTests.KeepsMaliciousSupplierNamesAndSourceReferencesInsideTheirOwnFields` (`backend`, `backing: "fake"`)
@@ -1279,7 +1279,7 @@
 - **Current Execution Status:** `NOT_RUN`
 - **Execution Record:** Actual Result: *(blank)* | Execution Date: *(blank)* | Tester: *(blank)* | Defect ID: *(blank)*
 - **Discrepancies & Prerequisites:**
-  - **`BLOCKED_BY_REVIEW_OR_POLICY` (OPEN BLOCKER — Classification B + C):** Actual `MonthlyReportReadEndpoints.cs` returns `404 Not Found` for unapproved/rejected exports, whereas P3 §7 ledger (`backend-task-assignment-phase3-v1.4.md:164,271`) cited `409`. Keep `mappingState: "unresolved"` until reviewers formally confirm `404` and approve updating the ledger.
+  - **`BLOCKED_BY_REVIEW_OR_POLICY` (OPEN BLOCKER — Classification B + C):** Implementation and PostgreSQL tests support `404 Not Found` for authorized unapproved/rejected As-Approved exports; P3 §5 and §7 have been reconciled to `404`. Formal reviewer acknowledgment of the contract decision remains pending. Keep `mappingState: "unresolved"`; the supporting PostgreSQL test `MonthlyExport_ApprovedArtifactsAndRejectedDraftAreSeparated` also remains unmapped.
 
 ---
 
