@@ -5,7 +5,7 @@
     "baseMainSha":  "1e19a2ad906f5b033dd0de44ed36a706d3359302",
     "branch":  "test/w06-06-performance-recovery",
     "scriptProvenance":  {
-                             "explanation":  "HEAD at execution time identifies the previous commit (a68a54a) because the Round 3 error-reporting fix in run-w06-06-rehearsal.ps1 (lines 1322-1332 only) was validated and executed in a fresh 7-phase rehearsal BEFORE committing. The executed script SHA-256 hashes below are the source of truth and are verified to match the committed Git blobs byte-for-byte. Earlier standalone safety tests (S01..S12) and API lifecycle tests (A01..A02) ran on the immediately preceding script hash (14120291..., commit a68a54a), whose ArtifactDir, SQL preflight, PG lifecycle, and API cleanup logic was NOT modified in Round 3.",
+                             "explanation":  "HEAD at execution time identifies the previous commit (a68a54a) because the Round 3 error-reporting fix in run-w06-06-rehearsal.ps1 (lines 1322-1332 only) was validated and executed in a fresh 7-phase rehearsal BEFORE committing. The executed script SHA-256 hashes below are the source of truth for that rehearsal (commit 88d872a). Earlier standalone safety tests (S01..S12) and API lifecycle tests (A01..A02) ran on the immediately preceding script hash (14120291..., commit a68a54a), whose ArtifactDir, SQL preflight, PG lifecycle, and API cleanup logic was NOT modified in Round 3. Post-rehearsal, seed-3year-dataset.sql received a minimal SonarCloud deduplication refactor (new SHA-256 a32b90dc..., Codex APPROVED, execution status NOT_RERUN); all recorded 7-phase rehearsal results remain author-executed historical evidence from the pre-refactor SQL (8e1ec847...).",
                              "gitHeadAtExecution":  "a68a54a4f0022514b5af7c6b2e882e6e59834947",
                              "gitWorktreeStatusAtExecution":  " M be/scripts/w06-06/run-w06-06-rehearsal.ps1",
                              "rehearsalRunId":  "eb4075c7cdd447a290b9f1d752510952",
@@ -23,7 +23,10 @@
                                                      "be/scripts/w06-06/seed-3year-dataset.sql":  {
                                                                                                       "sha256BeforeExecution":  "8e1ec84731d08bdc1e938ebd10065ca00972468e134536eb2fa426c45cee80d1",
                                                                                                       "sha256AfterRehearsal":  "8e1ec84731d08bdc1e938ebd10065ca00972468e134536eb2fa426c45cee80d1",
-                                                                                                      "unchangedAcrossExecution":  true
+                                                                                                      "unchangedAcrossExecution":  true,
+                                                                                                      "postRehearsalRefactoredSha256":  "a32b90dc75ec9c214609bb81bcdfd28f029392c97483ef82c646d1661d0d4279",
+                                                                                                      "refactoredSqlExecutionStatus":  "NOT_RERUN",
+                                                                                                      "postRehearsalRefactorNote":  "Minimal SQL deduplication refactor (PR #30 SonarCloud fix, Codex APPROVED) applied after the 7-phase rehearsal. Historical rehearsal results in this manifest remain author-executed historical evidence from pre-refactor SQL 8e1ec847...; refactored SQL a32b90dc... was NOT part of the previous 7-phase rehearsal."
                                                                                                   }
                                                  }
                          },

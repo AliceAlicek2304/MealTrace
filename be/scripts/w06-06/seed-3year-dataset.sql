@@ -83,42 +83,27 @@ INSERT INTO "AspNetRoles" ("Id", "Name", "NormalizedName", "ConcurrencyStamp") V
     (md5('mt3y:role:Parent')::uuid,       'PARENT',        'PARENT',        md5('mt3y:role:stamp:Parent'));
 
 -- 3. Synthetic Rehearsal Accounts (zero real PII; password injected via :password_hash)
+WITH rehearsal_users(code, full_name, email, phone) AS (
+    VALUES
+        ('admin',     'Quản trị viên Thử nghiệm A',   'admin.a@rehearsal.mealtrace.local',     '0900000101'),
+        ('teacher',   'Giáo viên Lớp Mầm 1',          'teacher.a@rehearsal.mealtrace.local',   '0900000102'),
+        ('kitchen',   'Nhân viên Bếp Thử nghiệm K',   'kitchen.k@rehearsal.mealtrace.local',   '0900000103'),
+        ('parent_a',  'Phụ huynh Thử nghiệm PA',      'parent.a@rehearsal.mealtrace.local',    '0900000104'),
+        ('parent_x',  'Phụ huynh Không liên kết PX',  'parent.x@rehearsal.mealtrace.local',    '0900000105'),
+        ('inspector', 'Thanh tra An toàn Thực phẩm I','inspector.i@rehearsal.mealtrace.local', '0900000106')
+)
 INSERT INTO "AspNetUsers" (
     "Id", "FullName", "IsActive", "UserName", "NormalizedUserName",
     "Email", "NormalizedEmail", "EmailConfirmed", "PasswordHash",
     "SecurityStamp", "ConcurrencyStamp", "PhoneNumber", "PhoneNumberConfirmed",
     "TwoFactorEnabled", "LockoutEnd", "LockoutEnabled", "AccessFailedCount"
-) VALUES
-    (md5('mt3y:user:admin')::uuid,     'Quản trị viên Thử nghiệm A', TRUE,
-     'admin.a@rehearsal.mealtrace.local', 'ADMIN.A@REHEARSAL.MEALTRACE.LOCAL',
-     'admin.a@rehearsal.mealtrace.local', 'ADMIN.A@REHEARSAL.MEALTRACE.LOCAL',
-     TRUE, :'password_hash', md5('mt3y:sec:admin'), md5('mt3y:con:admin'),
-     '0900000101', TRUE, FALSE, NULL, TRUE, 0),
-    (md5('mt3y:user:teacher')::uuid,   'Giáo viên Lớp Mầm 1', TRUE,
-     'teacher.a@rehearsal.mealtrace.local', 'TEACHER.A@REHEARSAL.MEALTRACE.LOCAL',
-     'teacher.a@rehearsal.mealtrace.local', 'TEACHER.A@REHEARSAL.MEALTRACE.LOCAL',
-     TRUE, :'password_hash', md5('mt3y:sec:teacher'), md5('mt3y:con:teacher'),
-     '0900000102', TRUE, FALSE, NULL, TRUE, 0),
-    (md5('mt3y:user:kitchen')::uuid,   'Nhân viên Bếp Thử nghiệm K', TRUE,
-     'kitchen.k@rehearsal.mealtrace.local', 'KITCHEN.K@REHEARSAL.MEALTRACE.LOCAL',
-     'kitchen.k@rehearsal.mealtrace.local', 'KITCHEN.K@REHEARSAL.MEALTRACE.LOCAL',
-     TRUE, :'password_hash', md5('mt3y:sec:kitchen'), md5('mt3y:con:kitchen'),
-     '0900000103', TRUE, FALSE, NULL, TRUE, 0),
-    (md5('mt3y:user:parent_a')::uuid,  'Phụ huynh Thử nghiệm PA', TRUE,
-     'parent.a@rehearsal.mealtrace.local', 'PARENT.A@REHEARSAL.MEALTRACE.LOCAL',
-     'parent.a@rehearsal.mealtrace.local', 'PARENT.A@REHEARSAL.MEALTRACE.LOCAL',
-     TRUE, :'password_hash', md5('mt3y:sec:parent_a'), md5('mt3y:con:parent_a'),
-     '0900000104', TRUE, FALSE, NULL, TRUE, 0),
-    (md5('mt3y:user:parent_x')::uuid,  'Phụ huynh Không liên kết PX', TRUE,
-     'parent.x@rehearsal.mealtrace.local', 'PARENT.X@REHEARSAL.MEALTRACE.LOCAL',
-     'parent.x@rehearsal.mealtrace.local', 'PARENT.X@REHEARSAL.MEALTRACE.LOCAL',
-     TRUE, :'password_hash', md5('mt3y:sec:parent_x'), md5('mt3y:con:parent_x'),
-     '0900000105', TRUE, FALSE, NULL, TRUE, 0),
-    (md5('mt3y:user:inspector')::uuid, 'Thanh tra An toàn Thực phẩm I', TRUE,
-     'inspector.i@rehearsal.mealtrace.local', 'INSPECTOR.I@REHEARSAL.MEALTRACE.LOCAL',
-     'inspector.i@rehearsal.mealtrace.local', 'INSPECTOR.I@REHEARSAL.MEALTRACE.LOCAL',
-     TRUE, :'password_hash', md5('mt3y:sec:inspector'), md5('mt3y:con:inspector'),
-     '0900000106', TRUE, FALSE, NULL, TRUE, 0);
+)
+SELECT
+    md5('mt3y:user:' || u.code)::uuid, u.full_name, TRUE,
+    u.email, upper(u.email), u.email, upper(u.email),
+    TRUE, :'password_hash', md5('mt3y:sec:' || u.code), md5('mt3y:con:' || u.code),
+    u.phone, TRUE, FALSE, NULL, TRUE, 0
+FROM rehearsal_users u;
 
 INSERT INTO "AspNetUserRoles" ("UserId", "RoleId") VALUES
     (md5('mt3y:user:admin')::uuid,    md5('mt3y:role:Admin')::uuid),
@@ -191,96 +176,49 @@ JOIN middles  mn ON mn.idx = ((s.n / 10) % 10)
 JOIN givens   gn ON gn.idx = ((s.n / 100) % 10);
 
 -- 6. Enrollments (300/year x 3 years = 900 base enrollments + 30 historical mid-year transfers = 930 rows)
--- 2024-2025: students 1..300 (30 per class across classes 1..10)
-INSERT INTO "Enrollments" (
-    "Id", "StudentId", "ClassId", "StartDate", "EndDate",
-    "RecordedAt", "RecordedByUserId", "Reason", "EndReason", "EndedByUserId", "EndRecordedAt"
-)
-SELECT
-    md5('mt3y:enroll:2024-2025:' || n)::uuid,
-    md5('mt3y:student:' || n)::uuid,
-    md5('mt3y:class:2024-2025:' || (((n - 1) % 10) + 1))::uuid,
-    DATE '2024-09-02',
-    DATE '2025-06-30',
-    TIMESTAMPTZ '2024-08-25 02:00:00+00',
-    md5('mt3y:user:admin')::uuid,
-    'Nhập học năm học 2024-2025',
-    'Kết thúc năm học 2024-2025',
-    md5('mt3y:user:admin')::uuid,
-    TIMESTAMPTZ '2025-06-30 10:00:00+00'
-FROM generate_series(1, 300) n;
-
--- 2025-2026: students 1..200 and 201..300 (Wait: 1..200 + 301..400 = 300 students; 201..300 also in 2025-2026 -> let's use 1..200 + 201..300 = 300 for 2025-2026? Let's make 1..100 + 201..400 = 300, or simpler: 1..200 + 301..400 = 300 for 2025-2026)
-INSERT INTO "Enrollments" (
-    "Id", "StudentId", "ClassId", "StartDate", "EndDate",
-    "RecordedAt", "RecordedByUserId", "Reason", "EndReason", "EndedByUserId", "EndRecordedAt"
-)
-SELECT
-    md5('mt3y:enroll:2025-2026:' || n)::uuid,
-    md5('mt3y:student:' || n)::uuid,
-    md5('mt3y:class:2025-2026:' || (((n - 1) % 10) + 1))::uuid,
-    DATE '2025-09-01',
-    DATE '2026-06-30',
-    TIMESTAMPTZ '2025-08-25 02:00:00+00',
-    md5('mt3y:user:admin')::uuid,
-    'Xếp lớp năm học 2025-2026',
-    'Kết thúc năm học 2025-2026',
-    md5('mt3y:user:admin')::uuid,
-    TIMESTAMPTZ '2026-06-30 10:00:00+00'
-FROM (
-    SELECT generate_series(1, 200) AS n
+-- 2024-2025: 1..300; 2025-2026: 1..200 & 301..400 (with 301..330 transferring mid-year on 2026-01-15);
+-- 2026-2027: active 1..200 & 401..500 (30 per class, EndDate IS NULL).
+WITH admin_actor AS (
+    SELECT md5('mt3y:user:admin')::uuid AS uid
+),
+enrollment_specs(enroll_key, student_n, class_year, class_idx, start_date, end_date, recorded_at, reason, end_reason, has_ender, end_recorded_at) AS (
+    SELECT '2024-2025', n, '2024-2025', ((n - 1) % 10) + 1,
+           DATE '2024-09-02', DATE '2025-06-30', TIMESTAMPTZ '2024-08-25 02:00:00+00',
+           'Nhập học năm học 2024-2025', 'Kết thúc năm học 2024-2025', TRUE, TIMESTAMPTZ '2025-06-30 10:00:00+00'
+    FROM generate_series(1, 300) n
     UNION ALL
-    SELECT generate_series(301, 400) AS n
-) s;
-
--- 2026-2027: active students 1..200 + 301..400 + 401..500 -> wait: 1..100 + 301..500 = 300 active (30/class)!
--- Let's make 1..200 + 401..500 = 300 active in 2026-2027 (so 30 students in Lớp Mầm 1 = class 1!)
--- First 30 students in class 1 (n % 10 = 1) will be: 1,11,21,...,191 (20) + 401,411,...,491 (10) = 30 students!
--- And for 30 students (n = 301..330), give them a historical mid-year transfer in 2025-2026 (ended 2026-01-15, transferred to next class 2026-01-15..2026-06-30)
-UPDATE "Enrollments"
-SET "EndDate" = DATE '2026-01-15',
-    "EndReason" = 'Chuyển lớp giữa học kỳ',
-    "EndRecordedAt" = TIMESTAMPTZ '2026-01-15 00:30:00+00'
-WHERE "Id" IN (SELECT md5('mt3y:enroll:2025-2026:' || n)::uuid FROM generate_series(301, 330) n);
-
-INSERT INTO "Enrollments" (
-    "Id", "StudentId", "ClassId", "StartDate", "EndDate",
-    "RecordedAt", "RecordedByUserId", "Reason", "EndReason", "EndedByUserId", "EndRecordedAt"
-)
-SELECT
-    md5('mt3y:enroll:2025-2026-xfer:' || n)::uuid,
-    md5('mt3y:student:' || n)::uuid,
-    md5('mt3y:class:2025-2026:' || ((n % 10) + 1))::uuid,
-    DATE '2026-01-15',
-    DATE '2026-06-30',
-    TIMESTAMPTZ '2026-01-15 00:30:00+00',
-    md5('mt3y:user:admin')::uuid,
-    'Tiếp nhận chuyển lớp giữa học kỳ',
-    'Kết thúc năm học 2025-2026',
-    md5('mt3y:user:admin')::uuid,
-    TIMESTAMPTZ '2026-06-30 10:00:00+00'
-FROM generate_series(301, 330) n;
-
--- Active 2026-2027 enrollments (300 active students: 1..200 and 401..500; 30 per class, EndDate IS NULL)
-INSERT INTO "Enrollments" (
-    "Id", "StudentId", "ClassId", "StartDate", "EndDate",
-    "RecordedAt", "RecordedByUserId", "Reason", "EndReason", "EndedByUserId", "EndRecordedAt"
-)
-SELECT
-    md5('mt3y:enroll:2026-2027:' || n)::uuid,
-    md5('mt3y:student:' || n)::uuid,
-    md5('mt3y:class:2026-2027:' || (((n - 1) % 10) + 1))::uuid,
-    DATE '2026-09-01',
-    NULL,
-    TIMESTAMPTZ '2026-08-25 02:00:00+00',
-    md5('mt3y:user:admin')::uuid,
-    'Nhập học năm học 2026-2027',
-    NULL, NULL, NULL
-FROM (
-    SELECT generate_series(1, 200) AS n
+    SELECT '2025-2026', n, '2025-2026', ((n - 1) % 10) + 1,
+           DATE '2025-09-01',
+           CASE WHEN n BETWEEN 301 AND 330 THEN DATE '2026-01-15' ELSE DATE '2026-06-30' END,
+           TIMESTAMPTZ '2025-08-25 02:00:00+00',
+           'Xếp lớp năm học 2025-2026',
+           CASE WHEN n BETWEEN 301 AND 330 THEN 'Chuyển lớp giữa học kỳ' ELSE 'Kết thúc năm học 2025-2026' END,
+           TRUE,
+           CASE WHEN n BETWEEN 301 AND 330 THEN TIMESTAMPTZ '2026-01-15 00:30:00+00' ELSE TIMESTAMPTZ '2026-06-30 10:00:00+00' END
+    FROM (SELECT generate_series(1, 200) AS n UNION ALL SELECT generate_series(301, 400) AS n) s25
     UNION ALL
-    SELECT generate_series(401, 500) AS n
-) s;
+    SELECT '2025-2026-xfer', n, '2025-2026', (n % 10) + 1,
+           DATE '2026-01-15', DATE '2026-06-30', TIMESTAMPTZ '2026-01-15 00:30:00+00',
+           'Tiếp nhận chuyển lớp giữa học kỳ', 'Kết thúc năm học 2025-2026', TRUE, TIMESTAMPTZ '2026-06-30 10:00:00+00'
+    FROM generate_series(301, 330) n
+    UNION ALL
+    SELECT '2026-2027', n, '2026-2027', ((n - 1) % 10) + 1,
+           DATE '2026-09-01', NULL::date, TIMESTAMPTZ '2026-08-25 02:00:00+00',
+           'Nhập học năm học 2026-2027', NULL::text, FALSE, NULL::timestamptz
+    FROM (SELECT generate_series(1, 200) AS n UNION ALL SELECT generate_series(401, 500) AS n) s26
+)
+INSERT INTO "Enrollments" (
+    "Id", "StudentId", "ClassId", "StartDate", "EndDate",
+    "RecordedAt", "RecordedByUserId", "Reason", "EndReason", "EndedByUserId", "EndRecordedAt"
+)
+SELECT
+    md5('mt3y:enroll:' || e.enroll_key || ':' || e.student_n)::uuid,
+    md5('mt3y:student:' || e.student_n)::uuid,
+    md5('mt3y:class:' || e.class_year || ':' || e.class_idx)::uuid,
+    e.start_date, e.end_date, e.recorded_at, a.uid,
+    e.reason, e.end_reason, CASE WHEN e.has_ender THEN a.uid ELSE NULL END, e.end_recorded_at
+FROM enrollment_specs e
+CROSS JOIN admin_actor a;
 
 -- Mark students 301..400 inactive since they graduated/left after 2025-2026 (only 1..200 & 401..500 active)
 UPDATE "Students" SET "IsActive" = FALSE WHERE "Id" IN (
@@ -292,88 +230,67 @@ INSERT INTO "ParentStudents" ("UserId", "StudentId") VALUES
     (md5('mt3y:user:parent_a')::uuid, md5('mt3y:student:1')::uuid);
 
 -- 7. Ingredients (12 Vietnamese items) + 24 IngredientVersions (v1 + v2 historical revisions)
-WITH ing_data(idx, name, unit, kcal, pro, fat, carb, edible, gml, price) AS (
-    VALUES
-        (1,  'Trứng gà ta tươi',          'g',  155.000, 12.600, 10.600,  1.100, 0.8900, NULL::numeric(8,4),  58000.00),
-        (2,  'Thịt heo nạc vai sạch',     'g',  143.000, 20.500,  6.500,  0.000, 0.9500, NULL::numeric(8,4), 135000.00),
-        (3,  'Gạo tẻ thơm ST25',          'g',  345.000,  6.800,  0.600, 77.200, 1.0000, NULL::numeric(8,4),  32000.00),
-        (4,  'Rau cải ngọt hữu cơ',       'g',   16.000,  1.800,  0.200,  2.100, 0.8200, NULL::numeric(8,4),  28000.00),
-        (5,  'Dầu ăn thực vật tinh luyện','ml', 884.000,  0.000, 99.800,  0.000, 1.0000, 0.9200,              54000.00),
-        (6,  'Cá hồi phi lê tươi',        'g',  208.000, 20.400, 13.400,  0.000, 0.9600, NULL::numeric(8,4), 320000.00),
-        (7,  'Đậu phụ non truyền thống',  'g',   76.000,  8.100,  4.800,  1.900, 1.0000, NULL::numeric(8,4),  24000.00),
-        (8,  'Sữa tươi tiệt trùng',       'ml',  61.000,  3.200,  3.300,  4.800, 1.0000, 1.0300,              36000.00),
-        (9,  'Cà rốt Đà Lạt hữu cơ',      'g',   41.000,  0.900,  0.200,  9.600, 0.8500, NULL::numeric(8,4),  25000.00),
-        (10, 'Bí đỏ hồ lô chín',          'g',   26.000,  1.000,  0.100,  6.500, 0.8000, NULL::numeric(8,4),  22000.00),
-        (11, 'Tôm sú tươi bóc vỏ',        'g',   99.000, 24.000,  0.300,  0.200, 0.9000, NULL::numeric(8,4), 260000.00),
-        (12, 'Cà chua chín đỏ',           'g',   18.000,  0.900,  0.200,  3.900, 0.9500, NULL::numeric(8,4),  26000.00)
-)
+CREATE TEMP TABLE _seed_ing (
+    idx     int PRIMARY KEY,
+    name    text NOT NULL,
+    unit    text NOT NULL,
+    edible  numeric(6,4) NOT NULL,
+    gml     numeric(8,4),
+    kcal1   numeric(8,3) NOT NULL,
+    pro1    numeric(8,3) NOT NULL,
+    fat1    numeric(8,3) NOT NULL,
+    carb1   numeric(8,3) NOT NULL,
+    price1  numeric(12,2) NOT NULL,
+    kcal2   numeric(8,3) NOT NULL,
+    pro2    numeric(8,3) NOT NULL,
+    fat2    numeric(8,3) NOT NULL,
+    carb2   numeric(8,3) NOT NULL,
+    price2  numeric(12,2) NOT NULL
+) ON COMMIT DROP;
+
+INSERT INTO _seed_ing VALUES
+    (1,  'Trứng gà ta tươi',          'g',  0.8900, NULL,   155.000, 12.600, 10.600,  1.100,  58000.00, 156.000, 12.700, 10.600,  1.100,  60000.00),
+    (2,  'Thịt heo nạc vai sạch',     'g',  0.9500, NULL,   143.000, 20.500,  6.500,  0.000, 135000.00, 145.000, 20.600,  6.600,  0.000, 140000.00),
+    (3,  'Gạo tẻ thơm ST25',          'g',  1.0000, NULL,   345.000,  6.800,  0.600, 77.200,  32000.00, 346.000,  6.900,  0.600, 77.300,  33000.00),
+    (4,  'Rau cải ngọt hữu cơ',       'g',  0.8200, NULL,    16.000,  1.800,  0.200,  2.100,  28000.00,  17.000,  1.800,  0.200,  2.200,  29000.00),
+    (5,  'Dầu ăn thực vật tinh luyện','ml', 1.0000, 0.9200, 884.000,  0.000, 99.800,  0.000,  54000.00, 884.000,  0.000, 99.800,  0.000,  55000.00),
+    (6,  'Cá hồi phi lê tươi',        'g',  0.9600, NULL,   208.000, 20.400, 13.400,  0.000, 320000.00, 209.000, 20.500, 13.500,  0.000, 325000.00),
+    (7,  'Đậu phụ non truyền thống',  'g',  1.0000, NULL,    76.000,  8.100,  4.800,  1.900,  24000.00,  77.000,  8.200,  4.800,  1.900,  25000.00),
+    (8,  'Sữa tươi tiệt trùng',       'ml', 1.0000, 1.0300,  61.000,  3.200,  3.300,  4.800,  36000.00,  62.000,  3.300,  3.300,  4.800,  37000.00),
+    (9,  'Cà rốt Đà Lạt hữu cơ',      'g',  0.8500, NULL,    41.000,  0.900,  0.200,  9.600,  25000.00,  41.000,  0.900,  0.200,  9.600,  26000.00),
+    (10, 'Bí đỏ hồ lô chín',          'g',  0.8000, NULL,    26.000,  1.000,  0.100,  6.500,  22000.00,  27.000,  1.000,  0.100,  6.600,  23000.00),
+    (11, 'Tôm sú tươi bóc vỏ',        'g',  0.9000, NULL,    99.000, 24.000,  0.300,  0.200, 260000.00, 100.000, 24.100,  0.300,  0.200, 265000.00),
+    (12, 'Cà chua chín đỏ',           'g',  0.9500, NULL,    18.000,  0.900,  0.200,  3.900,  26000.00,  19.000,  0.900,  0.200,  4.000,  27000.00);
+
 INSERT INTO "Ingredients" ("Id", "Name", "Unit")
-SELECT md5('mt3y:ing:' || idx)::uuid, name, unit FROM ing_data;
+SELECT md5('mt3y:ing:' || idx)::uuid, name, unit FROM _seed_ing;
 
--- IngredientVersions v1 (effective 2024-08-01 .. 2025-08-31)
-WITH ing_data(idx, kcal, pro, fat, carb, edible, gml, price) AS (
-    VALUES
-        (1,  155.000, 12.600, 10.600,  1.100, 0.8900, NULL::numeric(8,4),  58000.00),
-        (2,  143.000, 20.500,  6.500,  0.000, 0.9500, NULL::numeric(8,4), 135000.00),
-        (3,  345.000,  6.800,  0.600, 77.200, 1.0000, NULL::numeric(8,4),  32000.00),
-        (4,   16.000,  1.800,  0.200,  2.100, 0.8200, NULL::numeric(8,4),  28000.00),
-        (5,  884.000,  0.000, 99.800,  0.000, 1.0000, 0.9200,              54000.00),
-        (6,  208.000, 20.400, 13.400,  0.000, 0.9600, NULL::numeric(8,4), 320000.00),
-        (7,   76.000,  8.100,  4.800,  1.900, 1.0000, NULL::numeric(8,4),  24000.00),
-        (8,   61.000,  3.200,  3.300,  4.800, 1.0000, 1.0300,              36000.00),
-        (9,   41.000,  0.900,  0.200,  9.600, 0.8500, NULL::numeric(8,4),  25000.00),
-        (10,  26.000,  1.000,  0.100,  6.500, 0.8000, NULL::numeric(8,4),  22000.00),
-        (11,  99.000, 24.000,  0.300,  0.200, 0.9000, NULL::numeric(8,4), 260000.00),
-        (12,  18.000,  0.900,  0.200,  3.900, 0.9500, NULL::numeric(8,4),  26000.00)
-)
+-- IngredientVersions v1 (2024-08-01..2025-08-31) and v2 (2025-09-01..open, supersedes v1)
 INSERT INTO "IngredientVersions" (
     "Id", "IngredientId", "Version", "EnergyKcalPer100G", "ProteinGPer100G",
     "FatGPer100G", "CarbGPer100G", "PricePerKg", "EdibleFraction", "GramsPerMl",
     "EffectiveFrom", "EffectiveTo", "RecordedAt", "RecordedByUserId", "Source", "SourceRef", "SupersedesId"
 )
 SELECT
-    md5('mt3y:ingv1:' || idx)::uuid,
-    md5('mt3y:ing:' || idx)::uuid,
-    1, kcal, pro, fat, carb, price, edible, gml,
-    TIMESTAMPTZ '2024-08-01 00:00:00+00',
-    TIMESTAMPTZ '2025-08-31 16:59:59+00',
-    TIMESTAMPTZ '2024-08-01 01:00:00+00',
+    md5('mt3y:ingv' || v.ver || ':' || i.idx)::uuid,
+    md5('mt3y:ing:' || i.idx)::uuid,
+    v.ver,
+    CASE WHEN v.ver = 1 THEN i.kcal1  ELSE i.kcal2  END,
+    CASE WHEN v.ver = 1 THEN i.pro1   ELSE i.pro2   END,
+    CASE WHEN v.ver = 1 THEN i.fat1   ELSE i.fat2   END,
+    CASE WHEN v.ver = 1 THEN i.carb1  ELSE i.carb2  END,
+    CASE WHEN v.ver = 1 THEN i.price1 ELSE i.price2 END,
+    i.edible, i.gml,
+    CASE WHEN v.ver = 1 THEN TIMESTAMPTZ '2024-08-01 00:00:00+00' ELSE TIMESTAMPTZ '2025-09-01 00:00:00+00' END,
+    CASE WHEN v.ver = 1 THEN TIMESTAMPTZ '2025-08-31 16:59:59+00' ELSE NULL::timestamptz END,
+    CASE WHEN v.ver = 1 THEN TIMESTAMPTZ '2024-08-01 01:00:00+00' ELSE TIMESTAMPTZ '2025-08-20 01:00:00+00' END,
     md5('mt3y:user:kitchen')::uuid,
-    'SYNTHETIC-REHEARSAL', 'SYNTHETIC-3Y-VDD-V1', NULL
-FROM ing_data;
-
--- IngredientVersions v2 (effective 2025-09-01 .. open, supersedes v1)
-WITH ing_data(idx, kcal, pro, fat, carb, edible, gml, price) AS (
-    VALUES
-        (1,  156.000, 12.700, 10.600,  1.100, 0.8900, NULL::numeric(8,4),  60000.00),
-        (2,  145.000, 20.600,  6.600,  0.000, 0.9500, NULL::numeric(8,4), 140000.00),
-        (3,  346.000,  6.900,  0.600, 77.300, 1.0000, NULL::numeric(8,4),  33000.00),
-        (4,   17.000,  1.800,  0.200,  2.200, 0.8200, NULL::numeric(8,4),  29000.00),
-        (5,  884.000,  0.000, 99.800,  0.000, 1.0000, 0.9200,              55000.00),
-        (6,  209.000, 20.500, 13.500,  0.000, 0.9600, NULL::numeric(8,4), 325000.00),
-        (7,   77.000,  8.200,  4.800,  1.900, 1.0000, NULL::numeric(8,4),  25000.00),
-        (8,   62.000,  3.300,  3.300,  4.800, 1.0000, 1.0300,              37000.00),
-        (9,   41.000,  0.900,  0.200,  9.600, 0.8500, NULL::numeric(8,4),  26000.00),
-        (10,  27.000,  1.000,  0.100,  6.600, 0.8000, NULL::numeric(8,4),  23000.00),
-        (11, 100.000, 24.100,  0.300,  0.200, 0.9000, NULL::numeric(8,4), 265000.00),
-        (12,  19.000,  0.900,  0.200,  4.000, 0.9500, NULL::numeric(8,4),  27000.00)
-)
-INSERT INTO "IngredientVersions" (
-    "Id", "IngredientId", "Version", "EnergyKcalPer100G", "ProteinGPer100G",
-    "FatGPer100G", "CarbGPer100G", "PricePerKg", "EdibleFraction", "GramsPerMl",
-    "EffectiveFrom", "EffectiveTo", "RecordedAt", "RecordedByUserId", "Source", "SourceRef", "SupersedesId"
-)
-SELECT
-    md5('mt3y:ingv2:' || idx)::uuid,
-    md5('mt3y:ing:' || idx)::uuid,
-    2, kcal, pro, fat, carb, price, edible, gml,
-    TIMESTAMPTZ '2025-09-01 00:00:00+00',
-    NULL,
-    TIMESTAMPTZ '2025-08-20 01:00:00+00',
-    md5('mt3y:user:kitchen')::uuid,
-    'SYNTHETIC-REHEARSAL', 'SYNTHETIC-3Y-VDD-V2',
-    md5('mt3y:ingv1:' || idx)::uuid
-FROM ing_data;
+    'SYNTHETIC-REHEARSAL',
+    'SYNTHETIC-3Y-VDD-V' || v.ver,
+    CASE WHEN v.ver = 1 THEN NULL::uuid ELSE md5('mt3y:ingv1:' || i.idx)::uuid END
+FROM _seed_ing i
+CROSS JOIN (VALUES (1), (2)) AS v(ver)
+ORDER BY v.ver, i.idx;
 
 -- 8. Recipes (8 Vietnamese dishes) + RecipeVersions + RecipeIngredients
 WITH rec_data(idx, name) AS (
