@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../lib/api'
 import { canOpenPage, pageFromHash } from '../../lib/navigation'
 import { MonthlyReportsPage } from './MonthlyReportsPage'
-import { type ReportDraft, type ReportPayload, type ReportScope } from './monthlyReportApi'
+import { MealProjection } from './ReportData'
+import { reportError, type ReportDraft, type ReportPayload, type ReportPreview, type ReportScope } from './monthlyReportApi'
 
 const id = '00000000-0000-0000-0000-000000000111'
 const room = '00000000-0000-0000-0000-000000000222'
@@ -21,6 +22,12 @@ const payload: ReportPayload = {
   projection: { scope, issues: [], meals: [], state: 'DRAFT', nutritionStatus: 'UNCALCULATED' },
   totals: { settledPortions: 0, servedDishPortions: 0, missingServingMeals: 0, missingSettlementMeals: 0,
     kcal: sum(null, 1), proteinG: sum(null), fatG: sum(null), carbG: sum(null) },
+}
+const traceProjection: ReportPreview = {
+  ...payload.projection,
+  meals: [{ mealDayId: 'meal-day', date: '2026-11-19', mealType: 'Lunch', classId: room,
+    issues: [], pinnedSettlement: null, latestSettlement: null, mealLevelServedPortions: 12,
+    serving: { servingId: 'serving-id', version: 2, menuVersionId: 'menu-version', responsibleStaffId: 'staff-user-id', dishes: [] } }],
 }
 const readDraft = (version: number): ReportDraft => ({
   id, version, state: 'DRAFT', inputsHash: `hash-${version}`, payloadHash: 'payload',
@@ -50,6 +57,23 @@ beforeEach(() => {
   })
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+describe('WF-06 report helpers', () => {
+  it('shows the responsible staff identifier in the detailed trace', async () => {
+    render(<MealProjection projection={traceProjection} names={new Map([[room, 'Demo A']])} trace />)
+    fireEvent.click(screen.getByText(/19\/11\/2026/))
+    expect(await screen.findByText('Nhân sự phụ trách · staff-user-id')).toBeTruthy()
+    expect(screen.getByText('serving-id')).toBeTruthy()
+  })
+
+  it.each([
+    ['HISTORICAL_INPUTS_INCOMPLETE', 'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.'],
+    ['HISTORICAL_MEAL_SCOPE_UNAVAILABLE', 'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.'],
+    ['HISTORICAL_SETTLEMENT_STALE', 'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.'],
+  ])('explains historical recompute error %s', (code, message) => {
+    expect(reportError(failure(422, code))).toBe(message)
+  })
+})
 
 describe('WF-06', () => {
   it('pages without empty filters, applies a filter, and reopens a persisted draft with missing values', async () => {
@@ -154,12 +178,13 @@ describe('WF-06', () => {
     window.history.replaceState(null, '', `#/reports?reportId=${id}`)
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:wf06-test')
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const approvedPayload: ReportPayload = { ...payload, projection: { ...payload.projection, meals: traceProjection.meals } }
     const get = vi.spyOn(api, 'get').mockImplementation(async (path, config) => {
       const parameters = config?.params as { view?: string } | undefined
       if (path === '/classes') return { data: classes }
       if (path === adminDetail && parameters?.view === 'as-approved') return { data: {
         state: 'APPROVED', approvedHash: 'approved-hash',
-        document: { version: 2, payload, approvedAt: summary.reportCreatedAt },
+        document: { version: 2, payload: approvedPayload, approvedAt: summary.reportCreatedAt },
       } }
       if (path === adminDetail) return { data: { ...readDraft(2), state: 'APPROVED' } }
       if (path === `${adminDetail}/versions/1`) return { data: readDraft(1) }
@@ -178,9 +203,13 @@ describe('WF-06', () => {
     fireEvent.click(history.getByRole('button', { name: 'Đóng cửa sổ' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Tính lại báo cáo' }))
     const dialog = within(screen.getByRole('dialog'))
-    fireEvent.change(dialog.getByLabelText('Hiệu lực tại'), { target: { value: '2026-11-20T16:00' } })
+    fireEvent.change(dialog.getByLabelText('Hiệu lực tại'), { target: { value: '2026-11-18T16:00' } })
     fireEvent.change(dialog.getByLabelText('Dữ liệu biết đến'), { target: { value: '2026-11-20T17:00' } })
     fireEvent.change(dialog.getByLabelText('Lý do tính lại'), { target: { value: 'Hiệu chỉnh dữ liệu' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Tạo bản tính lại' }))
+    expect(await dialog.findByText(/phải từ ngày bữa ăn cuối trong báo cáo \(2026-11-19\)/)).toBeTruthy()
+    expect(post).not.toHaveBeenCalled()
+    fireEvent.change(dialog.getByLabelText('Hiệu lực tại'), { target: { value: '2026-11-20T16:00' } })
     fireEvent.click(dialog.getByRole('button', { name: 'Tạo bản tính lại' }))
     await screen.findByRole('heading', { name: 'So sánh với bản đã duyệt' })
     expect(post).toHaveBeenCalledWith(`${adminDetail}/recomputations`, {

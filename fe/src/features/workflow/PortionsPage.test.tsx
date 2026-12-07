@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../lib/api'
@@ -32,5 +32,45 @@ describe('Portion settlement cutoff', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Xem / Quản lý' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(screen.queryByRole('button', { name: 'Chốt suất ăn' })).toBeNull()
+  })
+})
+
+describe('Meal session creation', () => {
+  it.each([
+    ['Breakfast', 'Bữa sáng'],
+    ['Lunch', 'Bữa trưa'],
+    ['Snack', 'Bữa phụ'],
+  ])('lets admin select %s and sends that type to the API', async (mealType, label) => {
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true } },
+      close: { configurable: true, value(this: HTMLDialogElement) { this.open = false } },
+    })
+    const day = {
+      id: 'new-meal', date: '2026-12-08', mealType, schoolYear: '2026-2027',
+      cutoffAt: '2026-12-08T00:30:00Z', isSettled: false, isCancelled: false, cancellationReason: null,
+    }
+    vi.spyOn(api, 'get').mockImplementation(async url => ({ data: url === '/admin/academic-years'
+      ? [{ code: '2026-2027', startDate: '2026-09-01', endDate: '2027-08-31' }]
+      : { items: [], total: 0 } }))
+    const post = vi.spyOn(api, 'post').mockImplementation(async () => ({ data: day }))
+    cache = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    render(<QueryClientProvider client={cache}><PortionsPage roles={['ADMIN']} /></QueryClientProvider>)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo phiên ăn' }))
+    const mealPicker = await screen.findByRole('combobox', { name: 'Phiên ăn' })
+    expect((mealPicker as HTMLSelectElement).value).toBe('')
+    expect(within(mealPicker).getAllByRole('option').map(option => option.textContent)).toEqual([
+      'Chọn bữa ăn', 'Bữa sáng', 'Bữa trưa', 'Bữa phụ',
+    ])
+    fireEvent.change(mealPicker, { target: { value: mealType } })
+    fireEvent.change(screen.getByLabelText('Ngày ăn'), { target: { value: '2026-12-08' } })
+    await screen.findByRole('option', { name: '2026-2027' })
+    fireEvent.change(screen.getByLabelText('Niên khóa'), { target: { value: '2026-2027' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo phiên' }))
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/meal-days', {
+      date: '2026-12-08', mealType, schoolYear: '2026-2027',
+    }))
+    expect((mealPicker as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(label)
   })
 })

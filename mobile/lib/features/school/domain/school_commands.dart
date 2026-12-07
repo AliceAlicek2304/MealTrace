@@ -81,6 +81,12 @@ String? validateSchoolCommand(
       !RegExp(r'^\d{4}-\d{4}$').hasMatch(value('code'))) {
     return 'Niên khóa cần dạng 2026-2027.';
   }
+  if (operation == SchoolOperation.calendarDay && value('mode') == 'OPEN') {
+    final mealTypes = input['mealTypes'];
+    if (mealTypes is! List || mealTypes.isEmpty) {
+      return 'Chọn ít nhất một bữa có phục vụ.';
+    }
+  }
   if (operation == SchoolOperation.changePassword) {
     final password = value('newPassword');
     if (password.length < 12 ||

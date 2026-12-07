@@ -82,3 +82,45 @@ num? reportNutrientTotal(SchoolRecord? total) {
   final value = total['roundedTotalIfKnown'];
   return value is num ? value : null;
 }
+
+String? latestMonthlyMealDate(Iterable<SchoolRecord> meals) {
+  final dates =
+      meals
+          .map((meal) => meal.text('date'))
+          .where(
+            (value) =>
+                RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value) &&
+                DateTime.tryParse(value) != null,
+          )
+          .toList()
+        ..sort();
+  return dates.isEmpty ? null : dates.last;
+}
+
+String? monthlyRecomputeValidationMessage({
+  required DateTime? validAt,
+  required DateTime? knownAt,
+  required String reason,
+  required String? latestMealDate,
+  DateTime? now,
+}) {
+  if (validAt == null ||
+      knownAt == null ||
+      validAt.isAfter(knownAt) ||
+      knownAt.isAfter((now ?? DateTime.now()).toUtc()) ||
+      reason.trim().isEmpty) {
+    return 'Chọn thời điểm hiệu lực trước hoặc bằng thời điểm ghi nhận, rồi nhập lý do.';
+  }
+  if (latestMealDate != null) {
+    final schoolTime = validAt.toUtc().add(const Duration(hours: 7));
+    final date =
+        '${schoolTime.year.toString().padLeft(4, '0')}-'
+        '${schoolTime.month.toString().padLeft(2, '0')}-'
+        '${schoolTime.day.toString().padLeft(2, '0')}';
+    if (date.compareTo(latestMealDate) < 0) {
+      return 'Thời điểm hiệu lực phải từ ngày bữa ăn cuối trong báo cáo '
+          '($latestMealDate) trở đi. Mốc này chưa bảo đảm dữ liệu lịch sử đã đầy đủ.';
+    }
+  }
+  return null;
+}

@@ -100,6 +100,9 @@ export function reportError(error: unknown, notFound = 'Không tìm thấy báo 
   if (status === 422) {
     if (code === 'REPORT_SOURCE_INCOMPLETE') return 'Báo cáo thiếu dữ liệu nguồn. Kiểm tra phiếu nguồn trước khi phê duyệt.'
     if (code === 'REPORT_NUTRITION_INCOMPLETE') return 'Báo cáo thiếu dữ liệu dinh dưỡng. Kiểm tra dữ liệu nguyên liệu trước khi phê duyệt.'
+    if (code === 'HISTORICAL_INPUTS_INCOMPLETE') return 'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.'
+    if (code === 'HISTORICAL_MEAL_SCOPE_UNAVAILABLE') return 'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.'
+    if (code === 'HISTORICAL_SETTLEMENT_STALE') return 'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.'
     return 'Thiếu dữ liệu cần thiết cho thao tác này. Kiểm tra các mục chưa đầy đủ.'
   }
   if (status === 400 && code === 'INSPECTOR_GRANT_INACTIVE') return 'Tài khoản thanh tra chưa có quyền hoặc quyền đã hết hạn.'

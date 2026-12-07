@@ -154,6 +154,14 @@ class _MonthlyReportDetailPageState extends State<MonthlyReportDetailPage> {
     final id = await openWorkflow<String>(
       context,
       MonthlyRecomputeForm(
+        latestMealDate: latestMonthlyMealDate(
+          data
+                  .record('document')
+                  ?.record('payload')
+                  ?.record('projection')
+                  ?.records('meals') ??
+              const [],
+        ),
         submit: (validAt, knownAt, reason) async {
           try {
             final result = await widget.school.execute(

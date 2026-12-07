@@ -32,24 +32,31 @@ it('submits all required nutritional fields for the selected ingredient', async 
       this.removeAttribute('open')
     },
   })
-  vi.spyOn(api, 'get').mockResolvedValue({
-    data: {
-      items: [
-        {
-          id: 'ingredient',
-          name: 'Gạo',
-          unit: 'g',
-          nutrition: {
-            versionId: 'nutrition-version',
-            version: 1,
-            energyKcalPer100G: 360,
-            proteinGPer100G: 7,
+  vi.spyOn(api, 'get')
+    .mockResolvedValueOnce({
+      data: {
+        items: [{ recipeId: 'recipe-123', name: 'Cháo cá', version: 2, versionId: 'recipe-v2' }],
+        total: 1,
+      },
+    })
+    .mockResolvedValue({
+      data: {
+        items: [
+          {
+            id: 'ingredient',
+            name: 'Gạo',
+            unit: 'g',
+            nutrition: {
+              versionId: 'nutrition-version',
+              version: 1,
+              energyKcalPer100G: 360,
+              proteinGPer100G: 7,
+            },
           },
-        },
-      ],
-      total: 1,
-    },
-  })
+        ],
+        total: 1,
+      },
+    })
   const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -94,6 +101,7 @@ it('submits all required nutritional fields for the selected ingredient', async 
 
 it('renders nutrition results as localized metrics and readable ingredient details', async () => {
   vi.spyOn(api, 'get')
+    .mockResolvedValueOnce({ data: { items: [], total: 0 } })
     .mockResolvedValueOnce({ data: { items: [], total: 0 } })
     .mockResolvedValueOnce({
       data: {
