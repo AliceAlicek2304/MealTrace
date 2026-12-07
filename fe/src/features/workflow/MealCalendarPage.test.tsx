@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); cache.clear(); vi.restoreAllMocks() })
 
 describe('Meal calendar session generation', () => {
-  it('lets the admin choose all three meals for the weekly schedule and sends canonical API codes', async () => {
+  it('requires an explicit meal choice, then sends all three canonical codes for the weekly schedule', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation(async path => ({ data: path === '/admin/academic-years'
       ? [{ code: year, startDate: '2026-09-01', endDate: '2027-08-31' }]
       : { schoolYear: year, startDate: '2026-09-01', endDate: '2027-08-31', from: '2026-12-08', to: '2027-08-31',
@@ -42,8 +42,13 @@ describe('Meal calendar session generation', () => {
     const breakfast = dialog.getByLabelText('Bữa sáng') as HTMLInputElement
     const lunch = dialog.getByLabelText('Bữa trưa') as HTMLInputElement
     const snack = dialog.getByLabelText('Bữa phụ') as HTMLInputElement
-    expect(lunch.checked).toBe(true)
+    const saveButton = dialog.getByRole('button', { name: 'Lưu lịch' }) as HTMLButtonElement
+    expect(breakfast.checked).toBe(false)
+    expect(lunch.checked).toBe(false)
+    expect(snack.checked).toBe(false)
+    expect(saveButton.disabled).toBe(true)
     await user.click(breakfast)
+    await user.click(lunch)
     await user.click(snack)
     expect(breakfast.checked).toBe(true)
     expect(lunch.checked).toBe(true)
@@ -52,7 +57,7 @@ describe('Meal calendar session generation', () => {
     await user.click(dialog.getByRole('button', { name: 'Lưu lịch' }))
 
     await waitFor(() => expect(put).toHaveBeenCalledWith(schedulePath, {
-      weekdays: [1, 2, 3, 4, 5], mealTypes: ['Lunch', 'Breakfast', 'Snack'],
+      weekdays: [1, 2, 3, 4, 5], mealTypes: ['Breakfast', 'Lunch', 'Snack'],
       expectedRevision: 0, reason: 'Thiết lập đủ ba bữa trong tuần',
     }))
     expect(get).toHaveBeenCalledWith(`/admin/meal-calendar/${year}`, { params: {} })
