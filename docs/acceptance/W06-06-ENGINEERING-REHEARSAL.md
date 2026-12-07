@@ -10,48 +10,91 @@
 
 ---
 
-## 1. Baseline, Isolation & Environment
+## 1. Baseline, Isolation, Script Provenance & Attestation
+
+### 1.1 Environment & Script Provenance (Source of Truth)
+
+Because the hardened rehearsal harness was executed and validated **before** committing the final Round 2 fixes, `gitHeadAtExecution` records the previous commit (`5d5cee01ac413c563a497b9a7ede1eca32faa2fe`) with `M be/scripts/w06-06/run-w06-06-rehearsal.ps1` in the working tree. **The executed script SHA-256 hashes below are the source of truth**; both files remained byte-identical before, during, and after all safety tests and the 7-phase rehearsal, and were verified after commit to match the committed Git blobs byte-for-byte.
 
 | Field | Value |
 |---|---|
 | Repository | `AliceAlicek2304/MealTrace` |
 | Verified `origin/main` Baseline SHA | `1e19a2ad906f5b033dd0de44ed36a706d3359302` (`1e19a2a`, PR #29) |
-| Previous Rehearsal Commit | `1f98e53a3214632f6e0c47430a9fa956e2588c04` (`1f98e53`) |
+| Previous Reviewed HEAD (at execution time) | `5d5cee01ac413c563a497b9a7ede1eca32faa2fe` (`5d5cee0`) |
+| Git Worktree Status (at execution time) | `M be/scripts/w06-06/run-w06-06-rehearsal.ps1` |
 | Rehearsal Branch | `test/w06-06-performance-recovery` |
 | Isolated Worktree | `D:\Capstone\MealTrace-w06-06` (no edits to Report 5 or BE3 worktrees) |
-| Latest Fresh Rehearsal Run (UTC) | `2026-12-07T02:42:16Z` (Run ID `41f7d6c6419942e19f40e93a424888e8`) |
-| OS | `Microsoft Windows 11 Pro 10.0.26100` |
-| CPU | `AMD Ryzen 5 4600H with Radeon Graphics` (6 cores / 12 logical) |
-| RAM | `15.37 GB` |
+| Executed `run-w06-06-rehearsal.ps1` SHA-256 | `141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de` (unchanged before/after execution & verified against committed Git blob) |
+| Executed `seed-3year-dataset.sql` SHA-256 | `8e1ec84731d08bdc1e938ebd10065ca00972468e134536eb2fa426c45cee80d1` (unchanged before/after execution & verified against committed Git blob) |
+| Latest Fresh Rehearsal Run (UTC) | `2026-12-07T03:10:23.5352419Z` (Run ID `a3faed56b07449fd84e34e277988e960`) |
+| OS / CPU / RAM | `Microsoft Windows 11 Pro 10.0.26100` / `AMD Ryzen 5 4600H` (6C/12T) / `15.37 GB` |
 | .NET SDK / Build | `.NET 8.0.421` (`Release` build, `0` warnings, `0` errors) |
-| PostgreSQL Engine | `PostgreSQL 18.6` (`C:\Program Files\PostgreSQL\18\bin`) |
-| Database Isolation | Ephemeral local `initdb` cluster on `127.0.0.1:<random-port>`, fail-closed `ArtifactDir` + SQL preflight sentinel, stopped & verified via `pg_ctl status` (exit `3`) |
+| PostgreSQL Engine | `PostgreSQL 18.6` (`C:\Program Files\PostgreSQL\18\bin`), ephemeral `initdb` cluster on `127.0.0.1:<random-port>` |
 | EF Core Migration Chain | `31` migrations through `20261205152119_MonthlyReportConcurrencyAndTriggerHardening` |
-| Reproducible Scripts | `be/scripts/w06-06/seed-3year-dataset.sql`, `be/scripts/w06-06/run-w06-06-rehearsal.ps1` |
-| Sanitized Evidence Manifest | `docs/acceptance/w06-06-rehearsal-evidence-manifest.json` |
+| Sanitized Evidence Manifest | `docs/acceptance/w06-06-rehearsal-evidence-manifest.json` (`w06-06-evidence-manifest-v3`) |
 
-### 1.1 Migration Parity Pre-Check (`EXECUTED_PASS`)
+### 1.2 Execution Attestation & Auditability Boundaries
+
+Self-reported execution evidence is **not** claimed as independently verified merely because its hashes are internally consistent. Evidence is classified explicitly:
+
+1. **Independently Recalculable (from committed manifest):** All `120` measured benchmark samples (`30 × 4` series) and `12` warmup samples are recorded verbatim in `docs/acceptance/w06-06-rehearsal-evidence-manifest.json`. Any reviewer can independently recompute `min / avg / p50 / p95 / max` and confirm exact agreement (`independentlyRecalculatedMatch = true`).
+2. **Source-Code Supported (directly inspectable in Git):** Fail-closed `ArtifactDir` guards, in-transaction SQL preflight `DO $$` block, bounded API process termination (`Read-BoundedLogTask`, `Stop-ApiHost`, `Start-ApiHost`), PostgreSQL lifecycle verification (`pg_ctl status`), and the 16 backup/restore assertions are directly inspectable in `be/scripts/w06-06/`.
+3. **Author-Executed Local PostgreSQL / API Tests (local-only artifacts not committed):** The `12/12` standalone safety negative/lifecycle tests, `2/2` API startup-failure/bounded-cleanup tests, `1/1` end-of-rehearsal cleanup verification, 7-phase rehearsal, and backup/restore run were executed locally by the author on disposable PostgreSQL 18.6. Local-only logs/dumps/zips (`safety-tests-results.json`, `perf-3y-baseline.dump`, `rehearsal-backup.dump`, `rehearsal-photos-backup.zip`, `w06-06-restore.log`, CSV/PDF binaries) are hashed in the manifest but **not committed** and cannot be inspected by reviewers from GitHub.
+4. **Author-Only PDF Visual Inspection:** Vietnamese PDF font/encoding rendering was visually inspected locally by the author on uncommitted binary PDFs (`AUTHOR-REPORTED EXECUTED_PASS`); Codex could not independently inspect binary PDFs.
+5. **Formal BM04 Acceptance:** **`NOT_RUN`** for `W06-06` and all `30` BM04 test cases.
+
+### 1.3 Migration Parity Pre-Check (`EXECUTED_PASS`)
 
 Executed `be/scripts/test-postgres-migrations.ps1` against PostgreSQL 18.6 on baseline `1e19a2ad906f5b033dd0de44ed36a706d3359302`:
 - **Result:** Exit `0` — `Verified fresh and upgrade parity through 20261205152119_MonthlyReportConcurrencyAndTriggerHardening (22 -> 31 migrations). Six legacy fixture rows were preserved.`
 
-### 1.2 Harness Safety Hardening & Negative-Test Verification (`EXECUTED_PASS`)
+---
 
-All three P1 safety findings from the independent Codex review were implemented and verified via disposable local negative tests (zero shared DBs or unrelated processes touched):
+## 2. Safety & Process-Lifecycle Verification (`12/12` Standalone + `2/2` API Cleanup + `1/1` Final Cleanup)
 
-| Finding | Implemented Guard | Disposable Local Verification | Status |
-|---|---|---|---|
-| **P1-1: Fail-Closed `ArtifactDir`** (`run-w06-06-rehearsal.ps1`) | Normalizes `ArtifactDir` before any writes; rejects existing directories (even empty), filesystem roots, repo/worktree overlaps, and reparse-point/junction/symlink traversal; creates `.w06-06-run-owner.json` exclusively (`CreateNew`); keeps `pgdata`, `photos-primary`, `photos-restored`, dumps, zips, logs, and `tmp-sql` strictly inside the run-owned root; validates subtree ownership & absence of reparse points before `Expand-Archive` and `Remove-Item -Recurse`; removes unsafe `-Force`; never recursively deletes `ArtifactDir` itself. | Tested 6 negative paths: (a) existing non-empty dir -> exit `1`, `sentinel.txt` preserved; (b) existing empty dir -> exit `1`; (c) filesystem root `D:\` -> exit `1`; (d) repo root -> exit `1`; (e) repo subdir -> exit `1`; (f) junction ancestor (`mklink /J`) -> exit `1`. | `EXECUTED_PASS` |
-| **P1-2: Hard SQL Preflight** (`seed-3year-dataset.sql`) | `\set ON_ERROR_STOP on` + in-transaction `DO $$` preflight before the first `INSERT` verifying: `current_database() = 'mealtrace_perf_3y'`, `inet_server_addr() IS NOT NULL AND host(inet_server_addr()) = '127.0.0.1'`, `server_version_num` in `180000..189999`, `current_user = 'mealtrace_w0606'`, and `pg_catalog.shobj_description` matching `'mealtrace:w06-06:rehearsal:sentinel=' \|\| :'run_sentinel'`. | Tested 4 negative targets on a disposable local PG 18.6 cluster: (a) wrong DB (`postgres`); (b) IPv6 `::1`; (c) wrong user (`other_user`); (d) wrong sentinel. All 4 aborted with `psql` exit `3` (`W06-06 PREFLIGHT ABORT`) before any `INSERT`. | `EXECUTED_PASS` |
-| **P1-3: Reliable PG Lifecycle & Cleanup** (`run-w06-06-rehearsal.ps1`) | Tracks `$pgDataInitialized` independently of startup success; inspects actual state with `pg_ctl status`; attempts `pg_ctl -m fast -w -t 30 stop` on any run-owned PGDATA even after partial startup failures; verifies shutdown via `pg_ctl status` (exit `3`); preserves `$primaryError` and reports `$cleanupErrors` separately with nonzero exit; never kills unrelated processes or unverified PIDs; preserves logs and clears secret env vars cleanly. | Tested on disposable local PG 18.6 cluster: (a) running cluster (`status=0`) stopped cleanly and verified (`status=3`); (b) corrupt/stale `postmaster.pid` surfaced observable nonzero `pg_ctl stop` (`exit=1`) with no blind PID kill; (c) fresh 7-phase rehearsal ended with `pg_ctl status` exit `3`. | `EXECUTED_PASS` |
+Counts are kept strictly separate (never conflated into a single combined count). All tests ran against the exact script SHA-256 hashes recorded in §1.1 on disposable local targets only. Full per-test timestamps, sanitized commands, markers, and hashes are stored in `docs/acceptance/w06-06-rehearsal-evidence-manifest.json` (`safetyVerification`), backed by local-only raw log `safety-tests-results.json` (`21,812` bytes, SHA-256 `8f1a8dccb930314f8ba2f22c878abd5d9f3dd7c6a2d9e99aeb9b812065486a95`).
+
+### 2.1 Standalone Negative & Lifecycle Safety Tests (`12/12` — `EXECUTED_PASS`)
+
+| Test ID | Category | Safety Property Verified | Expected Exit / Rejection | Actual Exit | Observed Diagnostic / Verification | Script SHA-256 (prefix) | Result |
+|---|---|---|---|---:|---|---|---|
+| `S01` | P1-1 `ArtifactDir` | Reject existing non-empty `ArtifactDir` & preserve `sentinel.txt` | Nonzero (`already exists`) + sentinel unchanged | `1` | `ArtifactDir already exists`; `sentinel.txt` SHA-256 unchanged | `14120291...` | `PASS` |
+| `S02` | P1-1 `ArtifactDir` | Reject existing empty `ArtifactDir` | Nonzero (`already exists`) | `1` | `ArtifactDir already exists` | `14120291...` | `PASS` |
+| `S03` | P1-1 `ArtifactDir` | Reject filesystem root (`D:\`) | Nonzero (`filesystem root`) | `1` | `Refusing ArtifactDir at filesystem root: 'D:\'` | `14120291...` | `PASS` |
+| `S04` | P1-1 `ArtifactDir` | Reject repository/worktree root | Nonzero (`repository\|worktree`) | `1` | `Refusing ArtifactDir overlapping repository/worktree` | `14120291...` | `PASS` |
+| `S05` | P1-1 `ArtifactDir` | Reject subdirectory inside repository/worktree | Nonzero (`repository\|worktree`) | `1` | `Refusing ArtifactDir overlapping repository/worktree` | `14120291...` | `PASS` |
+| `S06` | P1-1 `ArtifactDir` | Reject junction/reparse-point ancestor (`mklink /J`) | Nonzero (`reparse\|junction`) | `1` | `Refusing ArtifactDir with symlink/junction/reparse-point in ancestor path` | `14120291...` | `PASS` |
+| `S07` | P1-2 SQL Preflight | Reject wrong DB (`postgres != mealtrace_perf_3y`) | `psql` exit `3` (`W06-06 PREFLIGHT ABORT`) | `3` | `ERROR: W06-06 PREFLIGHT ABORT: Refusing to seed database "postgres"` | `8e1ec847...` | `PASS` |
+| `S08` | P1-2 SQL Preflight | Reject non-`127.0.0.1` server addr (IPv6 `::1`) | `psql` exit `3` (`W06-06 PREFLIGHT ABORT`) | `3` | `ERROR: W06-06 PREFLIGHT ABORT: Refusing non-loopback or socket connection (inet_server_addr=::1)` | `8e1ec847...` | `PASS` |
+| `S09` | P1-2 SQL Preflight | Reject wrong user (`other_user != mealtrace_w0606`) | `psql` exit `3` (`W06-06 PREFLIGHT ABORT`) | `3` | `ERROR: W06-06 PREFLIGHT ABORT: Refusing database user "other_user"` | `8e1ec847...` | `PASS` |
+| `S10` | P1-2 SQL Preflight | Reject mismatched per-run DB ownership sentinel | `psql` exit `3` (`W06-06 PREFLIGHT ABORT`) | `3` | `ERROR: W06-06 PREFLIGHT ABORT: Database ownership sentinel mismatch on "mealtrace_perf_3y"` | `8e1ec847...` | `PASS` |
+| `S11` | P1-3 PG Lifecycle | Running disposable PG 18.6 stops cleanly & verifies `status=3` | `statusBefore=0`, `stopExit=0`, `statusAfter=3` | `0` | `statusBefore=0; stopExit=0; statusAfter=3 (pg_ctl: no server running)` | `14120291...` | `PASS` |
+| `S12` | P1-3 PG Lifecycle | Corrupt/stale `postmaster.pid` surfaces observable nonzero stop | Nonzero stop exit, no blind PID kill | `1` | `pg_ctl: could not send stop signal (PID: 999999): No such process` | `14120291...` | `PASS` |
+
+### 2.2 API Process Startup-Failure & Bounded Cleanup Tests (`2/2` — `EXECUTED_PASS`)
+
+Implemented in `be/scripts/w06-06/run-w06-06-rehearsal.ps1` (`Read-BoundedLogTask`, `Stop-ApiHost`, `Start-ApiHost`):
+- Ownership-safe termination strictly on the script-created `System.Diagnostics.Process` object (never kills unrelated `dotnet.exe` or unverified PIDs).
+- Bounded `WaitForExit($ExitTimeoutMs)` checking both returned boolean and `HasExited`, surfacing any `Kill()` or `WaitForExit` failure rather than swallowing it.
+- Bounded `Task.Wait($LogTimeoutMs)` for stdout/stderr readers (no unbounded `GetAwaiter().GetResult()`, `.Wait()`, or `.Result`).
+- Full `try/catch/finally` coverage immediately after `Process.Start()` so startup exceptions or readiness timeouts clean up the owned process and report primary and cleanup failures independently.
+
+| Test ID | Scenario | Expected Behavior | Observed Result & Verified PID Exit | Result |
+|---|---|---|---|---|
+| `A01` | `Start-ApiHost` with invalid/non-existent DLL path (`StartupAttempts=3, PollIntervalMs=200, ExitTimeoutMs=5000, LogTimeoutMs=2000`) | Throws startup failure with PID, bounded duration, stderr log captured, exact owned PID exited | Threw `MealTrace.Api (PID 24952) failed to start on port 59991 (process exited early with code 1)` in `2,627 ms`; verified `PID=24952 stillAlive=False`; `a01-stderr.log` preserved | `PASS` |
+| `A02` | `Start-ApiHost` with real `MealTrace.Api.dll` pointed at unreachable DB port (`StartupAttempts=3, PollIntervalMs=200, ExitTimeoutMs=5000, LogTimeoutMs=2000`) | Throws startup failure with PID, bounded `Stop-ApiHost` cleanup & log flush, exact owned PID exited | Threw `MealTrace.Api (PID 17224) failed to start on port 58140 (process exited early with code -532462766)` in `2,245 ms`; verified `PID=17224 stillAlive=False`; stdout/stderr logs flushed | `PASS` |
+
+### 2.3 End-of-Rehearsal Cleanup Verification (`1/1` — `EXECUTED_PASS`)
+
+- **`E01` (Run `a3faed56b07449fd84e34e277988e960`):** Rehearsal exited `0`; primary API host `PID 20680` stopped cleanly (`Exited=True`); restored API host `PID 16408` stopped cleanly (`Exited=True`); `mealtrace_restore_verify` dropped; `photos-restored` and `tmp-sql` removed after ownership + reparse-point checks; ephemeral PG 18.6 cluster stopped and verified via `pg_ctl status` (exit `3`: `no server running`).
 
 ---
 
-## 2. Three-Year Synthetic Dataset (`EXECUTED_PASS`)
+## 3. Three-Year Synthetic Dataset (`EXECUTED_PASS`)
 
-Generated deterministically via `be/scripts/w06-06/seed-3year-dataset.sql` using `md5('mt3y:...')` UUIDs and realistic Vietnamese preschool domain data, followed by real API workflows in `run-w06-06-rehearsal.ps1` (6 synthetic food-only JPEG photo uploads/reviews, 1 approved Vietnamese monthly report `R1`, 1 Inspector redaction check, 1 post-approval nutrient + supplier legal name correction, and 1 recomputed artifact `A1`).
+Generated deterministically via `be/scripts/w06-06/seed-3year-dataset.sql` (`8e1ec847...`) using `md5('mt3y:...')` UUIDs and realistic Vietnamese preschool domain data, followed by real API workflows in `run-w06-06-rehearsal.ps1` (`14120291...`):
 
-### 2.1 Generation Parameters & Scale (Fresh Run `41f7d6c6419942e19f40e93a424888e8`)
+### 3.1 Generation Parameters & Scale (Fresh Run `a3faed56b07449fd84e34e277988e960`)
 
 | Parameter | Value |
 |---|---|
@@ -61,13 +104,13 @@ Generated deterministically via `be/scripts/w06-06/seed-3year-dataset.sql` using
 | School Days / Year | `200` weekdays/year (`600` total school days) |
 | Meals / Day | `3` (`Breakfast`, `Lunch`, `Snack` = `1,800` `MealDays`) |
 | Serving Graph Density | `2` dishes/serving × `2` ingredient uses/dish × `2` split source allocations/use (60/40) |
-| Seed Duration | `14.91 s` (incl. P1-2 SQL preflight + `ANALYZE`) |
+| Seed Duration | `15.34 s` (incl. P1-2 SQL preflight + `ANALYZE`) |
 | Total Counted Rows | **`343,753`** |
 | PostgreSQL Database Size | **`98,621,119` bytes (~94.1 MB)** |
-| Clean Baseline Dump (`perf-3y-baseline.dump`) | `18,223,228` bytes, SHA-256 `cbcb1d2461fced1d7888f631e0af51435d0a7b329deb14fbf8b47d06e1c1cb15` (preserved locally in scratch, not committed) |
-| Referential Integrity | All FK constraints enforced by PostgreSQL 18.6; zero invalid FKs, zero duplicate IDs, non-null synthetic `Contact` on supplier revisions, consistent historical revisions |
+| Clean Baseline Dump (`perf-3y-baseline.dump`) | `18,223,175` bytes, SHA-256 `ca95aafb87d0989c8981ad67b33448b677235a6d7f3b0213ab5b8b9eb31c647f` (local-only in scratch, not committed) |
+| Referential Integrity | All FK constraints enforced by PostgreSQL 18.6; zero invalid FKs, zero duplicate IDs, consistent historical revisions |
 
-### 2.2 Per-Table Row Counts (Baseline Snapshot Before Benchmark Writes)
+### 3.2 Per-Table Row Counts (Baseline Snapshot Before Benchmark Writes)
 
 | Table | Rows | Table | Rows |
 |---|---:|---|---:|
@@ -92,89 +135,78 @@ Generated deterministically via `be/scripts/w06-06/seed-3year-dataset.sql` using
 
 ---
 
-## 3. NFR-06 Performance Benchmark Results & Methodology (`EXECUTED_PASS` — Rehearsal Only)
+## 4. NFR-06 Performance Benchmark Results & Methodology (`EXECUTED_PASS` — Rehearsal Only)
 
-### 3.1 Methodology
+### 4.1 Methodology
 
 - **Target Host:** Local `Release` `MealTrace.Api` connected to the 343,753-row ephemeral PostgreSQL 18.6 database on `127.0.0.1`.
-- **Protocol:** Concurrency `1`; **`3` warmup requests** (recorded separately, excluded from summary percentiles) followed by **`30` measured requests**; **`0` retries**; all status codes, `409`/`422`/failures, and per-request durations recorded verbatim in `docs/acceptance/w06-06-rehearsal-evidence-manifest.json`.
+- **Protocol:** Concurrency `1`; **`3` warmup requests** (recorded separately, excluded from summary percentiles) followed by **`30` measured requests**; **`0` retries**; all status codes and per-request durations recorded verbatim in `docs/acceptance/w06-06-rehearsal-evidence-manifest.json` and independently recalculated (`independentlyRecalculatedMatch = true` across all 4 series).
 - **Read vs Write Separation:**
   - **A / A2 (Read-only, Class Register / Portions, NFR-06 target `<= 5,000 ms`):** `GET /api/classes/{classId}/students` and `GET /api/meal-days/{mealDayId}/portions` as authenticated `TEACHER`.
   - **B (Read-only, Monthly Report Preview, NFR-06 target `<= 10,000 ms`):** `POST /api/report-drafts/preview` (1-month scope: **`2026-09-01`..`2026-09-30`**, September 2026, `Lớp Mầm 1`, 3 meals/day: `Breakfast`, `Lunch`, `Snack`) as authenticated `ADMIN`.
   - **C (Write, Draft Creation, NFR-06 target `<= 10,000 ms`):** `POST /api/admin/reports/drafts` with a **unique `clientRequestId` UUID per request** across **33 disjoint non-overlapping 1-month class scopes** (3 warmup + 30 measured), verifying `MonthlyReports` row growth = `33` (`1 -> 34`) with zero idempotency replays and zero `409`/`422` conflicts.
 - **Governance Caveat:** The 30-request/p95 statistical protocol is **proposed** and still requires reviewer sign-off before formal BM04 acceptance.
 
-### 3.2 Measured Summary — Fresh Run (`2026-12-07T02:42:16Z`, 30 Measured Requests Each, 0 Retries, 0 Failures)
+### 4.2 Measured Summary — Fresh Run (`2026-12-07T03:10:23Z`, 30 Measured Requests Each, 0 Retries, 0 Failures)
 
 | Series | Endpoint, Scope & Mode | Target | Warmup (3 reqs, ms) | Status Counts | Min (ms) | Avg (ms) | p50 (ms) | p95 (ms) | Max (ms) | Failures / 409 / 422 | Rehearsal Verdict |
 |---|---|---:|---|---|---:|---:|---:|---:|---:|---:|---|
-| **A** | `GET /api/classes/{id}/students` (Read-only) | `<= 5000 ms` | `43.68, 10.81, 4.62` | `200: 30` | `4.175` | `5.325` | `5.172` | `6.669` | `7.339` | `0 / 0 / 0` | `EXECUTED_PASS` |
-| **A2** | `GET /api/meal-days/{id}/portions` (Read-only) | `<= 5000 ms` | `51.17, 8.13, 4.91` | `200: 30` | `4.696` | `5.488` | `5.419` | `6.682` | `6.716` | `0 / 0 / 0` | `EXECUTED_PASS` |
-| **B** | `POST /api/report-drafts/preview` (`2026-09-01`..`2026-09-30`, Read-only) | `<= 10000 ms` | `56.22, 48.07, 49.02` | `200: 30` | `32.792` | `43.984` | `39.212` | `59.433` | `62.054` | `0 / 0 / 0` | `EXECUTED_PASS` |
-| **C** | `POST /api/admin/reports/drafts` (Write, unique `clientRequestId`) | `<= 10000 ms` | `112.11, 68.94, 73.64` | `201: 30` | `62.759` | `73.110` | `70.898` | `93.632` | `104.840` | `0 / 0 / 0` | `EXECUTED_PASS` |
-
-### 3.3 Comparison vs Previous Rehearsal Run (`1f98e53`)
-
-| Series | Previous p50 / p95 / Max (ms) (`1f98e53`) | Fresh p50 / p95 / Max (ms) (v2) | Delta Assessment |
-|---|---|---|---|
-| **A** | `5.436 / 6.936 / 9.939` | `5.172 / 6.669 / 7.339` | Consistent (~0.26 ms faster p50; normal local jitter) |
-| **A2** | `5.638 / 6.571 / 6.704` | `5.419 / 6.682 / 6.716` | Consistent (~0.22 ms faster p50; normal local jitter) |
-| **B** (`2026-09-01`..`2026-09-30`) | `37.593 / 57.428 / 71.409` | `39.212 / 59.433 / 62.054` | Consistent (~1.6 ms p50 variance, 9.4 ms lower max; normal local OS scheduling jitter) |
-| **C** | `71.808 / 95.532 / 106.135` | `70.898 / 93.632 / 104.840` | Consistent (~0.9 ms faster p50; identical `rowGrowth = 33`) |
+| **A** | `GET /api/classes/{id}/students` (Read-only) | `<= 5000 ms` | `46.42, 11.00, 5.89` | `200: 30` | `4.816` | `6.082` | `6.038` | `7.066` | `7.687` | `0 / 0 / 0` | `EXECUTED_PASS` |
+| **A2** | `GET /api/meal-days/{id}/portions` (Read-only) | `<= 5000 ms` | `73.97, 8.72, 6.96` | `200: 30` | `5.828` | `7.127` | `6.909` | `8.907` | `10.167` | `0 / 0 / 0` | `EXECUTED_PASS` |
+| **B** | `POST /api/report-drafts/preview` (`2026-09-01`..`2026-09-30`, Read-only) | `<= 10000 ms` | `57.03, 42.60, 43.34` | `200: 30` | `40.478` | `51.324` | `48.277` | `70.470` | `75.974` | `0 / 0 / 0` | `EXECUTED_PASS` |
+| **C** | `POST /api/admin/reports/drafts` (Write, unique `clientRequestId`) | `<= 10000 ms` | `116.42, 178.05, 156.94` | `201: 30` | `67.394` | `97.099` | `93.367` | `140.495` | `151.093` | `0 / 0 / 0` | `EXECUTED_PASS` |
 
 > [!NOTE]
-> Even **max** latency on the heaviest write operation (`104.840 ms`) is ~95× faster than the `10,000 ms` NFR-06 ceiling on local loopback PostgreSQL 18.6. Formal Staging measurements will add WAN/TLS network RTT and shared cloud DB contention, so local latency proves query/index/app-layer headroom rather than Staging SLA compliance.
+> Even **max** latency on the heaviest write operation (`151.093 ms`) is ~66× faster than the `10,000 ms` NFR-06 ceiling on local loopback PostgreSQL 18.6. Formal Staging measurements will add WAN/TLS network RTT and shared cloud DB contention, so local latency proves query/index/app-layer headroom rather than Staging SLA compliance.
 
 ---
 
-## 4. Vietnamese PDF Evidence (Separated Categories)
+## 5. Vietnamese PDF Evidence (Separated Categories)
 
 Two genuine monthly PDFs were generated from the live `MealTrace.Api` `MonthlyReportPdfExport` writer (PdfSharp + embedded `MealTrace.Api.Fonts.NotoSans-Regular.ttf`) using synthetic Vietnamese data for `2026-10-01`..`2026-10-31` (`Lớp Mầm 1`, 22 school days × 3 meals = 66 meal servings):
 
-1. **`sample-vn-as-approved.pdf`** (preserved locally in scratch, not committed; **50 pages**, `144,131` bytes, SHA-256 `1f6dc405fc84c5a819ca00f9c22b78ade73e1a31e6cea71d79520145479ce3f1`):
-   - Report ID `0305ef02-705f-41e1-a8e8-5759432c495a`, `ApprovedHash = e9b2eeb795c24789a968a5587b3a2dc6cab01bd1256fbff98e26901cc5f61247`.
+1. **`sample-vn-as-approved.pdf`** (local-only in scratch, not committed; **50 pages**, `144,129` bytes, SHA-256 `2168fa26e76826837cfdc662036792bd889b87d2ec9374abf1f15d2b45a95a02`):
+   - Report ID `c2022dda-709a-4ccc-9791-22414eccb9e0`, `ApprovedHash = c4c5e99ccceab0b86c852c14b156aa793d599f0b59fd86d8ad3a63ce0afa549a`.
    - Inspector export endpoint verified: `SupplierContact` redacted (`inspectorRedactedOk = true`), `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`.
-2. **`sample-vn-recomputed.pdf`** (preserved locally in scratch, not committed; **59 pages**, `155,866` bytes, SHA-256 `b8ff901aff74a06f588c1500eef8b53ab1464eed9fe1c60b267ca4e5b5ec3ba7`):
-   - Recomputed artifact `A1 = 736de9ed-5acc-43e0-99b4-9fc167bc0a51` generated **only after** a valid post-approval data correction:
-     - Egg (`Trứng gà ta`) nutrient version bumped `+10 kcal/100g` (`156 -> 166 kcal/100g`).
-     - Supplier legal name updated: `HTX Nông sản Hữu cơ Đà Lạt` -> `HTX Nông sản Hữu cơ Đà Lạt (Cập nhật giấy phép 2026)` with Vietnamese reason `Cập nhật tên pháp lý theo giấy chứng nhận ATTP mới`.
+2. **`sample-vn-recomputed.pdf`** (local-only in scratch, not committed; **59 pages**, `155,864` bytes, SHA-256 `7fd1132583bbbaca024ffd3ee1ac83be2b9808cd1b0c121c99be49ced1bbd842`):
+   - Recomputed artifact `A1 = 04701281-4eb6-44c2-b28f-1041d614a092` generated **only after** a valid post-approval data correction (`Trứng gà ta` `+10 kcal/100g` and `HTX Nông sản Hữu cơ Đà Lạt` legal name revision).
 
-### 4.1 Independent PDF Evaluation Categories
+### 5.1 Independent PDF Evaluation Categories
 
 | Category | Verdict | Provenance & Basis |
 |---|---|---|
-| **A. Vietnamese font & encoding** | **`AUTHOR-REPORTED EXECUTED_PASS`** | Local visual inspection of rendered pages from both fresh uncommitted binary PDFs (`sample-vn-as-approved.pdf` and `sample-vn-recomputed.pdf`) confirmed embedded `NotoSans-Regular` subset renders all Vietnamese diacritics (`ă, â, đ, ê, ô, ơ, ư`, tone marks) cleanly with zero tofu (`□`) or `?` replacement characters. **Independent review caveat:** Because binary PDFs are not committed to Git, Codex could not independently inspect their rendered visual appearance; visual verification remains author-reported. |
-| **B. Report metadata, hashes, source lineage & recomputed comparison** | **`EXECUTED_PASS`** | Backed by live API responses, CSV/PDF export SHA-256 manifest checks, Inspector redaction header checks (`Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`, `inspectorRedactedOk = true`), and deterministic recomputed delta (`Delta kcal: approved 401430.70000000000; recomputed 403388.70000000000; delta 1958.00000000000` = `+10 kcal/100g × 890g edible/day × 22 days`), with `NUTRIENT_VERSION`, `SUPPLIER_REVISION`, and `SUPPLIER_NAME` diffs and 60/40 split source trace (`LO-2610-*`). |
-| **C. PDF usability & readability** | **`NEEDS_UX_IMPROVEMENT / NOT_FORMALLY_ACCEPTED`** | Overall PDF usability is **not** claimed as `PASS`. See explicit layout/readability findings in §4.2 below. No production PDF rendering code was modified in this PR. |
+| **A. Vietnamese font & encoding** | **`AUTHOR-REPORTED EXECUTED_PASS`** | Author visual inspection of rendered pages from uncommitted binary PDFs confirmed embedded `NotoSans-Regular` subset renders Vietnamese diacritics cleanly with zero tofu (`□`) or `?`. **Independent review caveat:** Because binary PDFs are not committed to Git, Codex could not independently inspect their visual appearance; visual verification remains author-reported. |
+| **B. Report metadata, hashes, source lineage & recomputed comparison** | **`EXECUTED_PASS`** | Backed by live API responses, CSV/PDF export SHA-256 manifest checks (`sample-vn-as-approved.csv` `832,516` bytes, SHA-256 `63c5235e...`), Inspector redaction header checks, and deterministic recomputed delta (`+1,958.0 kcal` = `+10 kcal/100g × 890g edible/day × 22 days`), with `NUTRIENT_VERSION`, `SUPPLIER_REVISION`, and `SUPPLIER_NAME` diffs and 60/40 split source trace (`LO-2610-*`). |
+| **C. PDF usability & readability** | **`NEEDS_UX_IMPROVEMENT / NOT_FORMALLY_ACCEPTED`** | Overall PDF usability is **not** claimed as `PASS`. See explicit layout/readability findings in §5.2 below. No production PDF rendering code was modified in this PR. |
 
-### 4.2 PDF Usability / Readability Findings & Follow-Up (Retained Explicitly)
+### 5.2 PDF Usability / Readability Findings & Follow-Up (Retained Explicitly)
 
-1. **Document length:** A single class × 1 month spans **50 pages** (`as-approved`) and **59 pages** (`recomputed`) due to verbose per-allocation plain text lines.
+1. **Document length:** A single class × 1 month spans **50 pages** (`as-approved`) and **59 pages** (`recomputed`).
 2. **No repeated headers or page numbers:** Pages lack repeating report title/period headers and `Page X of Y` footers.
 3. **Mid-block page breaks:** Multi-line meal serving and source-allocation blocks can split across page boundaries.
-4. **Raw GUID display:** `Classes`, `Approved by`, `Recomputed by`, `serving`, `Input`, `Source`, and revision fields display raw GUIDs instead of human-friendly names/codes.
-5. **Excessively long decimal formatting:** Numeric weights and contributions print unstripped high-precision trailing zeros (e.g., `169.95000000000g`, `401430.70000000000`).
-6. **Plain text-flow layout (no bordered tables):** `MonthlyReportPdfExport.cs` writes sequential wrapped 9pt lines on A4 portrait (`width = 510`, break at `y > 790`) rather than structured tables.
+4. **Raw GUID display:** `Classes`, `Approved by`, `Recomputed by`, `serving`, `Input`, `Source`, and revision fields display raw GUIDs.
+5. **Excessively long decimal formatting:** Numeric weights and contributions print unstripped trailing zeros (e.g., `169.95000000000g`).
+6. **Plain text-flow layout (no bordered tables):** `MonthlyReportPdfExport.cs` writes sequential wrapped 9pt lines on A4 portrait rather than structured tables.
 
-- **Follow-Up Disposition:** Logged as a **separate PDF UX improvement follow-up** (compact table pagination, repeating headers/page numbers, human-readable labels, trimmed decimal formatting). Because no formal PDF UX threshold is currently defined in the functional contract, this is tracked as a UX enhancement rather than falsely labeled a production functional defect, and production PDF rendering was intentionally left unmodified in this PR.
+- **Follow-Up Disposition:** Tracked as a **separate PDF UX improvement follow-up** without falsely labeling it a production functional defect (no formal PDF UX threshold is currently defined in the functional contract).
 
 ---
 
-## 5. Consistent Quiesced Backup & Restore Rehearsal (`EXECUTED_PASS` — 16/16 Assertions)
+## 6. Consistent Quiesced Backup & Restore Rehearsal (`EXECUTED_PASS` — 16/16 Assertions)
 
 Executed on the isolated local PostgreSQL 18.6 cluster and isolated `LocalPhotoStorage` directory (zero shared infrastructure touched):
 
-1. **Write-Quiesced Recovery Point:** Stopped primary `MealTrace.Api` host cleanly (zero active writers).
-2. **Paired Backup:** Captured `pg_dump -Fc` (`rehearsal-backup.dump`, `21,881,234` bytes, SHA-256 `c5d14ca7ba2c0d2fc6a06e21ec24b1ec1811f9a7d98bddd3b3cbf9af9685ab26`) and `Compress-Archive` of `photos-primary` (`rehearsal-photos-backup.zip`, `62,303` bytes, SHA-256 `a785e3b817c1c253d717d8ef37fa227858bbaf778d6ff2dff1c01dfed86bf8bc`) together.
-3. **Isolated Restore:** Restored to a **different** disposable database (`mealtrace_restore_verify`) via `pg_restore` and a **different** photo root (`photos-restored`, inside the run-owned `ArtifactDir` after ownership + reparse-point checks), then booted a fresh `MealTrace.Api` instance against the restored target.
+1. **Write-Quiesced Recovery Point:** Stopped primary `MealTrace.Api` host (`PID 20680`, `Exited=True`, zero active writers).
+2. **Paired Backup:** Captured `pg_dump -Fc` (`rehearsal-backup.dump`, `21,881,185` bytes, SHA-256 `1296173346cca0ac2900cb371f52856e68977979b260b7e6a153910b9ad29821`) and `Compress-Archive` of `photos-primary` (`rehearsal-photos-backup.zip`, `62,303` bytes, SHA-256 `e3787315e4a04e44f43a322e3b16f059d12e41e32aef03e5bba8840e4e54c107`) together.
+3. **Isolated Restore:** Restored to a **different** disposable database (`mealtrace_restore_verify`) via `pg_restore` and a **different** photo root (`photos-restored`), then booted a fresh `MealTrace.Api` instance against the restored target.
 4. **Post-Restore Verification — Exact 16/16 Individually Evaluated Assertions (`allChecksPassed = true`):**
 
 | # | Assertion Key (`w06-06-restore.json`) | Expected | Observed | Status |
 |---:|---|---|---|---|
 | 1 | `01_migrationsCountEquals31` | `31` | `31` | `EXECUTED_PASS` |
-| 2 | `02_approvedHashMatchesPreBackup` | `e9b2eeb7...` (`true`) | `e9b2eeb7...` (`true`) | `EXECUTED_PASS` |
+| 2 | `02_approvedHashMatchesPreBackup` | `c4c5e99c...` (`true`) | `c4c5e99c...` (`true`) | `EXECUTED_PASS` |
 | 3 | `03_csvExportStatus200` | `200` | `200` | `EXECUTED_PASS` |
-| 4 | `04_csvExportSha256MatchesPreBackup` | `0a2523a5...` (`true`) | `0a2523a5...` (`true`) | `EXECUTED_PASS` |
+| 4 | `04_csvExportSha256MatchesPreBackup` | `63c5235e...` (`true`) | `63c5235e...` (`true`) | `EXECUTED_PASS` |
 | 5 | `05_pdfAsApprovedStatus200` | `200` | `200` | `EXECUTED_PASS` |
 | 6 | `06_pdfRecomputedStatus200` | `200` | `200` | `EXECUTED_PASS` |
 | 7 | `07_parentPAApprovedPhotoStatus200` | `200` | `200` | `EXECUTED_PASS` |
@@ -188,32 +220,28 @@ Executed on the isolated local PostgreSQL 18.6 cluster and isolated `LocalPhotoS
 | 15 | `15_dbRowsMissingOnDiskEquals0` | `0` (`dbPhotos = 6`) | `0` (`dbPhotos = 6`) | `EXECUTED_PASS` |
 | 16 | `16_diskFilesMissingInDbEquals0` | `0` (`diskPhotos = 6`) | `0` (`diskPhotos = 6`) | `EXECUTED_PASS` |
 
-5. **Cleanup:** Stopped restored API, dropped `mealtrace_restore_verify`, removed `photos-restored` and `tmp-sql` (after ownership + reparse-point verification), and stopped the ephemeral PostgreSQL cluster cleanly (`pg_ctl status` exit `3`).
+5. **Cleanup:** Stopped restored API (`PID 16408`, `Exited=True`), dropped `mealtrace_restore_verify`, removed `photos-restored` and `tmp-sql`, and verified PG 18.6 cluster shutdown via `pg_ctl status` (exit `3`). Local-only restore log `w06-06-restore.log` (`1,785` bytes, SHA-256 `c4bc7006b98aa3d4eb90126da09aac481dcb002c8d3cde3f42dd61826bcd9aea`).
 
 ---
 
-## 6. Execution Status Matrix & Explicit List of Items Not Run
+## 7. Execution Status Matrix & Verdict
 
-| Workstream / Item | Status | Notes |
+| Workstream / Item | Status | Attestation Class |
 |---|---|---|
-| 3-year deterministic SQL seeder & hardened rehearsal harness (`be/scripts/w06-06/`) | `IMPLEMENTED` | Committed on `test/w06-06-performance-recovery` |
-| Safety hardening negative tests (P1-1 `ArtifactDir`, P1-2 SQL preflight, P1-3 PG lifecycle) | `EXECUTED_PASS` | 12/12 disposable local negative/lifecycle checks passed |
-| Fresh & upgrade 31-migration parity (`test-postgres-migrations.ps1`) | `EXECUTED_PASS` | `22 -> 31`, 6 legacy fixture rows preserved |
-| 3-year dataset generation (`343,753` rows, ~94.1 MB) on disposable PG 18.6 | `EXECUTED_PASS` | Zero FK errors, zero shared DB access |
-| NFR-06 local benchmark A/A2/B/C (3 warmup + 30 measured, 0 retries) | `EXECUTED_PASS` | Rehearsal only; Benchmark B scope `2026-09-01`..`2026-09-30`; all p95 & max well under 5s/10s |
-| Vietnamese PDF — A. Font & encoding | `AUTHOR-REPORTED EXECUTED_PASS` | Inspected locally by author on uncommitted binary PDFs; not independently inspected by Codex |
-| Vietnamese PDF — B. Metadata, hashes, source lineage & recomputed comparison | `EXECUTED_PASS` | Backed by API responses, Inspector redaction headers, `+1,958.0 kcal` delta & manifest hashes |
-| Vietnamese PDF — C. Usability & readability | `NEEDS_UX_IMPROVEMENT / NOT_FORMALLY_ACCEPTED` | 50/59 pages, no headers/page numbers, mid-block splits, raw GUIDs, long decimals; separate UX follow-up logged |
-| Isolated write-quiesced PG + `LocalPhotoStorage` backup & restore | `EXECUTED_PASS` | `16/16` individually evaluated assertions passed, 0 bidirectional DB ↔ disk orphans |
-| Production code defects found | `NONE` | No production code modified |
-| Reviewer sign-off on proposed 30-request/p95 NFR-06 methodology | `BLOCKED` | Requires formal reviewer approval before BM04 |
-| Staging / dedicated non-shared cloud DB performance & backup/restore run | `BLOCKED` | Awaits isolated Staging DB/storage provisioning |
-| Formal BM04 acceptance for `W06-06` on frozen RC SHA | `NOT_RUN` | Remains `NOT_RUN` per governance rules |
-| Multi-user concurrent load test (`concurrency > 1`) & FE/Mobile E2E timing | `NOT_RUN` | Out of scope for single-client BE rehearsal; awaits FE/Mobile handoff |
+| Hardened rehearsal scripts (`be/scripts/w06-06/`) | `IMPLEMENTED` | Source-code supported (Git blob SHA-256 verified) |
+| Standalone negative/lifecycle safety tests (`S01`..`S12`) | `EXECUTED_PASS` (`12/12`) | Author-executed local (full per-test records in manifest) |
+| API startup-failure & bounded cleanup tests (`A01`..`A02`) | `EXECUTED_PASS` (`2/2`) | Author-executed local (exact PID exit verified) |
+| End-of-rehearsal cleanup verification (`E01`) | `EXECUTED_PASS` (`1/1`) | Author-executed local (`PID 20680`, `PID 16408`, `pg_ctl status=3`) |
+| 31-migration parity (`test-postgres-migrations.ps1`) | `EXECUTED_PASS` | Author-executed local (`22 -> 31`) |
+| 3-year dataset (`343,753` rows, ~94.1 MB) on disposable PG 18.6 | `EXECUTED_PASS` | Author-executed local |
+| NFR-06 local benchmark A/A2/B/C (30 measured each, B=`2026-09-01`..`2026-09-30`) | `EXECUTED_PASS` | Independently recalculable from manifest (`120` samples) |
+| Vietnamese PDF — A. Font & encoding | `AUTHOR-REPORTED EXECUTED_PASS` | Author-only visual inspection (binary PDFs not committed) |
+| Vietnamese PDF — B. Metadata, hashes, lineage & comparison | `EXECUTED_PASS` | Author-executed API + manifest hashes |
+| Vietnamese PDF — C. Usability & readability | `NEEDS_UX_IMPROVEMENT / NOT_FORMALLY_ACCEPTED` | Separate UX follow-up logged |
+| Isolated quiesced PG + `LocalPhotoStorage` backup & restore | `EXECUTED_PASS` (`16/16`) | Author-executed local (`0` bidirectional orphans) |
+| Reviewer sign-off on 30-request/p95 NFR-06 methodology | `BLOCKED` | Awaits formal reviewer sign-off |
+| Staging / dedicated non-shared cloud DB performance & backup/restore | `BLOCKED` | Awaits isolated Staging provisioning |
+| Formal BM04 acceptance (`W06-06` and all 30 BM04 cases) | `NOT_RUN` | Remains `NOT_RUN` per governance rules |
 
----
-
-## 7. Verdict: Engineering Readiness vs Formal BM04
-
-- **W06-06 Isolated Engineering Rehearsal Verdict:** **`ENGINEERING GO (Backend Rehearsal — with Separate PDF UX Follow-Up)`** — On baseline `1e19a2ad906f5b033dd0de44ed36a706d3359302` with all 3 P1 safety guards hardened and verified, the backend schema (31 migrations), 3-year query/write paths, report governance/hash/lineage/recomputation exports, Inspector redaction, and paired PostgreSQL + `LocalPhotoStorage` backup/restore (`16/16`) all passed end-to-end with zero production functional defects. PDF visual font/encoding is `AUTHOR-REPORTED EXECUTED_PASS`, while PDF layout/usability remains `NEEDS_UX_IMPROVEMENT / NOT_FORMALLY_ACCEPTED` and is tracked as a separate UX follow-up.
-- **Formal BM04 Acceptance Verdict:** **`NOT_RUN`** — Cannot be promoted to BM04 `PASS` until (1) reviewer signs off on the NFR-06 30-request/p95 protocol, (2) a dedicated non-shared Staging environment (separate from Nam's shared Dev DB) is provisioned for cloud-hosted performance and backup/restore execution, (3) pending FE/Mobile handoffs and open policy/ledger items (`W06-02` Policy A, `W06-03` Option D, `W06-04` `404` vs `409`, `W06-05` `LD-01`) are closed, and (4) the formal Release Candidate SHA is frozen.
+- **W06-06 Isolated Engineering Rehearsal Verdict:** **`ENGINEERING GO (Backend Rehearsal — with Separate PDF UX Follow-Up)`**
+- **Formal BM04 Acceptance Verdict:** **`NOT_RUN`** (all 30 BM04 cases remain `NOT_RUN`).

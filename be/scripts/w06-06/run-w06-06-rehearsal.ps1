@@ -341,6 +341,115 @@ function Get-Percentile {
     return [Math]::Round($SortedValues[$idx], 3)
 }
 
+function Read-BoundedLogTask {
+    param(
+        $Task,
+        [int]$TimeoutMs = 3000,
+        [string]$StreamName = 'stream'
+    )
+    if ($null -eq $Task) {
+        return @{ Completed = $true; Text = ''; Error = $null }
+    }
+    try {
+        $completed = $Task.Wait($TimeoutMs)
+        if (-not $completed) {
+            return @{
+                Completed = $false
+                Text      = "[W06-06 LOG READER TIMED OUT after ${TimeoutMs}ms for $StreamName]"
+                Error     = "Log reader for $StreamName did not complete within ${TimeoutMs}ms."
+            }
+        }
+        if ($Task.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion) {
+            return @{ Completed = $true; Text = $Task.Result; Error = $null }
+        }
+        if ($Task.IsFaulted -and $null -ne $Task.Exception) {
+            $msg = $Task.Exception.GetBaseException().Message
+            return @{ Completed = $false; Text = "[W06-06 LOG READER FAULTED for ${StreamName}: $msg]"; Error = "Log reader for $StreamName faulted: $msg" }
+        }
+        return @{ Completed = $false; Text = "[W06-06 LOG READER STATUS $($Task.Status) for $StreamName]"; Error = "Log reader for $StreamName ended with status $($Task.Status)." }
+    }
+    catch {
+        $msg = $_.Exception.Message
+        return @{ Completed = $false; Text = "[W06-06 LOG READER EXCEPTION for ${StreamName}: $msg]"; Error = "Log reader for $StreamName threw: $msg" }
+    }
+}
+
+function Stop-ApiHost {
+    param(
+        $Handle,
+        [int]$ExitTimeoutMs = 10000,
+        [int]$LogTimeoutMs = 3000
+    )
+    if ($null -eq $Handle) { return $null }
+    $proc = $Handle.Process
+    $pidLabel = if ($Handle.ContainsKey('Pid') -and $null -ne $Handle.Pid) { $Handle.Pid } else { 'unknown' }
+    $stopErrors = New-Object System.Collections.Generic.List[string]
+    $exited = $false
+    $exitCode = $null
+    try {
+        if ($null -ne $proc) {
+            $proc.Refresh()
+            if (-not $proc.HasExited) {
+                try {
+                    $proc.Kill()
+                }
+                catch {
+                    $killErr = $_.Exception.Message
+                    try { $proc.Refresh() } catch { }
+                    if (-not $proc.HasExited) {
+                        $stopErrors.Add("Kill() failed for owned API PID ${pidLabel}: $killErr") | Out-Null
+                    }
+                }
+                $waitOk = $false
+                try {
+                    $waitOk = $proc.WaitForExit($ExitTimeoutMs)
+                }
+                catch {
+                    $stopErrors.Add("WaitForExit(${ExitTimeoutMs}ms) threw for owned API PID ${pidLabel}: $($_.Exception.Message)") | Out-Null
+                }
+                try { $proc.Refresh() } catch { }
+                if (-not $waitOk -or -not $proc.HasExited) {
+                    $stopErrors.Add("Owned API process (PID $pidLabel) did not exit within ${ExitTimeoutMs}ms (WaitForExit=$waitOk, HasExited=$($proc.HasExited)).") | Out-Null
+                }
+                else {
+                    $exited = $true
+                    try { $exitCode = $proc.ExitCode } catch { }
+                }
+            }
+            else {
+                $exited = $true
+                try { $exitCode = $proc.ExitCode } catch { }
+            }
+        }
+        else {
+            $exited = $true
+        }
+
+        $outRes = Read-BoundedLogTask -Task $Handle.OutTask -TimeoutMs $LogTimeoutMs -StreamName 'stdout'
+        $errRes = Read-BoundedLogTask -Task $Handle.ErrTask -TimeoutMs $LogTimeoutMs -StreamName 'stderr'
+        if (-not [string]::IsNullOrWhiteSpace($Handle.StdoutLog)) {
+            try { Set-Content -LiteralPath $Handle.StdoutLog -Value $outRes.Text -Encoding UTF8 -ErrorAction Stop }
+            catch { $stopErrors.Add("Failed writing stdout log '$($Handle.StdoutLog)': $($_.Exception.Message)") | Out-Null }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($Handle.StderrLog)) {
+            try { Set-Content -LiteralPath $Handle.StderrLog -Value $errRes.Text -Encoding UTF8 -ErrorAction Stop }
+            catch { $stopErrors.Add("Failed writing stderr log '$($Handle.StderrLog)': $($_.Exception.Message)") | Out-Null }
+        }
+        if ($null -ne $outRes.Error) { $stopErrors.Add($outRes.Error) | Out-Null }
+        if ($null -ne $errRes.Error) { $stopErrors.Add($errRes.Error) | Out-Null }
+    }
+    finally {
+        if ($null -ne $proc) {
+            try { $proc.Dispose() } catch { $stopErrors.Add("Process.Dispose() failed for PID ${pidLabel}: $($_.Exception.Message)") | Out-Null }
+        }
+    }
+
+    if ($stopErrors.Count -gt 0) {
+        throw "API process cleanup failed (PID $pidLabel): $($stopErrors -join '; ')"
+    }
+    return @{ Pid = $pidLabel; Exited = $exited; ExitCode = $exitCode }
+}
+
 function Start-ApiHost {
     param(
         [string]$ApiDll,
@@ -349,7 +458,11 @@ function Start-ApiHost {
         [string]$JwtKey,
         [string]$PhotoRoot,
         [string]$StdoutLog,
-        [string]$StderrLog
+        [string]$StderrLog,
+        [int]$StartupAttempts = 60,
+        [int]$PollIntervalMs = 500,
+        [int]$ExitTimeoutMs = 10000,
+        [int]$LogTimeoutMs = 3000
     )
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = 'dotnet'
@@ -368,48 +481,84 @@ function Start-ApiHost {
 
     $proc = New-Object System.Diagnostics.Process
     $proc.StartInfo = $psi
-    $proc.Start() | Out-Null
-    $outTask = $proc.StandardOutput.ReadToEndAsync()
-    $errTask = $proc.StandardError.ReadToEndAsync()
+    $started = $false
+    try {
+        $started = $proc.Start()
+    }
+    catch {
+        try { $proc.Dispose() } catch { }
+        throw "Failed to launch MealTrace.Api process on port ${ApiPort}: $($_.Exception.Message)"
+    }
+    if (-not $started) {
+        try { $proc.Dispose() } catch { }
+        throw "Process.Start() returned false for MealTrace.Api on port $ApiPort."
+    }
 
-    $http = New-Object System.Net.Http.HttpClient
-    $http.Timeout = [TimeSpan]::FromSeconds(5)
-    $ready = $false
-    for ($i = 0; $i -lt 60; $i++) {
-        if ($proc.HasExited) { break }
-        try {
-            $resp = $http.GetAsync("http://127.0.0.1:$ApiPort/api/health").GetAwaiter().GetResult()
-            if ($resp.StatusCode -eq [System.Net.HttpStatusCode]::OK) {
-                $ready = $true
-                break
+    $handle = @{
+        Process   = $proc
+        Pid       = $proc.Id
+        OutTask   = $null
+        ErrTask   = $null
+        StdoutLog = $StdoutLog
+        StderrLog = $StderrLog
+    }
+
+    $startupFailure = $null
+    $http = $null
+    try {
+        $handle.OutTask = $proc.StandardOutput.ReadToEndAsync()
+        $handle.ErrTask = $proc.StandardError.ReadToEndAsync()
+
+        $http = New-Object System.Net.Http.HttpClient
+        $http.Timeout = [TimeSpan]::FromSeconds(5)
+        $ready = $false
+        for ($i = 0; $i -lt $StartupAttempts; $i++) {
+            $proc.Refresh()
+            if ($proc.HasExited) { break }
+            try {
+                $resp = $http.GetAsync("http://127.0.0.1:$ApiPort/api/health").GetAwaiter().GetResult()
+                try {
+                    if ($resp.StatusCode -eq [System.Net.HttpStatusCode]::OK) {
+                        $ready = $true
+                        break
+                    }
+                }
+                finally {
+                    $resp.Dispose()
+                }
             }
+            catch { }
+            Start-Sleep -Milliseconds $PollIntervalMs
         }
-        catch { }
-        Start-Sleep -Milliseconds 500
+        if (-not $ready) {
+            $exitNote = if ($proc.HasExited) { "process exited early with code $($proc.ExitCode)" } else { "health endpoint not ready after $StartupAttempts attempts" }
+            $startupFailure = "MealTrace.Api (PID $($handle.Pid)) failed to start on port $ApiPort ($exitNote). See $StderrLog / $StdoutLog."
+        }
     }
-    $http.Dispose()
-    if (-not $ready) {
-        try { if (-not $proc.HasExited) { $proc.Kill() } } catch { }
-        $outText = $outTask.GetAwaiter().GetResult()
-        $errText = $errTask.GetAwaiter().GetResult()
-        Set-Content -LiteralPath $StdoutLog -Value $outText -Encoding UTF8
-        Set-Content -LiteralPath $StderrLog -Value $errText -Encoding UTF8
-        throw "MealTrace.Api failed to start on port $ApiPort. See $StderrLog / $StdoutLog."
+    catch {
+        $startupFailure = "MealTrace.Api (PID $($handle.Pid)) startup exception on port ${ApiPort}: $($_.Exception.Message)"
     }
-    return @{ Process = $proc; OutTask = $outTask; ErrTask = $errTask; StdoutLog = $StdoutLog; StderrLog = $StderrLog }
-}
+    finally {
+        if ($null -ne $http) {
+            try { $http.Dispose() } catch { }
+        }
+    }
 
-function Stop-ApiHost {
-    param($Handle)
-    if ($null -eq $Handle) { return }
-    $proc = $Handle.Process
-    if (-not $proc.HasExited) {
-        $proc.Kill()
-        $proc.WaitForExit(10000) | Out-Null
+    if ($null -ne $startupFailure) {
+        $cleanupFailure = $null
+        try {
+            Stop-ApiHost -Handle $handle -ExitTimeoutMs $ExitTimeoutMs -LogTimeoutMs $LogTimeoutMs | Out-Null
+        }
+        catch {
+            $cleanupFailure = $_.Exception.Message
+        }
+        if ($null -ne $cleanupFailure) {
+            throw "$startupFailure | Startup cleanup failure: $cleanupFailure"
+        }
+        throw $startupFailure
     }
-    try { Set-Content -LiteralPath $Handle.StdoutLog -Value ($Handle.OutTask.GetAwaiter().GetResult()) -Encoding UTF8 } catch { }
-    try { Set-Content -LiteralPath $Handle.StderrLog -Value ($Handle.ErrTask.GetAwaiter().GetResult()) -Encoding UTF8 } catch { }
-    $proc.Dispose()
+
+    return $handle
 }
 
 function Invoke-ApiLogin {
@@ -983,9 +1132,9 @@ INSERT INTO "SupplierRevisions" (
 
     Write-Host "=== [7/7] Executing Consistent Quiesced Backup & Restore Rehearsal ==="
     Log-Restore "Step 1: Stopping primary MealTrace.Api host to establish write-quiesced recovery point."
-    Stop-ApiHost $apiHandle
+    $stopPrimaryInfo = Stop-ApiHost $apiHandle
     $apiHandle = $null
-    Log-Restore "Primary API host stopped cleanly (zero active writers)."
+    Log-Restore "Primary API host (PID $($stopPrimaryInfo.Pid)) stopped cleanly (Exited=$($stopPrimaryInfo.Exited), zero active writers)."
 
     $backupDump = Join-Path $ArtifactDir 'rehearsal-backup.dump'
     $backupPhotosZip = Join-Path $ArtifactDir 'rehearsal-photos-backup.zip'
@@ -1117,8 +1266,9 @@ INSERT INTO "SupplierRevisions" (
 
     Log-Restore "Post-restore verification summary: allChecksPassed=$($restoreSummary.allChecksPassed) ($passedAssertionCount/$totalAssertionCount assertions), dbPhotos=$($dbObjectKeys.Count), diskPhotos=$($diskFiles.Count), missingOnDisk=$($missingOnDisk.Count), orphanOnDisk=$($orphanOnDisk.Count)."
     Log-Restore "Step 4: Stopping restored API, dropping mealtrace_restore_verify, and removing $photosRestored."
-    Stop-ApiHost $restoreApiHandle
+    $stopRestoredInfo = Stop-ApiHost $restoreApiHandle
     $restoreApiHandle = $null
+    Log-Restore "Restored API host (PID $($stopRestoredInfo.Pid)) stopped cleanly (Exited=$($stopRestoredInfo.Exited))."
     Invoke-Checked $pg.dropdb @('-h', '127.0.0.1', '-p', "$pgPort", '-U', $pgUser, 'mealtrace_restore_verify')
     Assert-RunOwnedChildPath -TargetPath $photosRestored -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustExist -CheckSubtreeReparsePoints | Out-Null
     Remove-Item -LiteralPath $photosRestored -Recurse -ErrorAction Stop
@@ -1136,10 +1286,10 @@ catch {
 }
 finally {
     if ($null -ne $apiHandle) {
-        try { Stop-ApiHost $apiHandle } catch { $cleanupErrors.Add("Primary API stop failed: $($_.Exception.Message)") | Out-Null }
+        try { Stop-ApiHost $apiHandle | Out-Null } catch { $cleanupErrors.Add("Primary API stop failed: $($_.Exception.Message)") | Out-Null }
     }
     if ($null -ne $restoreApiHandle) {
-        try { Stop-ApiHost $restoreApiHandle } catch { $cleanupErrors.Add("Restored API stop failed: $($_.Exception.Message)") | Out-Null }
+        try { Stop-ApiHost $restoreApiHandle | Out-Null } catch { $cleanupErrors.Add("Restored API stop failed: $($_.Exception.Message)") | Out-Null }
     }
     if ($pgDataInitialized -or (Test-Path -LiteralPath $pgData)) {
         try {

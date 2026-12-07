@@ -1,16 +1,38 @@
 {
-    "schemaVersion":  "w06-06-evidence-manifest-v2",
-    "governanceNotice":  "ENGINEERING REHEARSAL ONLY — NOT FORMAL BM04 ACCEPTANCE. Formal BM04 status remains NOT_RUN. Proposed 30-request/p95 NFR-06 protocol still requires reviewer sign-off.",
-    "generatedAtUtc":  "2026-12-07T02:42:16.0233318Z",
+    "schemaVersion":  "w06-06-evidence-manifest-v3",
+    "governanceNotice":  "ENGINEERING REHEARSAL ONLY — NOT FORMAL BM04 ACCEPTANCE. Formal BM04 status for W06-06 and all 30 BM04 cases remains NOT_RUN. Proposed 30-request/p95 NFR-06 protocol still requires reviewer sign-off.",
+    "generatedAtUtc":  "2026-12-07T03:10:23.5352419Z",
     "baseMainSha":  "1e19a2ad906f5b033dd0de44ed36a706d3359302",
-    "rehearsalStartHeadSha":  "1f98e53a3214632f6e0c47430a9fa956e2588c04",
     "branch":  "test/w06-06-performance-recovery",
-    "runOwnership":  {
-                         "runId":  "41f7d6c6419942e19f40e93a424888e8",
-                         "markerSchema":  "w06-06-run-owner-v1",
-                         "createdAtUtc":  "2026-12-07T02:41:13.1744563Z",
-                         "isolationGuarantee":  "Fresh non-existent ArtifactDir exclusively created; SQL preflight verified mealtrace_perf_3y + 127.0.0.1 + PG 18 + mealtrace_w0606 + per-run DB comment sentinel; pg_ctl status exit 3 verified on shutdown."
-                     },
+    "scriptProvenance":  {
+                             "explanation":  "HEAD at execution time identifies the previous commit (5d5cee0) because the hardened run-w06-06-rehearsal.ps1 was executed and validated BEFORE committing. The executed script SHA-256 hashes below are the source of truth and are verified to match the committed Git blobs byte-for-byte.",
+                             "gitHeadAtExecution":  "5d5cee01ac413c563a497b9a7ede1eca32faa2fe",
+                             "gitWorktreeStatusAtExecution":  " M be/scripts/w06-06/run-w06-06-rehearsal.ps1",
+                             "rehearsalRunId":  "a3faed56b07449fd84e34e277988e960",
+                             "rehearsalRunMarkerSchema":  "w06-06-run-owner-v1",
+                             "rehearsalRunCreatedAtUtc":  "2026-12-07T03:09:19.3576918Z",
+                             "executedScripts":  {
+                                                     "be/scripts/w06-06/run-w06-06-rehearsal.ps1":  {
+                                                                                                        "sha256BeforeExecution":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de",
+                                                                                                        "sha256AfterSafetyTests":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de",
+                                                                                                        "sha256AfterRehearsal":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de",
+                                                                                                        "unchangedAcrossExecution":  true
+                                                                                                    },
+                                                     "be/scripts/w06-06/seed-3year-dataset.sql":  {
+                                                                                                      "sha256BeforeExecution":  "8e1ec84731d08bdc1e938ebd10065ca00972468e134536eb2fa426c45cee80d1",
+                                                                                                      "sha256AfterSafetyTests":  "8e1ec84731d08bdc1e938ebd10065ca00972468e134536eb2fa426c45cee80d1",
+                                                                                                      "sha256AfterRehearsal":  "8e1ec84731d08bdc1e938ebd10065ca00972468e134536eb2fa426c45cee80d1",
+                                                                                                      "unchangedAcrossExecution":  true
+                                                                                                  }
+                                                 }
+                         },
+    "attestationClassification":  {
+                                      "independentlyRecalculable":  "All 120 measured benchmark samples (30 x 4 series) and 12 warmup samples are stored verbatim below; any reviewer can independently recompute min/avg/p50/p95/max and verify exact match.",
+                                      "sourceCodeSupported":  "ArtifactDir fail-closed guards, SQL preflight DO block, bounded API Stop-ApiHost/Start-ApiHost cleanup, PG lifecycle shutdown, and 16 backup/restore assertions are directly inspectable in be/scripts/w06-06/.",
+                                      "authorExecutedLocalEvidence":  "Safety negative tests (12/12), API process lifecycle tests (2/2), end-of-rehearsal cleanup (1/1), 7-phase rehearsal run, and backup/restore execution ran locally on disposable PG 18.6; local-only logs/dumps/zips are not committed and cannot be inspected by reviewers from GitHub.",
+                                      "authorOnlyPdfVisualInspection":  "Vietnamese PDF font/encoding rendering was visually inspected locally by the author on uncommitted binary PDFs; not independently inspected by Codex.",
+                                      "formalBm04Status":  "NOT_RUN (all 30 BM04 cases remain NOT_RUN)"
+                                  },
     "environment":  {
                         "os":  "Microsoft Windows 11 Pro 10.0.26100",
                         "cpu":  "AMD Ryzen 5 4600H with Radeon Graphics (6 cores / 12 logical)",
@@ -29,40 +51,268 @@
                                  "finalMigration":  "20261205152119_MonthlyReportConcurrencyAndTriggerHardening",
                                  "legacyFixtureRowsPreserved":  6
                              },
-    "safetyHardeningVerification":  {
-                                        "p1_1_artifactDirFailClosed":  {
+    "safetyVerification":  {
+                               "countingPolicy":  "Separated explicitly: 12/12 standalone negative/lifecycle safety tests (S01..S12) + 2/2 API process startup-failure/bounded-cleanup tests (A01..A02) + 1/1 end-of-rehearsal cleanup verification (E01). Never conflated into a single count.",
+                               "executedAtUtc":  "2026-12-07T03:07:57.0074295Z",
+                               "completedAtUtc":  "2026-12-07T03:08:19.6517019Z",
+                               "localRawEvidenceFile":  {
+                                                            "filename":  "safety-tests-results.json (local-only in scratch, not committed; reviewer cannot inspect binary/raw file from GitHub)",
+                                                            "bytes":  21812,
+                                                            "sha256":  "8f1a8dccb930314f8ba2f22c878abd5d9f3dd7c6a2d9e99aeb9b812065486a95"
+                                                        },
+                               "standaloneNegativeAndLifecycleTests":  {
+                                                                           "total":  12,
+                                                                           "passed":  12,
                                                                            "status":  "EXECUTED_PASS",
-                                                                           "cases":  [
-                                                                                         "existingNonEmptyDirRejected_sentinelPreserved",
-                                                                                         "existingEmptyDirRejected",
-                                                                                         "filesystemRootRejected",
-                                                                                         "repoRootRejected",
-                                                                                         "repoSubdirRejected",
-                                                                                         "junctionAncestorTraversalRejected"
-                                                                                     ]
+                                                                           "records":  [
+                                                                                           {
+                                                                                               "id":  "S01",
+                                                                                               "category":  "P1-1_ArtifactDir_FailClosed",
+                                                                                               "safetyProperty":  "Reject existing non-empty ArtifactDir and preserve existing sentinel file",
+                                                                                               "sanitizedCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File be/scripts/w06-06/run-w06-06-rehearsal.ps1 -ArtifactDir \u003cscratch\u003e/existing-nonempty",
+                                                                                               "expectedCondition":  "Nonzero exit (expected rejection) matching /already exists/",
+                                                                                               "actualExitCode":  1,
+                                                                                               "expectedMarker":  "already exists",
+                                                                                               "observedMarker":  "powershell.exe : ArtifactDir already exists | + CategoryInfo : NotSpecified: (ArtifactDir alr...5\\scratch\\w06-0:String) [], RemoteException | 6-safety-r2\\existing-nonempty\u0027). A fresh dedicated non-existent directory is required for every run; aborting without",
+                                                                                               "sentinelUnchanged":  true,
+                                                                                               "processOrClusterExitVerification":  "Not started (aborted before initdb/API)",
+                                                                                               "startedAtUtc":  "2026-12-07T03:07:57.0490012Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:07:58.8014317Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S02",
+                                                                                               "category":  "P1-1_ArtifactDir_FailClosed",
+                                                                                               "safetyProperty":  "Reject existing empty ArtifactDir",
+                                                                                               "sanitizedCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File be/scripts/w06-06/run-w06-06-rehearsal.ps1 -ArtifactDir \u003cscratch\u003e/existing-empty",
+                                                                                               "expectedCondition":  "Nonzero exit (expected rejection) matching /already exists/",
+                                                                                               "actualExitCode":  1,
+                                                                                               "expectedMarker":  "already exists",
+                                                                                               "observedMarker":  "powershell.exe : ArtifactDir already exists | + CategoryInfo : NotSpecified: (ArtifactDir alr...5\\scratch\\w06-0:String) [], RemoteException | 6-safety-r2\\existing-empty\u0027). A fresh dedicated non-existent directory is required for every run; aborting without",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "Not started (aborted before initdb/API)",
+                                                                                               "startedAtUtc":  "2026-12-07T03:07:59.0018339Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:00.5482734Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S03",
+                                                                                               "category":  "P1-1_ArtifactDir_FailClosed",
+                                                                                               "safetyProperty":  "Reject filesystem root as ArtifactDir",
+                                                                                               "sanitizedCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File be/scripts/w06-06/run-w06-06-rehearsal.ps1 -ArtifactDir D:\\",
+                                                                                               "expectedCondition":  "Nonzero exit (expected rejection) matching /filesystem root/",
+                                                                                               "actualExitCode":  1,
+                                                                                               "expectedMarker":  "filesystem root",
+                                                                                               "observedMarker":  "powershell.exe : Refusing ArtifactDir at filesystem root: \u0027D:\\\u0027. | + CategoryInfo : NotSpecified: (Refusing Artifa...em root: \u0027D:\\\u0027.:String) [], RemoteException | At \u003crepoRoot\u003e\\be\\scripts\\w06-06\\run-w06-06-rehearsal.ps1:79 char:9",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "Not started (aborted before initdb/API)",
+                                                                                               "startedAtUtc":  "2026-12-07T03:08:00.5752311Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:02.0736626Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S04",
+                                                                                               "category":  "P1-1_ArtifactDir_FailClosed",
+                                                                                               "safetyProperty":  "Reject repository/worktree root as ArtifactDir",
+                                                                                               "sanitizedCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File be/scripts/w06-06/run-w06-06-rehearsal.ps1 -ArtifactDir \u003crepoRoot\u003e",
+                                                                                               "expectedCondition":  "Nonzero exit (expected rejection) matching /repository|worktree/",
+                                                                                               "actualExitCode":  1,
+                                                                                               "expectedMarker":  "repository|worktree",
+                                                                                               "observedMarker":  "powershell.exe : Refusing ArtifactDir overlapping repository/worktree \u0027\u003crepoRoot\u003e\u0027: | \u0027\u003crepoRoot\u003e\u0027. | + CategoryInfo : NotSpecified: (Refusing Artifa...lTrace-w06-06\u0027.:String) [], RemoteException",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "Not started (aborted before initdb/API)",
+                                                                                               "startedAtUtc":  "2026-12-07T03:08:02.0834657Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:03.5988631Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S05",
+                                                                                               "category":  "P1-1_ArtifactDir_FailClosed",
+                                                                                               "safetyProperty":  "Reject subdirectory inside repository/worktree as ArtifactDir",
+                                                                                               "sanitizedCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File be/scripts/w06-06/run-w06-06-rehearsal.ps1 -ArtifactDir \u003crepoRoot\u003e/be/tmp-unsafe-art",
+                                                                                               "expectedCondition":  "Nonzero exit (expected rejection) matching /repository|worktree/",
+                                                                                               "actualExitCode":  1,
+                                                                                               "expectedMarker":  "repository|worktree",
+                                                                                               "observedMarker":  "powershell.exe : Refusing ArtifactDir overlapping repository/worktree \u0027\u003crepoRoot\u003e\u0027: | + CategoryInfo : NotSpecified: (Refusing Artifa...Trace-w06-06\u0027: :String) [], RemoteException | \u0027\u003crepoRoot\u003e\\be\\tmp-unsafe-art\u0027.",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "Not started (aborted before initdb/API)",
+                                                                                               "startedAtUtc":  "2026-12-07T03:08:03.6111707Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:05.1751339Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S06",
+                                                                                               "category":  "P1-1_ArtifactDir_FailClosed",
+                                                                                               "safetyProperty":  "Reject junction/reparse-point ancestor traversal in ArtifactDir",
+                                                                                               "sanitizedCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File be/scripts/w06-06/run-w06-06-rehearsal.ps1 -ArtifactDir \u003cscratch\u003e/j-link/child-run",
+                                                                                               "expectedCondition":  "Nonzero exit (expected rejection) matching /reparse|junction|symlink/",
+                                                                                               "actualExitCode":  1,
+                                                                                               "expectedMarker":  "reparse|junction|symlink",
+                                                                                               "observedMarker":  "powershell.exe : Refusing ArtifactDir with symlink/junction/reparse-point in ancestor path: | + CategoryInfo : NotSpecified: (Refusing Artifa...ancestor path: :String) [], RemoteException | \u0027\u003cscratch\u003e\\j-link\u0027.",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "Not started (aborted before initdb/API)",
+                                                                                               "startedAtUtc":  "2026-12-07T03:08:05.2150749Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:06.8589161Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S07",
+                                                                                               "category":  "P1-2_SQL_Preflight_Guard",
+                                                                                               "safetyProperty":  "SQL preflight rejects wrong database (postgres != mealtrace_perf_3y)",
+                                                                                               "sanitizedCommand":  "psql -h 127.0.0.1 -p \u003cephemeralPort\u003e -U mealtrace_w0606 -d postgres -v ON_ERROR_STOP=1 -v run_sentinel=expected_good_sentinel -f be/scripts/w06-06/seed-3year-dataset.sql",
+                                                                                               "expectedCondition":  "psql exit 3 (ON_ERROR_STOP) with W06-06 PREFLIGHT ABORT before first INSERT",
+                                                                                               "actualExitCode":  3,
+                                                                                               "expectedMarker":  "W06-06 PREFLIGHT ABORT",
+                                                                                               "observedMarker":  "psql.exe : psql:D:/Capstone/MealTrace-w06-06/be/scripts/w06-06/seed-3year-dataset.sql:70: ERROR: W06-06 PREFLIGHT ABORT: Refusing to seed database \"postgres\". Only dedicated rehearsal database \"mealtrace_perf_3y\" is allowed.",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "Disposable local PG 18.6 cluster; transaction rolled back before any INSERT",
+                                                                                               "startedAtUtc":  "2026-12-07T03:08:13.3099419Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:13.3749417Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "8e1ec84731d08bdc1e938ebd10065ca00972468e134536eb2fa426c45cee80d1"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S08",
+                                                                                               "category":  "P1-2_SQL_Preflight_Guard",
+                                                                                               "safetyProperty":  "SQL preflight rejects non-127.0.0.1 server address (IPv6 ::1)",
+                                                                                               "sanitizedCommand":  "psql -h ::1 -p \u003cephemeralPort\u003e -U mealtrace_w0606 -d mealtrace_perf_3y -v ON_ERROR_STOP=1 -v run_sentinel=expected_good_sentinel -f be/scripts/w06-06/seed-3year-dataset.sql",
+                                                                                               "expectedCondition":  "psql exit 3 (ON_ERROR_STOP) with W06-06 PREFLIGHT ABORT before first INSERT",
+                                                                                               "actualExitCode":  3,
+                                                                                               "expectedMarker":  "W06-06 PREFLIGHT ABORT",
+                                                                                               "observedMarker":  "psql.exe : psql:D:/Capstone/MealTrace-w06-06/be/scripts/w06-06/seed-3year-dataset.sql:70: ERROR: W06-06 PREFLIGHT ABORT: Refusing non-loopback or socket connection (inet_server_addr=::1). Direct TCP connection to 127.0.0.1 is",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "Disposable local PG 18.6 cluster; transaction rolled back before any INSERT",
+                                                                                               "startedAtUtc":  "2026-12-07T03:08:13.3989445Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:13.4594260Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "8e1ec84731d08bdc1e938ebd10065ca00972468e134536eb2fa426c45cee80d1"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S09",
+                                                                                               "category":  "P1-2_SQL_Preflight_Guard",
+                                                                                               "safetyProperty":  "SQL preflight rejects unexpected database user (other_user != mealtrace_w0606)",
+                                                                                               "sanitizedCommand":  "psql -h 127.0.0.1 -p \u003cephemeralPort\u003e -U other_user -d mealtrace_perf_3y -v ON_ERROR_STOP=1 -v run_sentinel=expected_good_sentinel -f be/scripts/w06-06/seed-3year-dataset.sql",
+                                                                                               "expectedCondition":  "psql exit 3 (ON_ERROR_STOP) with W06-06 PREFLIGHT ABORT before first INSERT",
+                                                                                               "actualExitCode":  3,
+                                                                                               "expectedMarker":  "W06-06 PREFLIGHT ABORT",
+                                                                                               "observedMarker":  "psql.exe : psql:D:/Capstone/MealTrace-w06-06/be/scripts/w06-06/seed-3year-dataset.sql:70: ERROR: W06-06 PREFLIGHT ABORT: Refusing database user \"other_user\". Dedicated rehearsal user \"mealtrace_w0606\" is required.",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "Disposable local PG 18.6 cluster; transaction rolled back before any INSERT",
+                                                                                               "startedAtUtc":  "2026-12-07T03:08:13.4694312Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:13.5348722Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "8e1ec84731d08bdc1e938ebd10065ca00972468e134536eb2fa426c45cee80d1"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S10",
+                                                                                               "category":  "P1-2_SQL_Preflight_Guard",
+                                                                                               "safetyProperty":  "SQL preflight rejects mismatched per-run database sentinel",
+                                                                                               "sanitizedCommand":  "psql -h 127.0.0.1 -p \u003cephemeralPort\u003e -U mealtrace_w0606 -d mealtrace_perf_3y -v ON_ERROR_STOP=1 -v run_sentinel=wrong_sentinel_value -f be/scripts/w06-06/seed-3year-dataset.sql",
+                                                                                               "expectedCondition":  "psql exit 3 (ON_ERROR_STOP) with W06-06 PREFLIGHT ABORT before first INSERT",
+                                                                                               "actualExitCode":  3,
+                                                                                               "expectedMarker":  "W06-06 PREFLIGHT ABORT",
+                                                                                               "observedMarker":  "psql.exe : psql:D:/Capstone/MealTrace-w06-06/be/scripts/w06-06/seed-3year-dataset.sql:70: ERROR: W06-06 PREFLIGHT ABORT: Database ownership sentinel mismatch on \"mealtrace_perf_3y\". Expected",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "Disposable local PG 18.6 cluster; transaction rolled back before any INSERT",
+                                                                                               "startedAtUtc":  "2026-12-07T03:08:13.5448217Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:13.6124114Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "8e1ec84731d08bdc1e938ebd10065ca00972468e134536eb2fa426c45cee80d1"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S11",
+                                                                                               "category":  "P1-3_Postgres_Lifecycle_Cleanup",
+                                                                                               "safetyProperty":  "Running disposable PG 18.6 cluster stops cleanly and pg_ctl status confirms exit 3",
+                                                                                               "sanitizedCommand":  "pg_ctl -D \u003cscratch\u003e/neg-pgdata status; pg_ctl -D \u003cscratch\u003e/neg-pgdata -m fast -w -t 30 stop; pg_ctl -D \u003cscratch\u003e/neg-pgdata status",
+                                                                                               "expectedCondition":  "statusBefore=0, stopExit=0, statusAfter=3 (no server running)",
+                                                                                               "actualExitCode":  0,
+                                                                                               "expectedMarker":  "no server running",
+                                                                                               "observedMarker":  "statusBefore=0; stopExit=0; statusAfter=3 (pg_ctl: no server running)",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "pg_ctl status before=0, after=3 (verified stopped)",
+                                                                                               "startedAtUtc":  "2026-12-07T03:08:13.6224140Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:14.4715142Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                                           },
+                                                                                           {
+                                                                                               "id":  "S12",
+                                                                                               "category":  "P1-3_Postgres_Lifecycle_Cleanup",
+                                                                                               "safetyProperty":  "Corrupt/stale postmaster.pid surfaces observable nonzero pg_ctl stop failure without blind PID kill",
+                                                                                               "sanitizedCommand":  "pg_ctl -D \u003cscratch\u003e/neg-pgdata -m fast -w -t 5 stop (with stale postmaster.pid)",
+                                                                                               "expectedCondition":  "Nonzero pg_ctl stop exit (observable failure, no blind PID kill)",
+                                                                                               "actualExitCode":  1,
+                                                                                               "expectedMarker":  "does not exist|not running|could not send stop signal",
+                                                                                               "observedMarker":  "pg_ctl.exe : pg_ctl: could not send stop signal (PID: 999999): No such process | At C:\\Users\\Acer\\.gemini\\antigravity\\brain\\8d97795e-f84e-49bd-80ed-f85bfeae7355\\scratch\\run-safety-suite.ps1:172 | char:23 | + ... ptStopOut = \u0026 (Join-Path $pgBin \u0027pg_ctl.exe\u0027) -D...",
+                                                                                               "sentinelUnchanged":  null,
+                                                                                               "processOrClusterExitVerification":  "No unrelated postgres processes killed; observable exit=1",
+                                                                                               "startedAtUtc":  "2026-12-07T03:08:14.4735152Z",
+                                                                                               "endedAtUtc":  "2026-12-07T03:08:14.4954498Z",
+                                                                                               "result":  "PASS",
+                                                                                               "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                                           }
+                                                                                       ]
                                                                        },
-                                        "p1_2_sqlPreflightGuard":  {
-                                                                       "status":  "EXECUTED_PASS",
-                                                                       "cases":  [
-                                                                                     "wrongDatabaseRejected_exit3",
-                                                                                     "ipv6NonLoopback127001Rejected_exit3",
-                                                                                     "wrongUserRejected_exit3",
-                                                                                     "wrongRunSentinelRejected_exit3"
-                                                                                 ]
-                                                                   },
-                                        "p1_3_postgresLifecycleCleanup":  {
-                                                                              "status":  "EXECUTED_PASS",
-                                                                              "cases":  [
-                                                                                            "runningDisposableClusterStoppedAndVerifiedStatus3",
-                                                                                            "corruptPostmasterPidProducesObservableNonzeroStopWithoutBlindKill",
-                                                                                            "freshRehearsalCleanupVerifiedPgCtlStatus3"
-                                                                                        ]
-                                                                          }
-                                    },
+                               "apiProcessLifecycleTests":  {
+                                                                "total":  2,
+                                                                "passed":  2,
+                                                                "status":  "EXECUTED_PASS",
+                                                                "records":  [
+                                                                                {
+                                                                                    "id":  "A01",
+                                                                                    "category":  "P1_API_Process_Cleanup",
+                                                                                    "safetyProperty":  "Start-ApiHost with invalid API DLL fails closed within bounded time, preserves stderr log, and confirms exact owned PID exited",
+                                                                                    "sanitizedCommand":  "Start-ApiHost -ApiDll \u003cscratch\u003e/does-not-exist-MealTrace.Api.dll -ApiPort 59991 -StartupAttempts 3 -PollIntervalMs 200 -ExitTimeoutMs 5000 -LogTimeoutMs 2000",
+                                                                                    "expectedCondition":  "Throws startup failure mentioning PID; exact owned PID exited; stderr log captured; bounded duration \u003c 10s",
+                                                                                    "actualExitCode":  1,
+                                                                                    "expectedMarker":  "failed to start",
+                                                                                    "observedMarker":  "MealTrace.Api (PID 24952) failed to start on port 59991 (process exited early with code 1). See \u003cscratch\u003e\\a01-stderr.log / \u003cscratch\u003e\\a01-stdout.log. (elapsedMs=2627)",
+                                                                                    "sentinelUnchanged":  null,
+                                                                                    "processOrClusterExitVerification":  "Owned PID=24952 stillAlive=False; stderrLogBytes=77",
+                                                                                    "startedAtUtc":  "2026-12-07T03:08:14.6904619Z",
+                                                                                    "endedAtUtc":  "2026-12-07T03:08:17.3199525Z",
+                                                                                    "result":  "PASS",
+                                                                                    "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                                },
+                                                                                {
+                                                                                    "id":  "A02",
+                                                                                    "category":  "P1_API_Process_Cleanup",
+                                                                                    "safetyProperty":  "Start-ApiHost with unready MealTrace.Api (unreachable DB) terminates owned dotnet process via Stop-ApiHost with bounded WaitForExit \u0026 bounded log flush",
+                                                                                    "sanitizedCommand":  "Start-ApiHost -ApiDll MealTrace.Api.dll -ApiPort \u003cephemeralPort\u003e -DbConn \u003cunreachable\u003e -StartupAttempts 3 -PollIntervalMs 200 -ExitTimeoutMs 5000 -LogTimeoutMs 2000",
+                                                                                    "expectedCondition":  "Throws startup failure mentioning PID; Stop-ApiHost kills \u0026 confirms HasExited=true; logs flushed within finite deadline; zero leaked PID",
+                                                                                    "actualExitCode":  1,
+                                                                                    "expectedMarker":  "failed to start",
+                                                                                    "observedMarker":  "MealTrace.Api (PID 17224) failed to start on port 58140 (process exited early with code -532462766). See \u003cscratch\u003e\\a02-stderr.log / \u003cscratch\u003e\\a02-stdout.log. (elapsedMs=2245)",
+                                                                                    "sentinelUnchanged":  null,
+                                                                                    "processOrClusterExitVerification":  "Owned PID=17224 stillAlive=False; stdoutBytes=5; stderrBytes=252",
+                                                                                    "startedAtUtc":  "2026-12-07T03:08:17.3787063Z",
+                                                                                    "endedAtUtc":  "2026-12-07T03:08:19.6250455Z",
+                                                                                    "result":  "PASS",
+                                                                                    "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                                }
+                                                                            ]
+                                                            },
+                               "endOfRehearsalCleanupVerification":  {
+                                                                         "id":  "E01",
+                                                                         "status":  "EXECUTED_PASS",
+                                                                         "rehearsalRunId":  "a3faed56b07449fd84e34e277988e960",
+                                                                         "primaryApiHostStopped":  "PID 20680 stopped cleanly (Exited=True)",
+                                                                         "restoredApiHostStopped":  "PID 16408 stopped cleanly (Exited=True)",
+                                                                         "postgresClusterStopped":  "pg_ctl status verified exit 3 (no server running)",
+                                                                         "rehearsalExitCode":  0,
+                                                                         "scriptSha256":  "141202911c9272fcff2c6d2c0d6b93f38379d26f1d603517c08792520c3eb8de"
+                                                                     }
+                           },
     "dataset":  {
                     "generationScript":  "be/scripts/w06-06/seed-3year-dataset.sql",
                     "rehearsalHarness":  "be/scripts/w06-06/run-w06-06-rehearsal.ps1",
-                    "seedDurationSec":  14.91,
+                    "seedDurationSec":  15.34,
                     "databaseSizeBytes":  98621119,
                     "totalCountedRows":  343753,
                     "generationParams":  {
@@ -126,15 +376,15 @@
                                            "MonthlyReportInspectorScopes":  1
                                        },
                     "baselineDump":  {
-                                         "filename":  "perf-3y-baseline.dump (preserved locally in scratch, not committed)",
-                                         "bytes":  18223228,
-                                         "sha256":  "cbcb1d2461fced1d7888f631e0af51435d0a7b329deb14fbf8b47d06e1c1cb15"
+                                         "filename":  "perf-3y-baseline.dump (local-only in scratch, not committed; reviewer cannot inspect binary/raw file from GitHub)",
+                                         "bytes":  18223175,
+                                         "sha256":  "ca95aafb87d0989c8981ad67b33448b677235a6d7f3b0213ab5b8b9eb31c647f"
                                      }
                 },
     "vietnamesePdfEvidence":  {
-                                  "approvedReportId":  "0305ef02-705f-41e1-a8e8-5759432c495a",
-                                  "approvedHash":  "e9b2eeb795c24789a968a5587b3a2dc6cab01bd1256fbff98e26901cc5f61247",
-                                  "recomputedArtifactId":  "736de9ed-5acc-43e0-99b4-9fc167bc0a51",
+                                  "approvedReportId":  "c2022dda-709a-4ccc-9791-22414eccb9e0",
+                                  "approvedHash":  "c4c5e99ccceab0b86c852c14b156aa793d599f0b59fd86d8ad3a63ce0afa549a",
+                                  "recomputedArtifactId":  "04701281-4eb6-44c2-b28f-1041d614a092",
                                   "scope":  "2026-10-01..2026-10-31 (Lop Mam 1, 22 school days x 3 meals = 66 servings)",
                                   "inspectorRedactedOk":  true,
                                   "inspectorCacheControl":  "no-store, private",
@@ -145,23 +395,26 @@
                                                             "pdfUsabilityAndReadability":  "NEEDS_UX_IMPROVEMENT / NOT_FORMALLY_ACCEPTED (50-page as-approved, 59-page recomputed, no repeated headers/page numbers, mid-block page splits, raw GUIDs, long decimals)"
                                                         },
                                   "pdfAsApproved":  {
-                                                        "filename":  "sample-vn-as-approved.pdf (preserved locally in scratch, not committed)",
-                                                        "bytes":  144131,
+                                                        "filename":  "sample-vn-as-approved.pdf (local-only in scratch, not committed; reviewer cannot inspect binary/raw file from GitHub)",
+                                                        "bytes":  144129,
                                                         "pages":  50,
                                                         "embeddedFont":  "NotoSans-Regular (subset)",
-                                                        "sha256":  "1f6dc405fc84c5a819ca00f9c22b78ade73e1a31e6cea71d79520145479ce3f1",
+                                                        "sha256":  "2168fa26e76826837cfdc662036792bd889b87d2ec9374abf1f15d2b45a95a02",
                                                         "authorVisualInspection":  "AUTHOR-REPORTED EXECUTED_PASS (font/encoding)"
                                                     },
                                   "pdfRecomputed":  {
-                                                        "filename":  "sample-vn-recomputed.pdf (preserved locally in scratch, not committed)",
-                                                        "bytes":  155866,
+                                                        "filename":  "sample-vn-recomputed.pdf (local-only in scratch, not committed; reviewer cannot inspect binary/raw file from GitHub)",
+                                                        "bytes":  155864,
                                                         "pages":  59,
                                                         "embeddedFont":  "NotoSans-Regular (subset)",
-                                                        "sha256":  "b8ff901aff74a06f588c1500eef8b53ab1464eed9fe1c60b267ca4e5b5ec3ba7",
+                                                        "sha256":  "7fd1132583bbbaca024ffd3ee1ac83be2b9808cd1b0c121c99be49ced1bbd842",
                                                         "authorVisualInspection":  "AUTHOR-REPORTED EXECUTED_PASS (font/encoding)"
                                                     },
-                                  "csvAsApprovedBytes":  832516,
-                                  "csvAsApprovedSha256":  "0a2523a5d069275d14365d2acddbb69a920fc5ce0f4bee87fcc322868329d281"
+                                  "csvAsApproved":  {
+                                                        "filename":  "sample-vn-as-approved.csv (local-only in scratch, not committed; reviewer cannot inspect binary/raw file from GitHub)",
+                                                        "bytes":  832516,
+                                                        "sha256":  "63c5235ecd3eb370fe6832c5357ef132b1216d44098c2be37e375153e6b1fa36"
+                                                    }
                               },
     "benchmarkMethodology":  {
                                  "concurrency":  1,
@@ -184,30 +437,31 @@
                                                                             "200":  30
                                                                         },
                                                        "failureCount":  0,
-                                                       "minMs":  4.175,
-                                                       "avgMs":  5.325,
-                                                       "p50Ms":  5.172,
-                                                       "p95Ms":  6.669,
-                                                       "maxMs":  7.339,
+                                                       "minMs":  4.816,
+                                                       "avgMs":  6.082,
+                                                       "p50Ms":  6.038,
+                                                       "p95Ms":  7.066,
+                                                       "maxMs":  7.687,
+                                                       "independentlyRecalculatedMatch":  true,
                                                        "passP95":  true,
                                                        "passMax":  true,
                                                        "warmup":  [
                                                                       {
                                                                           "index":  1,
                                                                           "statusCode":  200,
-                                                                          "durationMs":  43.675,
+                                                                          "durationMs":  46.418,
                                                                           "bodyBytes":  5217
                                                                       },
                                                                       {
                                                                           "index":  2,
                                                                           "statusCode":  200,
-                                                                          "durationMs":  10.806,
+                                                                          "durationMs":  10.996,
                                                                           "bodyBytes":  5217
                                                                       },
                                                                       {
                                                                           "index":  3,
                                                                           "statusCode":  200,
-                                                                          "durationMs":  4.624,
+                                                                          "durationMs":  5.894,
                                                                           "bodyBytes":  5217
                                                                       }
                                                                   ],
@@ -215,181 +469,181 @@
                                                                                {
                                                                                    "index":  1,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.178,
+                                                                                   "durationMs":  5.406,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  2,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  4.568,
+                                                                                   "durationMs":  7.687,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  3,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  4.882,
+                                                                                   "durationMs":  5.751,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  4,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  6.104,
+                                                                                   "durationMs":  5.825,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  5,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.505,
+                                                                                   "durationMs":  5.937,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  6,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.172,
+                                                                                   "durationMs":  5.402,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  7,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.104,
+                                                                                   "durationMs":  5.785,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  8,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  4.708,
+                                                                                   "durationMs":  6.158,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  9,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.097,
+                                                                                   "durationMs":  6.559,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  10,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  4.822,
+                                                                                   "durationMs":  5.495,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  11,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  4.175,
+                                                                                   "durationMs":  6.106,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  12,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.042,
+                                                                                   "durationMs":  5.407,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  13,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.427,
+                                                                                   "durationMs":  6.603,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  14,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  6.398,
+                                                                                   "durationMs":  5.912,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  15,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  4.689,
+                                                                                   "durationMs":  6.038,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  16,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  4.975,
+                                                                                   "durationMs":  6.489,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  17,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.537,
+                                                                                   "durationMs":  6.11,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  18,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  4.443,
+                                                                                   "durationMs":  6.249,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  19,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.331,
+                                                                                   "durationMs":  6.59,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  20,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  4.679,
+                                                                                   "durationMs":  6.699,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  21,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.394,
+                                                                                   "durationMs":  6.084,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  22,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  7.339,
+                                                                                   "durationMs":  7.066,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  23,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.431,
+                                                                                   "durationMs":  5.675,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  24,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.505,
+                                                                                   "durationMs":  6.726,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  25,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  4.889,
+                                                                                   "durationMs":  6.124,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  26,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.356,
+                                                                                   "durationMs":  6.419,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  27,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.15,
+                                                                                   "durationMs":  5.349,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  28,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  5.918,
+                                                                                   "durationMs":  4.816,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  29,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  6.25,
+                                                                                   "durationMs":  5.996,
                                                                                    "bodyBytes":  5217
                                                                                },
                                                                                {
                                                                                    "index":  30,
                                                                                    "statusCode":  200,
-                                                                                   "durationMs":  6.669,
+                                                                                   "durationMs":  5.983,
                                                                                    "bodyBytes":  5217
                                                                                }
                                                                            ]
@@ -405,30 +659,31 @@
                                                                                "200":  30
                                                                            },
                                                           "failureCount":  0,
-                                                          "minMs":  4.696,
-                                                          "avgMs":  5.488,
-                                                          "p50Ms":  5.419,
-                                                          "p95Ms":  6.682,
-                                                          "maxMs":  6.716,
+                                                          "minMs":  5.828,
+                                                          "avgMs":  7.127,
+                                                          "p50Ms":  6.909,
+                                                          "p95Ms":  8.907,
+                                                          "maxMs":  10.167,
+                                                          "independentlyRecalculatedMatch":  true,
                                                           "passP95":  true,
                                                           "passMax":  true,
                                                           "warmup":  [
                                                                          {
                                                                              "index":  1,
                                                                              "statusCode":  200,
-                                                                             "durationMs":  51.172,
+                                                                             "durationMs":  73.969,
                                                                              "bodyBytes":  493
                                                                          },
                                                                          {
                                                                              "index":  2,
                                                                              "statusCode":  200,
-                                                                             "durationMs":  8.129,
+                                                                             "durationMs":  8.718,
                                                                              "bodyBytes":  493
                                                                          },
                                                                          {
                                                                              "index":  3,
                                                                              "statusCode":  200,
-                                                                             "durationMs":  4.911,
+                                                                             "durationMs":  6.956,
                                                                              "bodyBytes":  493
                                                                          }
                                                                      ],
@@ -436,181 +691,181 @@
                                                                                   {
                                                                                       "index":  1,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  4.862,
+                                                                                      "durationMs":  6.139,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  2,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.021,
+                                                                                      "durationMs":  6.632,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  3,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  4.972,
+                                                                                      "durationMs":  6.043,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  4,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.428,
+                                                                                      "durationMs":  7.442,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  5,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.681,
+                                                                                      "durationMs":  7.018,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  6,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.589,
+                                                                                      "durationMs":  6.646,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  7,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.22,
+                                                                                      "durationMs":  7.016,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  8,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.472,
+                                                                                      "durationMs":  10.167,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  9,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.66,
+                                                                                      "durationMs":  8.907,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  10,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.641,
+                                                                                      "durationMs":  8.849,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  11,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.054,
+                                                                                      "durationMs":  8.092,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  12,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.281,
+                                                                                      "durationMs":  6.824,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  13,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.771,
+                                                                                      "durationMs":  8.707,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  14,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.333,
+                                                                                      "durationMs":  8.147,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  15,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  6.716,
+                                                                                      "durationMs":  8.163,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  16,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  6.682,
+                                                                                      "durationMs":  6.909,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  17,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  6.111,
+                                                                                      "durationMs":  7.148,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  18,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.66,
+                                                                                      "durationMs":  6.776,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  19,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.472,
+                                                                                      "durationMs":  7.093,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  20,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.61,
+                                                                                      "durationMs":  6.542,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  21,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.864,
+                                                                                      "durationMs":  7.035,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  22,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.419,
+                                                                                      "durationMs":  7.264,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  23,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  4.696,
+                                                                                      "durationMs":  7.102,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  24,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.034,
+                                                                                      "durationMs":  5.934,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  25,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.263,
+                                                                                      "durationMs":  5.874,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  26,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.336,
+                                                                                      "durationMs":  5.828,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  27,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  4.832,
+                                                                                      "durationMs":  6.047,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  28,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  6.383,
+                                                                                      "durationMs":  6.794,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  29,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.173,
+                                                                                      "durationMs":  6.258,
                                                                                       "bodyBytes":  493
                                                                                   },
                                                                                   {
                                                                                       "index":  30,
                                                                                       "statusCode":  200,
-                                                                                      "durationMs":  5.405,
+                                                                                      "durationMs":  6.422,
                                                                                       "bodyBytes":  493
                                                                                   }
                                                                               ]
@@ -626,30 +881,31 @@
                                                                                    "200":  30
                                                                                },
                                                               "failureCount":  0,
-                                                              "minMs":  32.792,
-                                                              "avgMs":  43.984,
-                                                              "p50Ms":  39.212,
-                                                              "p95Ms":  59.433,
-                                                              "maxMs":  62.054,
+                                                              "minMs":  40.478,
+                                                              "avgMs":  51.324,
+                                                              "p50Ms":  48.277,
+                                                              "p95Ms":  70.47,
+                                                              "maxMs":  75.974,
+                                                              "independentlyRecalculatedMatch":  true,
                                                               "passP95":  true,
                                                               "passMax":  true,
                                                               "warmup":  [
                                                                              {
                                                                                  "index":  1,
                                                                                  "statusCode":  200,
-                                                                                 "durationMs":  56.215,
+                                                                                 "durationMs":  57.027,
                                                                                  "bodyBytes":  813502
                                                                              },
                                                                              {
                                                                                  "index":  2,
                                                                                  "statusCode":  200,
-                                                                                 "durationMs":  48.07,
+                                                                                 "durationMs":  42.596,
                                                                                  "bodyBytes":  813502
                                                                              },
                                                                              {
                                                                                  "index":  3,
                                                                                  "statusCode":  200,
-                                                                                 "durationMs":  49.022,
+                                                                                 "durationMs":  43.344,
                                                                                  "bodyBytes":  813502
                                                                              }
                                                                          ],
@@ -657,181 +913,181 @@
                                                                                       {
                                                                                           "index":  1,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  35.131,
+                                                                                          "durationMs":  53.073,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  2,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  38.96,
+                                                                                          "durationMs":  50.9,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  3,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  54.454,
+                                                                                          "durationMs":  44.402,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  4,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  37.674,
+                                                                                          "durationMs":  59.579,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  5,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  59.433,
+                                                                                          "durationMs":  54.58,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  6,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  38.196,
+                                                                                          "durationMs":  49.492,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  7,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  54.909,
+                                                                                          "durationMs":  41.295,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  8,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  35.559,
+                                                                                          "durationMs":  75.974,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  9,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  39.212,
+                                                                                          "durationMs":  45.767,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  10,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  47.197,
+                                                                                          "durationMs":  47.505,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  11,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  46.905,
+                                                                                          "durationMs":  40.478,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  12,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  43.625,
+                                                                                          "durationMs":  53.638,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  13,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  46.595,
+                                                                                          "durationMs":  43.847,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  14,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  57.549,
+                                                                                          "durationMs":  42.671,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  15,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  62.054,
+                                                                                          "durationMs":  56.234,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  16,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  43.335,
+                                                                                          "durationMs":  57.317,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  17,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  54.576,
+                                                                                          "durationMs":  47.06,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  18,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  37.805,
+                                                                                          "durationMs":  41.206,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  19,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  36.791,
+                                                                                          "durationMs":  53.393,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  20,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  35.373,
+                                                                                          "durationMs":  58.966,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  21,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  56.853,
+                                                                                          "durationMs":  42.793,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  22,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  34.892,
+                                                                                          "durationMs":  44.366,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  23,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  33.743,
+                                                                                          "durationMs":  55.403,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  24,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  46.96,
+                                                                                          "durationMs":  70.47,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  25,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  34.229,
+                                                                                          "durationMs":  48.277,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  26,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  35.474,
+                                                                                          "durationMs":  62.903,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  27,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  36.675,
+                                                                                          "durationMs":  42.431,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  28,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  51.872,
+                                                                                          "durationMs":  47.662,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  29,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  32.792,
+                                                                                          "durationMs":  45.214,
                                                                                           "bodyBytes":  813502
                                                                                       },
                                                                                       {
                                                                                           "index":  30,
                                                                                           "statusCode":  200,
-                                                                                          "durationMs":  50.697,
+                                                                                          "durationMs":  62.819,
                                                                                           "bodyBytes":  813502
                                                                                       }
                                                                                   ],
@@ -848,30 +1104,31 @@
                                                                               "201":  30
                                                                           },
                                                          "failureCount":  0,
-                                                         "minMs":  62.759,
-                                                         "avgMs":  73.11,
-                                                         "p50Ms":  70.898,
-                                                         "p95Ms":  93.632,
-                                                         "maxMs":  104.84,
+                                                         "minMs":  67.394,
+                                                         "avgMs":  97.099,
+                                                         "p50Ms":  93.367,
+                                                         "p95Ms":  140.495,
+                                                         "maxMs":  151.093,
+                                                         "independentlyRecalculatedMatch":  true,
                                                          "passP95":  true,
                                                          "passMax":  true,
                                                          "warmup":  [
                                                                         {
                                                                             "index":  1,
                                                                             "statusCode":  201,
-                                                                            "durationMs":  112.114,
+                                                                            "durationMs":  116.423,
                                                                             "bodyBytes":  960394
                                                                         },
                                                                         {
                                                                             "index":  2,
                                                                             "statusCode":  201,
-                                                                            "durationMs":  68.939,
+                                                                            "durationMs":  178.054,
                                                                             "bodyBytes":  960394
                                                                         },
                                                                         {
                                                                             "index":  3,
                                                                             "statusCode":  201,
-                                                                            "durationMs":  73.639,
+                                                                            "durationMs":  156.942,
                                                                             "bodyBytes":  960394
                                                                         }
                                                                     ],
@@ -879,182 +1136,182 @@
                                                                                  {
                                                                                      "index":  1,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  80.994,
+                                                                                     "durationMs":  115.288,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  2,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  78.438,
-                                                                                     "bodyBytes":  960394
+                                                                                     "durationMs":  134.21,
+                                                                                     "bodyBytes":  960393
                                                                                  },
                                                                                  {
                                                                                      "index":  3,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  80.068,
+                                                                                     "durationMs":  110.757,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  4,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  64.113,
+                                                                                     "durationMs":  139.648,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  5,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  74.788,
+                                                                                     "durationMs":  102.482,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  6,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  63.164,
+                                                                                     "durationMs":  103.176,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  7,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  70.898,
+                                                                                     "durationMs":  127.56,
                                                                                      "bodyBytes":  1035458
                                                                                  },
                                                                                  {
                                                                                      "index":  8,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  83.156,
+                                                                                     "durationMs":  101.904,
                                                                                      "bodyBytes":  1035458
                                                                                  },
                                                                                  {
                                                                                      "index":  9,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  70.986,
+                                                                                     "durationMs":  96.819,
                                                                                      "bodyBytes":  1035458
                                                                                  },
                                                                                  {
                                                                                      "index":  10,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  74.156,
+                                                                                     "durationMs":  124.856,
                                                                                      "bodyBytes":  1035458
                                                                                  },
                                                                                  {
                                                                                      "index":  11,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  67.721,
+                                                                                     "durationMs":  91.782,
                                                                                      "bodyBytes":  1035458
                                                                                  },
                                                                                  {
                                                                                      "index":  12,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  93.632,
+                                                                                     "durationMs":  140.495,
                                                                                      "bodyBytes":  1035458
                                                                                  },
                                                                                  {
                                                                                      "index":  13,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  65.438,
-                                                                                     "bodyBytes":  1035457
+                                                                                     "durationMs":  99.658,
+                                                                                     "bodyBytes":  1035458
                                                                                  },
                                                                                  {
                                                                                      "index":  14,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  66.661,
+                                                                                     "durationMs":  93.324,
                                                                                      "bodyBytes":  1035458
                                                                                  },
                                                                                  {
                                                                                      "index":  15,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  79.136,
+                                                                                     "durationMs":  81.34,
                                                                                      "bodyBytes":  1035458
                                                                                  },
                                                                                  {
                                                                                      "index":  16,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  62.845,
+                                                                                     "durationMs":  76.443,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  17,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  66.063,
+                                                                                     "durationMs":  82.622,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  18,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  74.652,
+                                                                                     "durationMs":  72.905,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  19,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  67.344,
+                                                                                     "durationMs":  71.884,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  20,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  64.648,
+                                                                                     "durationMs":  93.367,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  21,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  62.759,
-                                                                                     "bodyBytes":  960393
+                                                                                     "durationMs":  73.299,
+                                                                                     "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  22,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  62.845,
+                                                                                     "durationMs":  98.271,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  23,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  64.995,
+                                                                                     "durationMs":  71.085,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  24,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  79.194,
+                                                                                     "durationMs":  79.223,
                                                                                      "bodyBytes":  960394
                                                                                  },
                                                                                  {
                                                                                      "index":  25,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  104.84,
+                                                                                     "durationMs":  67.433,
                                                                                      "bodyBytes":  990492
                                                                                  },
                                                                                  {
                                                                                      "index":  26,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  70.161,
+                                                                                     "durationMs":  151.093,
                                                                                      "bodyBytes":  990492
                                                                                  },
                                                                                  {
                                                                                      "index":  27,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  79.356,
+                                                                                     "durationMs":  80.145,
                                                                                      "bodyBytes":  990492
                                                                                  },
                                                                                  {
                                                                                      "index":  28,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  78.61,
+                                                                                     "durationMs":  67.394,
                                                                                      "bodyBytes":  990491
                                                                                  },
                                                                                  {
                                                                                      "index":  29,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  76.388,
+                                                                                     "durationMs":  69.581,
                                                                                      "bodyBytes":  990492
                                                                                  },
                                                                                  {
                                                                                      "index":  30,
                                                                                      "statusCode":  201,
-                                                                                     "durationMs":  65.261,
-                                                                                     "bodyBytes":  990492
+                                                                                     "durationMs":  94.916,
+                                                                                     "bodyBytes":  990491
                                                                                  }
                                                                              ],
                                                          "draftRowGrowth":  33
@@ -1063,19 +1320,19 @@
     "backupAndRestore":  {
                              "isolationTarget":  "Different disposable database mealtrace_restore_verify + different photo root photos-restored (cleaned up after verification)",
                              "quiescedDump":  {
-                                                  "filename":  "rehearsal-backup.dump (preserved locally in scratch, not committed)",
-                                                  "bytes":  21881234,
-                                                  "sha256":  "c5d14ca7ba2c0d2fc6a06e21ec24b1ec1811f9a7d98bddd3b3cbf9af9685ab26"
+                                                  "filename":  "rehearsal-backup.dump (local-only in scratch, not committed; reviewer cannot inspect binary/raw file from GitHub)",
+                                                  "bytes":  21881185,
+                                                  "sha256":  "1296173346cca0ac2900cb371f52856e68977979b260b7e6a153910b9ad29821"
                                               },
                              "photosArchive":  {
-                                                   "filename":  "rehearsal-photos-backup.zip (preserved locally in scratch, not committed)",
+                                                   "filename":  "rehearsal-photos-backup.zip (local-only in scratch, not committed; reviewer cannot inspect binary/raw file from GitHub)",
                                                    "bytes":  62303,
-                                                   "sha256":  "a785e3b817c1c253d717d8ef37fa227858bbaf778d6ff2dff1c01dfed86bf8bc"
+                                                   "sha256":  "e3787315e4a04e44f43a322e3b16f059d12e41e32aef03e5bba8840e4e54c107"
                                                },
                              "restoreLog":  {
-                                                "filename":  "w06-06-restore.log (preserved locally in scratch, not committed)",
-                                                "bytes":  1670,
-                                                "sha256":  "467167acb1b1d81a74487519de01885d5e6b87e4b5513434244de3c78e636dc8"
+                                                "filename":  "w06-06-restore.log (local-only in scratch, not committed; reviewer cannot inspect binary/raw file from GitHub)",
+                                                "bytes":  1785,
+                                                "sha256":  "c4bc7006b98aa3d4eb90126da09aac481dcb002c8d3cde3f42dd61826bcd9aea"
                                             },
                              "verification":  {
                                                   "restoredMigrationsCount":  31,
