@@ -269,7 +269,7 @@ final schoolForms = <SchoolOperation, SchoolForm>{
       ),
     ],
     help:
-        'Ít nhất 8 ký tự, có chữ số và ký tự đặc biệt. Đăng nhập lại sau khi đổi thành công.',
+        'Ít nhất 12 ký tự, có chữ số và ký tự đặc biệt. Đăng nhập lại sau khi đổi thành công.',
   ),
   SchoolOperation.createClass: const SchoolForm(
     SchoolOperation.createClass,

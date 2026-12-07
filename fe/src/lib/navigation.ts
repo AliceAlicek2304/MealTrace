@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { schoolToday } from './schoolTime'
 
-export type Page = 'catalog' | 'sources' | 'menus' | 'parent-menus' | 'photo-review' | 'audit' | 'kitchen' | 'links' | 'accounts' | 'classes' | 'attendance' | 'calendar' | 'portions' | 'absences' | 'meals' | 'reports' | 'profile'
+export type Page = 'catalog' | 'sources' | 'menus' | 'parent-menus' | 'photo-review' | 'audit' | 'kitchen' | 'links' | 'accounts' | 'classes' | 'calendar' | 'portions' | 'absences' | 'meals' | 'reports' | 'profile'
 
 const permissions: Record<Page, string[]> = {
   catalog: ['ADMIN', 'KITCHEN_STAFF'],
@@ -14,7 +14,6 @@ const permissions: Record<Page, string[]> = {
   links: ['ADMIN', 'TEACHER', 'PARENT'],
   accounts: ['ADMIN'],
   classes: ['ADMIN', 'TEACHER'],
-  attendance: ['TEACHER'],
   calendar: ['ADMIN'],
   portions: ['ADMIN', 'TEACHER', 'KITCHEN_STAFF'],
   absences: ['PARENT'],

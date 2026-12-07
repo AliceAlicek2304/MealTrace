@@ -1,13 +1,12 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, ClipboardCheck, Leaf, LogOut, ShieldCheck, UserRound, Users, School, ClipboardList, CalendarOff, Menu } from 'lucide-react'
+import { CalendarDays, Leaf, LogOut, ShieldCheck, UserRound, Users, School, ClipboardList, CalendarOff, Menu } from 'lucide-react'
 import { Modal } from './components/Modal'
 import { api, apiErrorMessage, getAccessToken, setAccessToken } from './lib/api'
 import { canOpenPage, defaultPage, pageFromHash, usePageNavigation } from './lib/navigation'
 import type { CurrentUser, LoginResponse } from './features/access/authApi'
 import { LoginPage } from './features/access/LoginPage'
 import { ProfilePage } from './features/access/ProfilePage'
-import { AttendancePage } from './features/workflow/AttendancePage'
 
 const KitchenWorkspace = lazy(() => import('./features/kitchen/KitchenWorkspace').then(module => ({ default: module.KitchenWorkspace })))
 const KitchenSourcesPage = lazy(() => import('./features/kitchen/KitchenSourcesPage').then(module => ({ default: module.KitchenSourcesPage })))
@@ -41,7 +40,6 @@ const pageLabels: Record<NonNullable<ReturnType<typeof usePageNavigation>[0]>, s
   sources: 'Nguồn nguyên liệu', menus: 'Thực đơn', 'parent-menus': 'Thực đơn của trẻ',
   'photo-review': 'Ảnh minh chứng',
   reports: 'Báo cáo tháng',
-  attendance: 'Điểm danh lớp',
 }
 
 export default function App() {
@@ -55,7 +53,6 @@ export default function App() {
   const [restoreAttempt, setRestoreAttempt] = useState(0)
   const isAdmin = user?.roles.includes('ADMIN') ?? false
   const canRegisterStudents = isAdmin || (user?.roles.includes('TEACHER') ?? false)
-  const isTeacher = user?.roles.includes('TEACHER') ?? false
   const isMealStaff = user?.roles.some(role => mealRoles.has(role)) ?? false
   const canSeePortions = user?.roles.some(role => ['ADMIN', 'TEACHER', 'KITCHEN_STAFF'].includes(role)) ?? false
   const isParent = user?.roles.includes('PARENT') ?? false
@@ -127,7 +124,7 @@ export default function App() {
   if (!user) return <LoginPage onLogin={onLogin} />
   const pageName = page ? pageLabels[page] : pageLabels.profile
 
-  const navProps = { page, isAdmin, isTeacher, canRegisterStudents, canSeePortions, isParent, isMealStaff,
+  const navProps = { page, isAdmin, canRegisterStudents, canSeePortions, isParent, isMealStaff,
     canSeeReports: canOpenPage('reports', user.roles, user.inspectorAccessUntil),
     onNavigate: (nextPage: NonNullable<typeof page>) => { setPage(nextPage); setMenuOpen(false) } }
 
@@ -151,7 +148,6 @@ type NavigationProps = {
   id: string
   page: ReturnType<typeof usePageNavigation>[0]
   isAdmin: boolean
-  isTeacher: boolean
   canRegisterStudents: boolean
   canSeePortions: boolean
   isParent: boolean
@@ -160,11 +156,10 @@ type NavigationProps = {
   onNavigate: (page: NonNullable<ReturnType<typeof usePageNavigation>[0]>) => void
 }
 
-function AppNavigation({ id, page, isAdmin, isTeacher, canRegisterStudents, canSeePortions, isParent, isMealStaff, canSeeReports, onNavigate }: Readonly<NavigationProps>) {
+function AppNavigation({ id, page, isAdmin, canRegisterStudents, canSeePortions, isParent, isMealStaff, canSeeReports, onNavigate }: Readonly<NavigationProps>) {
   const items = [
     { id: 'accounts', label: 'Quản lý tài khoản', icon: Users, visible: isAdmin },
     { id: 'classes', label: 'Lớp và trẻ', icon: School, visible: canRegisterStudents },
-    { id: 'attendance', label: 'Điểm danh lớp', icon: ClipboardCheck, visible: isTeacher },
     { id: 'calendar', label: 'Lịch bữa ăn', icon: CalendarDays, visible: isAdmin },
     { id: 'portions', label: 'Số suất', icon: ClipboardList, visible: canSeePortions },
     { id: 'absences', label: 'Báo vắng', icon: CalendarOff, visible: isParent },
@@ -207,7 +202,6 @@ function PageContent({ page, user, onPasswordChanged }: Readonly<{
     case 'kitchen': return <KitchenSettlementsPage canAcknowledge={!isAdmin && user.roles.includes('KITCHEN_STAFF')} />
     case 'accounts': return <AccountsPage />
     case 'classes': return <ClassesPage isAdmin={isAdmin} />
-    case 'attendance': return <AttendancePage />
     case 'calendar': return <MealCalendarPage />
     case 'portions': return <PortionsPage roles={user.roles} />
     case 'absences': return <AbsencesPage />
