@@ -58,11 +58,6 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
     final roles = widget.auth.user!.roles;
     return <SchoolSection>[
       (
-        operation: SchoolOperation.teacherAttendance,
-        title: 'Điểm danh trẻ',
-        icon: Icons.how_to_reg_outlined,
-      ),
-      (
         operation: SchoolOperation.workflowDays,
         title: 'Sổ suất',
         icon: Icons.restaurant_outlined,
@@ -293,12 +288,6 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
             )
           : section.operation == SchoolOperation.reviewableParentLinks
           ? ParentLinkReviewPage(
-              repository: widget.repository,
-              roles: widget.auth.user!.roles,
-              onUnauthorized: widget.auth.invalidateSession,
-            )
-          : section.operation == SchoolOperation.teacherAttendance
-          ? TeacherAttendancePage(
               repository: widget.repository,
               roles: widget.auth.user!.roles,
               onUnauthorized: widget.auth.invalidateSession,

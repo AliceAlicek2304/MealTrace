@@ -63,6 +63,14 @@ void main() {
                         'days': [
                           {'date': schoolToday()},
                         ],
+                        if (operation == SchoolOperation.teacherAttendance)
+                          'students': [
+                            {
+                              'studentId': schoolId,
+                              'fullName': 'Nguyễn An',
+                              'status': 'UNMARKED',
+                            },
+                          ],
                       },
               ),
               200,
