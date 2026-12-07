@@ -95,6 +95,9 @@ it('submits total batch quantities and preserves the form after a recipe version
   )
   fireEvent.click(screen.getByRole('button', { name: 'Tạo / thêm phiên bản' }))
   const modal = within(screen.getByRole('dialog'))
+  expect(
+    modal.queryByText(/Quy tắc làm tròn|Số chữ số thập phân/),
+  ).toBeNull()
   fireEvent.change(
     modal.getByRole('combobox', { name: 'Thao tác công thức' }),
     { target: { value: 'version' } },
@@ -131,6 +134,7 @@ it('submits total batch quantities and preserves the form after a recipe version
       }),
     ),
   )
+  expect(post.mock.calls[0]?.[1]).not.toHaveProperty('roundingRule')
   await vi.waitFor(() =>
     expect(
       modal.getByRole('button', { name: 'Lưu' }).hasAttribute('disabled'),
