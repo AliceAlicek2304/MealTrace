@@ -11,6 +11,26 @@ import { DetailValues } from '../../components/DetailValues'
 import { FilterPanel } from '../../components/FilterPanel'
 import { QueryState } from '../../components/QueryState'
 
+function normalizeRecipeQuantity(value: string) {
+  const normalizedInput = value.replace(',', '.').replace(/[^\d.]/g, '')
+  if (!normalizedInput) return ''
+
+  const decimalIndex = normalizedInput.indexOf('.')
+  const integerPart =
+    decimalIndex === -1
+      ? normalizedInput
+      : normalizedInput.slice(0, decimalIndex)
+  const decimalPart =
+    decimalIndex === -1
+      ? ''
+      : normalizedInput.slice(decimalIndex + 1).replace(/\./g, '')
+  const normalizedInteger = integerPart.replace(/^0+(?=\d)/, '')
+
+  return decimalIndex === -1
+    ? normalizedInteger
+    : `${normalizedInteger || '0'}.${decimalPart}`
+}
+
 type Ingredient = {
   id: string
   name: string
@@ -34,6 +54,12 @@ type Nutrition = {
   }
   incompleteData?: unknown[]
 }
+type RecipeCatalogItem = {
+  recipeId: string
+  name: string
+  version: number
+  versionId: string
+}
 export function KitchenWorkspace() {
   const [search, setSearch] = useState(''),
     [page, setPage] = useState(1)
@@ -48,7 +74,7 @@ export function KitchenWorkspace() {
         ingredientId: string
         name: string
         unit: string
-        quantity: number
+        quantity: string
         weightBasis: 'gross' | 'edible'
       }[]
     >([])
@@ -63,6 +89,25 @@ export function KitchenWorkspace() {
         await api.get<{ items: Ingredient[]; total: number }>(
           '/kitchen/ingredients',
           { params: { search: pickerTerm, pageSize: 25, page: 1 } },
+        )
+      ).data,
+  })
+  const [recipeSearch, setRecipeSearch] = useState('')
+  const [recipePage, setRecipePage] = useState(1)
+  const recipeSearchTerm = useDebouncedValue(recipeSearch)
+  const recipes = useQuery({
+    queryKey: ['recipe-catalog', recipeSearchTerm, recipePage],
+    queryFn: async () =>
+      (
+        await api.get<{ items: RecipeCatalogItem[]; total: number }>(
+          '/kitchen/recipes',
+          {
+            params: {
+              search: recipeSearchTerm,
+              page: recipePage,
+              pageSize: 25,
+            },
+          },
         )
       ).data,
   })
@@ -86,6 +131,16 @@ export function KitchenWorkspace() {
         return typeof value === 'string' ? value.trim() : ''
       },
       number = (key: string) => Number(text(key))
+    if (
+      edit === 'recipe' &&
+      lines.some((line) => {
+        const quantity = Number(line.quantity)
+        return !line.quantity || !Number.isFinite(quantity) || quantity <= 0
+      })
+    ) {
+      toast.error('Tổng lượng phải lớn hơn 0.', { toasterId: 'edit-modal' })
+      return
+    }
     setBusy(true)
     try {
       if (edit === 'new')
@@ -98,7 +153,7 @@ export function KitchenWorkspace() {
           servingBasis: number('servingBasis'),
           lines: lines.map(({ ingredientId, quantity, unit, weightBasis }) => ({
             ingredientId,
-            quantity,
+            quantity: Number(quantity),
             unit,
             weightBasis,
           })),
@@ -120,6 +175,7 @@ export function KitchenWorkspace() {
         setRecipeId(response.data.recipeId)
         setVersion(response.data.version)
         setNutrition(null)
+        await recipes.refetch()
       } else if (edit)
         await api.post(`/kitchen/ingredients/${edit.id}/ingredient-versions`, {
           validFrom: `${text('validFrom')}:00+07:00`,
@@ -267,7 +323,7 @@ export function KitchenWorkspace() {
                       ingredientId: item.id,
                       name: item.name,
                       unit: item.unit,
-                      quantity: 1,
+                      quantity: '1',
                       weightBasis: 'gross',
                     },
                   ])
@@ -311,15 +367,19 @@ export function KitchenWorkspace() {
                 </span>
                 <input
                   required
-                  type="number"
-                  min="0.001"
-                  step="any"
+                  type="text"
+                  inputMode="decimal"
                   value={line.quantity}
                   onChange={(e) =>
                     setLines(
                       lines.map((x, i) =>
                         i === index
-                          ? { ...x, quantity: Number(e.target.value) }
+                          ? {
+                              ...x,
+                              quantity: normalizeRecipeQuantity(
+                                e.target.value,
+                              ),
+                            }
                           : x,
                       ),
                     )
@@ -459,6 +519,76 @@ export function KitchenWorkspace() {
           >
             Tạo / thêm phiên bản
           </button>
+        </div>
+        <div className="recipe-catalog">
+          <h3>Danh sách mã công thức</h3>
+          <FilterPanel activeCount={recipeSearch ? 1 : 0}>
+            <div className="list-toolbar">
+              <label className="field">
+                <span>Tìm theo tên hoặc mã công thức</span>
+                <input
+                  value={recipeSearch}
+                  onChange={(e) => {
+                    setRecipeSearch(e.target.value)
+                    setRecipePage(1)
+                  }}
+                />
+              </label>
+            </div>
+          </FilterPanel>
+          <QueryState
+            loading={recipes.isPending}
+            error={recipes.isError}
+            loadingMessage="Đang tải danh sách công thức…"
+            errorMessage="Không tải được danh sách công thức."
+            onRetry={() => void recipes.refetch()}
+          >
+            <div className="table-wrap">
+              <ResponsiveTable>
+                <thead>
+                  <tr>
+                    <th>Tên công thức</th>
+                    <th>Mã công thức</th>
+                    <th>Phiên bản</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recipes.data?.items.map((item) => (
+                    <tr key={item.recipeId}>
+                      <td>{item.name}</td>
+                      <td>{item.recipeId}</td>
+                      <td>{item.version}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="button secondary"
+                          aria-label={`Chọn công thức ${item.name}`}
+                          onClick={() => {
+                            setRecipeId(item.recipeId)
+                            setVersion(item.version)
+                            setNutrition(null)
+                          }}
+                        >
+                          Chọn
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </ResponsiveTable>
+              {recipes.data?.items.length === 0 && (
+                <p className="empty-state">Chưa có công thức phù hợp.</p>
+              )}
+            </div>
+          </QueryState>
+          <Pagination
+            page={recipePage}
+            total={recipes.data?.total ?? 0}
+            pageSize={25}
+            busy={recipes.isFetching}
+            onChange={setRecipePage}
+          />
         </div>
         <form
           className="workflow-form"
