@@ -134,6 +134,7 @@ class _RecipePageState extends State<RecipePage> {
       error = null;
     });
   }
+
   Future<void> lookup() async {
     if (busy || !key.currentState!.validate()) return;
     setState(() {
@@ -326,7 +327,8 @@ class _RecipePageState extends State<RecipePage> {
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     TextButton.icon(
-                      onPressed: catalogLoading ||
+                      onPressed:
+                          catalogLoading ||
                               catalogPage * catalogPageSize >= catalogTotal
                           ? null
                           : () => loadRecipes(page: catalogPage + 1),
@@ -650,8 +652,7 @@ class _NutritionMetricGrid extends StatelessWidget {
     builder: (context, constraints) {
       const spacing = 8.0;
       final columns = constraints.maxWidth >= 640 ? 4 : 2;
-      final width =
-          (constraints.maxWidth - spacing * (columns - 1)) / columns;
+      final width = (constraints.maxWidth - spacing * (columns - 1)) / columns;
       return Wrap(
         spacing: spacing,
         runSpacing: spacing,
@@ -753,11 +754,8 @@ class _NutritionLineDetails extends StatelessWidget {
   }
 }
 
-Widget _nutritionInfo(String label, String value) => ListTile(
-  dense: true,
-  title: Text(label),
-  subtitle: Text(value),
-);
+Widget _nutritionInfo(String label, String value) =>
+    ListTile(dense: true, title: Text(label), subtitle: Text(value));
 
 String _missingNutrientLabel(Object? field) => switch (field?.toString()) {
   'energyKcal' => 'năng lượng',
