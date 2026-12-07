@@ -1,9 +1,16 @@
-﻿{
-    "schemaVersion":  "w06-06-evidence-manifest-v1",
+{
+    "schemaVersion":  "w06-06-evidence-manifest-v2",
     "governanceNotice":  "ENGINEERING REHEARSAL ONLY — NOT FORMAL BM04 ACCEPTANCE. Formal BM04 status remains NOT_RUN. Proposed 30-request/p95 NFR-06 protocol still requires reviewer sign-off.",
-    "generatedAtUtc":  "2026-12-06T20:44:28.0169402Z",
-    "baselineSha":  "1e19a2ad906f5b033dd0de44ed36a706d3359302",
+    "generatedAtUtc":  "2026-12-07T02:42:16.0233318Z",
+    "baseMainSha":  "1e19a2ad906f5b033dd0de44ed36a706d3359302",
+    "rehearsalStartHeadSha":  "1f98e53a3214632f6e0c47430a9fa956e2588c04",
     "branch":  "test/w06-06-performance-recovery",
+    "runOwnership":  {
+                         "runId":  "41f7d6c6419942e19f40e93a424888e8",
+                         "markerSchema":  "w06-06-run-owner-v1",
+                         "createdAtUtc":  "2026-12-07T02:41:13.1744563Z",
+                         "isolationGuarantee":  "Fresh non-existent ArtifactDir exclusively created; SQL preflight verified mealtrace_perf_3y + 127.0.0.1 + PG 18 + mealtrace_w0606 + per-run DB comment sentinel; pg_ctl status exit 3 verified on shutdown."
+                     },
     "environment":  {
                         "os":  "Microsoft Windows 11 Pro 10.0.26100",
                         "cpu":  "AMD Ryzen 5 4600H with Radeon Graphics (6 cores / 12 logical)",
@@ -16,16 +23,47 @@
     "migrationParityCheck":  {
                                  "script":  "be/scripts/test-postgres-migrations.ps1",
                                  "status":  "EXECUTED_PASS",
+                                 "verifiedOnBaseMainSha":  "1e19a2ad906f5b033dd0de44ed36a706d3359302",
                                  "freshMigrations":  31,
                                  "upgradePath":  "22 -\u003e 31",
                                  "finalMigration":  "20261205152119_MonthlyReportConcurrencyAndTriggerHardening",
                                  "legacyFixtureRowsPreserved":  6
                              },
+    "safetyHardeningVerification":  {
+                                        "p1_1_artifactDirFailClosed":  {
+                                                                           "status":  "EXECUTED_PASS",
+                                                                           "cases":  [
+                                                                                         "existingNonEmptyDirRejected_sentinelPreserved",
+                                                                                         "existingEmptyDirRejected",
+                                                                                         "filesystemRootRejected",
+                                                                                         "repoRootRejected",
+                                                                                         "repoSubdirRejected",
+                                                                                         "junctionAncestorTraversalRejected"
+                                                                                     ]
+                                                                       },
+                                        "p1_2_sqlPreflightGuard":  {
+                                                                       "status":  "EXECUTED_PASS",
+                                                                       "cases":  [
+                                                                                     "wrongDatabaseRejected_exit3",
+                                                                                     "ipv6NonLoopback127001Rejected_exit3",
+                                                                                     "wrongUserRejected_exit3",
+                                                                                     "wrongRunSentinelRejected_exit3"
+                                                                                 ]
+                                                                   },
+                                        "p1_3_postgresLifecycleCleanup":  {
+                                                                              "status":  "EXECUTED_PASS",
+                                                                              "cases":  [
+                                                                                            "runningDisposableClusterStoppedAndVerifiedStatus3",
+                                                                                            "corruptPostmasterPidProducesObservableNonzeroStopWithoutBlindKill",
+                                                                                            "freshRehearsalCleanupVerifiedPgCtlStatus3"
+                                                                                        ]
+                                                                          }
+                                    },
     "dataset":  {
                     "generationScript":  "be/scripts/w06-06/seed-3year-dataset.sql",
                     "rehearsalHarness":  "be/scripts/w06-06/run-w06-06-rehearsal.ps1",
-                    "seedDurationSec":  14.28,
-                    "databaseSizeBytes":  98612927,
+                    "seedDurationSec":  14.91,
+                    "databaseSizeBytes":  98621119,
                     "totalCountedRows":  343753,
                     "generationParams":  {
                                              "academicYears":  [
@@ -86,839 +124,1000 @@
                                            "MonthlyReportApprovals":  1,
                                            "MonthlyReportRecomputations":  1,
                                            "MonthlyReportInspectorScopes":  1
-                                       }
+                                       },
+                    "baselineDump":  {
+                                         "filename":  "perf-3y-baseline.dump (preserved locally in scratch, not committed)",
+                                         "bytes":  18223228,
+                                         "sha256":  "cbcb1d2461fced1d7888f631e0af51435d0a7b329deb14fbf8b47d06e1c1cb15"
+                                     }
                 },
     "vietnamesePdfEvidence":  {
-                                  "approvedReportId":  "b1decb31-2e27-40ef-8edd-0413e99cc247",
-                                  "approvedHash":  "f62c4ad537a01ab86c7b1a75f4a9da227e2a447dda08c5dd7f5c90fc4d809f1b",
-                                  "recomputedArtifactId":  "b57a6334-01dd-4faa-9925-3e931456f65c",
+                                  "approvedReportId":  "0305ef02-705f-41e1-a8e8-5759432c495a",
+                                  "approvedHash":  "e9b2eeb795c24789a968a5587b3a2dc6cab01bd1256fbff98e26901cc5f61247",
+                                  "recomputedArtifactId":  "736de9ed-5acc-43e0-99b4-9fc167bc0a51",
+                                  "scope":  "2026-10-01..2026-10-31 (Lop Mam 1, 22 school days x 3 meals = 66 servings)",
                                   "inspectorRedactedOk":  true,
                                   "inspectorCacheControl":  "no-store, private",
                                   "inspectorNoSniff":  "nosniff",
+                                  "separatedVerdicts":  {
+                                                            "vietnameseFontAndEncoding":  "AUTHOR-REPORTED EXECUTED_PASS (uncommitted binary PDFs inspected locally by author; not independently inspected by Codex)",
+                                                            "metadataHashesLineageAndComparison":  "EXECUTED_PASS (backed by live API responses, deterministic delta +1958.0 kcal, Inspector redaction headers, and manifest hashes)",
+                                                            "pdfUsabilityAndReadability":  "NEEDS_UX_IMPROVEMENT / NOT_FORMALLY_ACCEPTED (50-page as-approved, 59-page recomputed, no repeated headers/page numbers, mid-block page splits, raw GUIDs, long decimals)"
+                                                        },
                                   "pdfAsApproved":  {
                                                         "filename":  "sample-vn-as-approved.pdf (preserved locally in scratch, not committed)",
-                                                        "bytes":  144127,
+                                                        "bytes":  144131,
                                                         "pages":  50,
-                                                        "sha256":  "fc20c0a085d91fec57f814498dc8b5e8d6825edd957ac96853e9510f47d91997",
-                                                        "visualInspectionStatus":  "EXECUTED_PASS"
+                                                        "embeddedFont":  "NotoSans-Regular (subset)",
+                                                        "sha256":  "1f6dc405fc84c5a819ca00f9c22b78ade73e1a31e6cea71d79520145479ce3f1",
+                                                        "authorVisualInspection":  "AUTHOR-REPORTED EXECUTED_PASS (font/encoding)"
                                                     },
                                   "pdfRecomputed":  {
                                                         "filename":  "sample-vn-recomputed.pdf (preserved locally in scratch, not committed)",
                                                         "bytes":  155866,
                                                         "pages":  59,
-                                                        "sha256":  "c09ae4f4ecdddda932633ca37e6cfa8835f113e2860d40370c6b808e0642d377",
-                                                        "visualInspectionStatus":  "EXECUTED_PASS"
+                                                        "embeddedFont":  "NotoSans-Regular (subset)",
+                                                        "sha256":  "b8ff901aff74a06f588c1500eef8b53ab1464eed9fe1c60b267ca4e5b5ec3ba7",
+                                                        "authorVisualInspection":  "AUTHOR-REPORTED EXECUTED_PASS (font/encoding)"
                                                     },
                                   "csvAsApprovedBytes":  832516,
-                                  "csvAsApprovedSha256":  "cc0298b146f989a1acb6f5ee4aed58d4d01219d7a598bc7c6667ff59dacb9b9a"
+                                  "csvAsApprovedSha256":  "0a2523a5d069275d14365d2acddbb69a920fc5ce0f4bee87fcc322868329d281"
                               },
     "benchmarkMethodology":  {
                                  "concurrency":  1,
                                  "warmupRequests":  3,
                                  "measuredRequests":  30,
                                  "retriesAllowed":  0,
-                                 "writeStrategy":  "Unique clientRequestId UUID per request across disjoint non-overlapping 1-month class scopes",
-                                 "monthlyReportsDelta":  33
+                                 "benchmarkBScope":  "2026-09-01..2026-09-30 (September 2026, Lop Mam 1, Breakfast/Lunch/Snack)",
+                                 "writeStrategy":  "Unique clientRequestId UUID per request across 33 disjoint non-overlapping 1-month class scopes (3 warmup + 30 measured)",
+                                 "governanceNote":  "Proposed 30-request/p95 protocol is NOT yet reviewer-signed-off; engineering rehearsal only."
                              },
     "benchmarks":  {
                        "A_ClassRegisterReadOnly":  {
                                                        "endpoint":  "GET /api/classes/9039f9d3-fecf-5b92-2b86-7666c3d78508/students",
-                                                       "role":  "Teacher",
                                                        "mode":  "READ_ONLY",
+                                                       "role":  "Teacher",
+                                                       "targetMs":  5000,
+                                                       "expectedStatus":  200,
+                                                       "count":  30,
+                                                       "statusCounts":  {
+                                                                            "200":  30
+                                                                        },
+                                                       "failureCount":  0,
+                                                       "minMs":  4.175,
+                                                       "avgMs":  5.325,
+                                                       "p50Ms":  5.172,
+                                                       "p95Ms":  6.669,
+                                                       "maxMs":  7.339,
+                                                       "passP95":  true,
+                                                       "passMax":  true,
                                                        "warmup":  [
                                                                       {
+                                                                          "index":  1,
                                                                           "statusCode":  200,
-                                                                          "durationMs":  43.83,
+                                                                          "durationMs":  43.675,
                                                                           "bodyBytes":  5217
                                                                       },
                                                                       {
+                                                                          "index":  2,
                                                                           "statusCode":  200,
-                                                                          "durationMs":  10.259,
+                                                                          "durationMs":  10.806,
                                                                           "bodyBytes":  5217
                                                                       },
                                                                       {
+                                                                          "index":  3,
                                                                           "statusCode":  200,
-                                                                          "durationMs":  5.325,
+                                                                          "durationMs":  4.624,
                                                                           "bodyBytes":  5217
                                                                       }
                                                                   ],
-                                                       "measured":  {
-                                                                        "expectedStatus":  200,
-                                                                        "targetMs":  5000,
-                                                                        "count":  30,
-                                                                        "failureCount":  0,
-                                                                        "statusCounts":  {
-                                                                                             "200":  30
-                                                                                         },
-                                                                        "minMs":  4.058,
-                                                                        "avgMs":  5.644,
-                                                                        "p50Ms":  5.436,
-                                                                        "p95Ms":  6.936,
-                                                                        "maxMs":  9.939,
-                                                                        "passP95":  true,
-                                                                        "passMax":  true,
-                                                                        "samples":  [
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  6.781,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.419,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.447,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.117,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.326,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.337,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  6.242,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.167,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.665,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  6.236,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.666,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.102,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.212,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  4.885,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.206,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  6.936,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.643,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  6.363,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.478,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.703,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.798,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.534,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.436,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  4.925,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  6.289,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  9.939,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  5.201,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  4.996,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  4.228,
-                                                                                            "bodyBytes":  5217
-                                                                                        },
-                                                                                        {
-                                                                                            "statusCode":  200,
-                                                                                            "durationMs":  4.058,
-                                                                                            "bodyBytes":  5217
-                                                                                        }
-                                                                                    ]
-                                                                    }
+                                                       "measuredSamples":  [
+                                                                               {
+                                                                                   "index":  1,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.178,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  2,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  4.568,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  3,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  4.882,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  4,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  6.104,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  5,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.505,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  6,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.172,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  7,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.104,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  8,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  4.708,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  9,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.097,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  10,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  4.822,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  11,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  4.175,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  12,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.042,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  13,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.427,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  14,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  6.398,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  15,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  4.689,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  16,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  4.975,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  17,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.537,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  18,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  4.443,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  19,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.331,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  20,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  4.679,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  21,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.394,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  22,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  7.339,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  23,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.431,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  24,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.505,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  25,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  4.889,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  26,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.356,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  27,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.15,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  28,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  5.918,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  29,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  6.25,
+                                                                                   "bodyBytes":  5217
+                                                                               },
+                                                                               {
+                                                                                   "index":  30,
+                                                                                   "statusCode":  200,
+                                                                                   "durationMs":  6.669,
+                                                                                   "bodyBytes":  5217
+                                                                               }
+                                                                           ]
                                                    },
                        "A2_MealDayPortionsReadOnly":  {
                                                           "endpoint":  "GET /api/meal-days/212a4df9-4201-c9ef-2fd2-9f51eece391f/portions",
-                                                          "role":  "Teacher",
                                                           "mode":  "READ_ONLY",
+                                                          "role":  "Teacher",
+                                                          "targetMs":  5000,
+                                                          "expectedStatus":  200,
+                                                          "count":  30,
+                                                          "statusCounts":  {
+                                                                               "200":  30
+                                                                           },
+                                                          "failureCount":  0,
+                                                          "minMs":  4.696,
+                                                          "avgMs":  5.488,
+                                                          "p50Ms":  5.419,
+                                                          "p95Ms":  6.682,
+                                                          "maxMs":  6.716,
+                                                          "passP95":  true,
+                                                          "passMax":  true,
                                                           "warmup":  [
                                                                          {
+                                                                             "index":  1,
                                                                              "statusCode":  200,
-                                                                             "durationMs":  49.186,
+                                                                             "durationMs":  51.172,
                                                                              "bodyBytes":  493
                                                                          },
                                                                          {
+                                                                             "index":  2,
                                                                              "statusCode":  200,
-                                                                             "durationMs":  8.031,
+                                                                             "durationMs":  8.129,
                                                                              "bodyBytes":  493
                                                                          },
                                                                          {
+                                                                             "index":  3,
                                                                              "statusCode":  200,
-                                                                             "durationMs":  5.453,
+                                                                             "durationMs":  4.911,
                                                                              "bodyBytes":  493
                                                                          }
                                                                      ],
-                                                          "measured":  {
-                                                                           "expectedStatus":  200,
-                                                                           "targetMs":  5000,
-                                                                           "count":  30,
-                                                                           "failureCount":  0,
-                                                                           "statusCounts":  {
-                                                                                                "200":  30
-                                                                                            },
-                                                                           "minMs":  5.229,
-                                                                           "avgMs":  5.712,
-                                                                           "p50Ms":  5.638,
-                                                                           "p95Ms":  6.571,
-                                                                           "maxMs":  6.704,
-                                                                           "passP95":  true,
-                                                                           "passMax":  true,
-                                                                           "samples":  [
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.481,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.489,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.61,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.25,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.739,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.243,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  6.058,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.848,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.452,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  6.251,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.759,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.435,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  6.203,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  6.571,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.66,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.443,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  6.704,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.952,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.469,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  6.044,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.348,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.683,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.584,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.464,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.229,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.639,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.733,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.638,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  5.394,
-                                                                                               "bodyBytes":  493
-                                                                                           },
-                                                                                           {
-                                                                                               "statusCode":  200,
-                                                                                               "durationMs":  6.001,
-                                                                                               "bodyBytes":  493
-                                                                                           }
-                                                                                       ]
-                                                                       }
+                                                          "measuredSamples":  [
+                                                                                  {
+                                                                                      "index":  1,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  4.862,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  2,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.021,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  3,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  4.972,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  4,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.428,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  5,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.681,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  6,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.589,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  7,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.22,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  8,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.472,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  9,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.66,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  10,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.641,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  11,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.054,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  12,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.281,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  13,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.771,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  14,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.333,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  15,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  6.716,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  16,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  6.682,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  17,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  6.111,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  18,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.66,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  19,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.472,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  20,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.61,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  21,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.864,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  22,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.419,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  23,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  4.696,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  24,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.034,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  25,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.263,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  26,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.336,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  27,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  4.832,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  28,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  6.383,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  29,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.173,
+                                                                                      "bodyBytes":  493
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  30,
+                                                                                      "statusCode":  200,
+                                                                                      "durationMs":  5.405,
+                                                                                      "bodyBytes":  493
+                                                                                  }
+                                                                              ]
                                                       },
                        "B_MonthlyReportPreviewReadOnly":  {
                                                               "endpoint":  "POST /api/report-drafts/preview",
-                                                              "role":  "Admin",
                                                               "mode":  "READ_ONLY",
+                                                              "role":  "Admin",
+                                                              "targetMs":  10000,
+                                                              "expectedStatus":  200,
+                                                              "count":  30,
+                                                              "statusCounts":  {
+                                                                                   "200":  30
+                                                                               },
+                                                              "failureCount":  0,
+                                                              "minMs":  32.792,
+                                                              "avgMs":  43.984,
+                                                              "p50Ms":  39.212,
+                                                              "p95Ms":  59.433,
+                                                              "maxMs":  62.054,
+                                                              "passP95":  true,
+                                                              "passMax":  true,
                                                               "warmup":  [
                                                                              {
+                                                                                 "index":  1,
                                                                                  "statusCode":  200,
-                                                                                 "durationMs":  46.269,
+                                                                                 "durationMs":  56.215,
                                                                                  "bodyBytes":  813502
                                                                              },
                                                                              {
+                                                                                 "index":  2,
                                                                                  "statusCode":  200,
-                                                                                 "durationMs":  53.092,
+                                                                                 "durationMs":  48.07,
                                                                                  "bodyBytes":  813502
                                                                              },
                                                                              {
+                                                                                 "index":  3,
                                                                                  "statusCode":  200,
-                                                                                 "durationMs":  49.546,
+                                                                                 "durationMs":  49.022,
                                                                                  "bodyBytes":  813502
                                                                              }
                                                                          ],
-                                                              "measured":  {
-                                                                               "expectedStatus":  200,
-                                                                               "targetMs":  10000,
-                                                                               "count":  30,
-                                                                               "failureCount":  0,
-                                                                               "statusCounts":  {
-                                                                                                    "200":  30
-                                                                                                },
-                                                                               "minMs":  34.464,
-                                                                               "avgMs":  43.411,
-                                                                               "p50Ms":  37.593,
-                                                                               "p95Ms":  57.428,
-                                                                               "maxMs":  71.409,
-                                                                               "passP95":  true,
-                                                                               "passMax":  true,
-                                                                               "samples":  [
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  37.591,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  55.402,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  56.246,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  38.282,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  39.727,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  35.316,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  50.963,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  36.274,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  35.408,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  49.806,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  37.441,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  35.722,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  36.325,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  52.689,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  36.313,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  57.428,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  36.425,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  48.098,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  39.117,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  37.149,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  71.409,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  35.291,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  34.652,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  35.277,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  56.044,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  37.593,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  52.326,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  38.323,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  55.215,
-                                                                                                   "bodyBytes":  813502
-                                                                                               },
-                                                                                               {
-                                                                                                   "statusCode":  200,
-                                                                                                   "durationMs":  34.464,
-                                                                                                   "bodyBytes":  813502
-                                                                                               }
-                                                                                           ]
-                                                                           }
+                                                              "measuredSamples":  [
+                                                                                      {
+                                                                                          "index":  1,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  35.131,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  2,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  38.96,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  3,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  54.454,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  4,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  37.674,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  5,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  59.433,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  6,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  38.196,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  7,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  54.909,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  8,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  35.559,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  9,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  39.212,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  10,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  47.197,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  11,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  46.905,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  12,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  43.625,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  13,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  46.595,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  14,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  57.549,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  15,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  62.054,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  16,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  43.335,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  17,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  54.576,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  18,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  37.805,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  19,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  36.791,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  20,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  35.373,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  21,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  56.853,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  22,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  34.892,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  23,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  33.743,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  24,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  46.96,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  25,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  34.229,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  26,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  35.474,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  27,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  36.675,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  28,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  51.872,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  29,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  32.792,
+                                                                                          "bodyBytes":  813502
+                                                                                      },
+                                                                                      {
+                                                                                          "index":  30,
+                                                                                          "statusCode":  200,
+                                                                                          "durationMs":  50.697,
+                                                                                          "bodyBytes":  813502
+                                                                                      }
+                                                                                  ],
+                                                              "scope":  "2026-09-01..2026-09-30 (September 2026, Lop Mam 1, Breakfast/Lunch/Snack)"
                                                           },
                        "C_MonthlyReportDraftWrite":  {
                                                          "endpoint":  "POST /api/admin/reports/drafts",
-                                                         "role":  "Admin",
                                                          "mode":  "WRITE_UNIQUE_CLIENT_REQUEST_ID",
+                                                         "role":  "Admin",
+                                                         "targetMs":  10000,
+                                                         "expectedStatus":  201,
+                                                         "count":  30,
+                                                         "statusCounts":  {
+                                                                              "201":  30
+                                                                          },
+                                                         "failureCount":  0,
+                                                         "minMs":  62.759,
+                                                         "avgMs":  73.11,
+                                                         "p50Ms":  70.898,
+                                                         "p95Ms":  93.632,
+                                                         "maxMs":  104.84,
+                                                         "passP95":  true,
+                                                         "passMax":  true,
                                                          "warmup":  [
                                                                         {
+                                                                            "index":  1,
                                                                             "statusCode":  201,
-                                                                            "durationMs":  94.27,
+                                                                            "durationMs":  112.114,
                                                                             "bodyBytes":  960394
                                                                         },
                                                                         {
+                                                                            "index":  2,
                                                                             "statusCode":  201,
-                                                                            "durationMs":  98.252,
+                                                                            "durationMs":  68.939,
                                                                             "bodyBytes":  960394
                                                                         },
                                                                         {
+                                                                            "index":  3,
                                                                             "statusCode":  201,
-                                                                            "durationMs":  79.996,
+                                                                            "durationMs":  73.639,
                                                                             "bodyBytes":  960394
                                                                         }
                                                                     ],
-                                                         "measured":  {
-                                                                          "expectedStatus":  201,
-                                                                          "targetMs":  10000,
-                                                                          "count":  30,
-                                                                          "failureCount":  0,
-                                                                          "statusCounts":  {
-                                                                                               "201":  30
-                                                                                           },
-                                                                          "minMs":  60.575,
-                                                                          "avgMs":  73.959,
-                                                                          "p50Ms":  71.808,
-                                                                          "p95Ms":  95.532,
-                                                                          "maxMs":  106.135,
-                                                                          "passP95":  true,
-                                                                          "passMax":  true,
-                                                                          "samples":  [
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  77.07,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  106.135,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  71.322,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  75.57,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  68.332,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  82.411,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  71.808,
-                                                                                              "bodyBytes":  1035458
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  72.304,
-                                                                                              "bodyBytes":  1035458
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  95.532,
-                                                                                              "bodyBytes":  1035458
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  81.919,
-                                                                                              "bodyBytes":  1035458
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  68.674,
-                                                                                              "bodyBytes":  1035458
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  66.439,
-                                                                                              "bodyBytes":  1035458
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  75.501,
-                                                                                              "bodyBytes":  1035458
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  65.69,
-                                                                                              "bodyBytes":  1035458
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  85.255,
-                                                                                              "bodyBytes":  1035458
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  80.041,
-                                                                                              "bodyBytes":  960393
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  74.838,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  79.764,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  60.575,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  67.251,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  66.251,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  61.226,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  61.987,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  71.489,
-                                                                                              "bodyBytes":  960394
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  61.94,
-                                                                                              "bodyBytes":  990492
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  61.749,
-                                                                                              "bodyBytes":  990492
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  63.529,
-                                                                                              "bodyBytes":  990491
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  83.802,
-                                                                                              "bodyBytes":  990492
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  82.314,
-                                                                                              "bodyBytes":  990492
-                                                                                          },
-                                                                                          {
-                                                                                              "statusCode":  201,
-                                                                                              "durationMs":  78.066,
-                                                                                              "bodyBytes":  990492
-                                                                                          }
-                                                                                      ]
-                                                                      }
+                                                         "measuredSamples":  [
+                                                                                 {
+                                                                                     "index":  1,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  80.994,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  2,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  78.438,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  3,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  80.068,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  4,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  64.113,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  5,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  74.788,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  6,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  63.164,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  7,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  70.898,
+                                                                                     "bodyBytes":  1035458
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  8,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  83.156,
+                                                                                     "bodyBytes":  1035458
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  9,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  70.986,
+                                                                                     "bodyBytes":  1035458
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  10,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  74.156,
+                                                                                     "bodyBytes":  1035458
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  11,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  67.721,
+                                                                                     "bodyBytes":  1035458
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  12,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  93.632,
+                                                                                     "bodyBytes":  1035458
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  13,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  65.438,
+                                                                                     "bodyBytes":  1035457
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  14,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  66.661,
+                                                                                     "bodyBytes":  1035458
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  15,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  79.136,
+                                                                                     "bodyBytes":  1035458
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  16,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  62.845,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  17,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  66.063,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  18,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  74.652,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  19,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  67.344,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  20,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  64.648,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  21,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  62.759,
+                                                                                     "bodyBytes":  960393
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  22,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  62.845,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  23,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  64.995,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  24,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  79.194,
+                                                                                     "bodyBytes":  960394
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  25,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  104.84,
+                                                                                     "bodyBytes":  990492
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  26,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  70.161,
+                                                                                     "bodyBytes":  990492
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  27,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  79.356,
+                                                                                     "bodyBytes":  990492
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  28,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  78.61,
+                                                                                     "bodyBytes":  990491
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  29,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  76.388,
+                                                                                     "bodyBytes":  990492
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  30,
+                                                                                     "statusCode":  201,
+                                                                                     "durationMs":  65.261,
+                                                                                     "bodyBytes":  990492
+                                                                                 }
+                                                                             ],
+                                                         "draftRowGrowth":  33
                                                      }
                    },
-    "backupRestore":  {
-                          "recoveryPointMethod":  "Write-quiesced primary MealTrace.Api host stopped before paired pg_dump -Fc and Compress-Archive of LocalPhotoStorage",
-                          "restoredToSeparateTarget":  "mealtrace_restore_verify + isolated photos-restored directory (dropped/removed after verification)",
-                          "baselineDumpSha256":  "143bbe49222d6b85333d9e60446e25178e4a3b2ecaf7676a043f2b03fbfc3292",
-                          "quiescedDumpSha256":  "ea9f536f0c8793d1b78bfd33e7778f7769ca967162e6abdaa29196ef6956a69d",
-                          "quiescedPhotosZipSha256":  "5998898bd3aee93baab5107c7152252e5a0eb921f142619d433401abc67b4b19",
-                          "approvedPhotoId":  "e8131290-378f-4091-bbc5-81996f02bef3",
-                          "approvedPhotoSha256":  "289c7e8a2a900cdfb5c3f68e556bfaec7bebbc522fcfc9f89dc6042dc2821a23",
-                          "checks":  {
-                                         "restoredMigrationsCount":  31,
-                                         "migrationsPass":  true,
-                                         "approvedHashMatch":  true,
-                                         "csvExportStatus":  200,
-                                         "csvSha256Match":  true,
-                                         "pdfAsApprovedStatus":  200,
-                                         "pdfRecomputedStatus":  200,
-                                         "parentPAApprovedStatus":  200,
-                                         "parentPAPhotoShaMatch":  true,
-                                         "adminAApprovedStatus":  200,
-                                         "adminAPhotoShaMatch":  true,
-                                         "parentPXDeniedStatus":  403,
-                                         "anonymousDeniedStatus":  401,
-                                         "pendingDeniedParentStatus":  403,
-                                         "rejectedDeniedParentStatus":  403,
-                                         "dbPhotoRowCount":  6,
-                                         "diskPhotoFileCount":  6,
-                                         "dbRowsMissingOnDiskCount":  0,
-                                         "diskFilesMissingInDbCount":  0,
-                                         "allChecksPassed":  true
-                                     },
-                          "quiescedDumpBytes":  21881015,
-                          "quiescedPhotosZipBytes":  62303
-                      },
-    "notRunOrBlocked":  [
-                            "Formal BM04 acceptance on Staging/Golden with frozen RC SHA (NOT_RUN)",
-                            "Reviewer sign-off on proposed NFR-06 30-request/p95 methodology (BLOCKED)",
-                            "Production-grade Staging/Supabase backup/restore rehearsal against Staging infrastructure (BLOCKED — awaiting dedicated non-shared Staging target)",
-                            "Multi-user concurrent load testing (concurrency \u003e 1) and browser/mobile E2E latency measurement (NOT_RUN)"
-                        ]
+    "backupAndRestore":  {
+                             "isolationTarget":  "Different disposable database mealtrace_restore_verify + different photo root photos-restored (cleaned up after verification)",
+                             "quiescedDump":  {
+                                                  "filename":  "rehearsal-backup.dump (preserved locally in scratch, not committed)",
+                                                  "bytes":  21881234,
+                                                  "sha256":  "c5d14ca7ba2c0d2fc6a06e21ec24b1ec1811f9a7d98bddd3b3cbf9af9685ab26"
+                                              },
+                             "photosArchive":  {
+                                                   "filename":  "rehearsal-photos-backup.zip (preserved locally in scratch, not committed)",
+                                                   "bytes":  62303,
+                                                   "sha256":  "a785e3b817c1c253d717d8ef37fa227858bbaf778d6ff2dff1c01dfed86bf8bc"
+                                               },
+                             "restoreLog":  {
+                                                "filename":  "w06-06-restore.log (preserved locally in scratch, not committed)",
+                                                "bytes":  1670,
+                                                "sha256":  "467167acb1b1d81a74487519de01885d5e6b87e4b5513434244de3c78e636dc8"
+                                            },
+                             "verification":  {
+                                                  "restoredMigrationsCount":  31,
+                                                  "migrationsPass":  true,
+                                                  "approvedHashMatch":  true,
+                                                  "csvExportStatus":  200,
+                                                  "csvSha256Match":  true,
+                                                  "pdfAsApprovedStatus":  200,
+                                                  "pdfRecomputedStatus":  200,
+                                                  "parentPAApprovedStatus":  200,
+                                                  "parentPAPhotoShaMatch":  true,
+                                                  "adminAApprovedStatus":  200,
+                                                  "adminAPhotoShaMatch":  true,
+                                                  "parentPXDeniedStatus":  403,
+                                                  "anonymousDeniedStatus":  401,
+                                                  "pendingDeniedParentStatus":  403,
+                                                  "rejectedDeniedParentStatus":  403,
+                                                  "dbPhotoRowCount":  6,
+                                                  "diskPhotoFileCount":  6,
+                                                  "dbRowsMissingOnDiskCount":  0,
+                                                  "diskFilesMissingInDbCount":  0,
+                                                  "assertionCount":  16,
+                                                  "passedAssertionCount":  16,
+                                                  "assertions":  {
+                                                                     "01_migrationsCountEquals31":  true,
+                                                                     "02_approvedHashMatchesPreBackup":  true,
+                                                                     "03_csvExportStatus200":  true,
+                                                                     "04_csvExportSha256MatchesPreBackup":  true,
+                                                                     "05_pdfAsApprovedStatus200":  true,
+                                                                     "06_pdfRecomputedStatus200":  true,
+                                                                     "07_parentPAApprovedPhotoStatus200":  true,
+                                                                     "08_parentPAApprovedPhotoSha256Match":  true,
+                                                                     "09_adminAApprovedPhotoStatus200":  true,
+                                                                     "10_adminAApprovedPhotoSha256Match":  true,
+                                                                     "11_parentPXDeniedStatus403":  true,
+                                                                     "12_anonymousDeniedStatus401":  true,
+                                                                     "13_pendingPhotoDeniedParentStatus403":  true,
+                                                                     "14_rejectedPhotoDeniedParentStatus403":  true,
+                                                                     "15_dbRowsMissingOnDiskEquals0":  true,
+                                                                     "16_diskFilesMissingInDbEquals0":  true
+                                                                 },
+                                                  "allChecksPassed":  true
+                                              }
+                         }
 }

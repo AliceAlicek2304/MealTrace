@@ -3,9 +3,71 @@
 -- Expects psql variables:
 --   :password_hash  (ASP.NET Core Identity v3 PBKDF2-HMAC-SHA512 hash generated at runtime)
 --   :grant_expires  (YYYY-MM-DD >= SchoolTime.Today + 30 days)
+--   :run_sentinel   (per-run 32-char hex token stamped on COMMENT ON DATABASE mealtrace_perf_3y)
 -- Deterministic UUIDs via md5('mt3y:<namespace>:<key>')::uuid guarantee zero collisions and valid FKs.
 
+\set ON_ERROR_STOP on
+
 BEGIN;
+
+-- =============================================================================
+-- 0. HARD SQL PREFLIGHT GUARD (FAIL-CLOSED BEFORE ANY DATA MUTATION)
+-- =============================================================================
+SELECT set_config('mealtrace.expected_run_sentinel', :'run_sentinel', true);
+
+DO $$
+DECLARE
+    v_db            text := current_database();
+    v_user          text := current_user;
+    v_server_addr   inet := inet_server_addr();
+    v_version_num   int  := current_setting('server_version_num')::int;
+    v_sentinel_arg  text := current_setting('mealtrace.expected_run_sentinel', true);
+    v_db_comment    text;
+    v_expected_cmt  text;
+BEGIN
+    IF v_db IS DISTINCT FROM 'mealtrace_perf_3y' THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P0001',
+            MESSAGE = format('W06-06 PREFLIGHT ABORT: Refusing to seed database "%s". Only dedicated rehearsal database "mealtrace_perf_3y" is allowed.', COALESCE(v_db, '<null>'));
+    END IF;
+
+    IF v_server_addr IS NULL OR host(v_server_addr) IS DISTINCT FROM '127.0.0.1' THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P0001',
+            MESSAGE = format('W06-06 PREFLIGHT ABORT: Refusing non-loopback or socket connection (inet_server_addr=%s). Direct TCP connection to 127.0.0.1 is required.', COALESCE(host(v_server_addr), '<null/socket>'));
+    END IF;
+
+    IF v_version_num < 180000 OR v_version_num >= 190000 THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P0001',
+            MESSAGE = format('W06-06 PREFLIGHT ABORT: Refusing PostgreSQL server_version_num=%s. PostgreSQL major version 18 (180000..189999) is required.', v_version_num);
+    END IF;
+
+    IF v_user IS DISTINCT FROM 'mealtrace_w0606' THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P0001',
+            MESSAGE = format('W06-06 PREFLIGHT ABORT: Refusing database user "%s". Dedicated rehearsal user "mealtrace_w0606" is required.', COALESCE(v_user, '<null>'));
+    END IF;
+
+    IF v_sentinel_arg IS NULL OR length(trim(v_sentinel_arg)) < 16 OR v_sentinel_arg LIKE '%:%' THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P0001',
+            MESSAGE = 'W06-06 PREFLIGHT ABORT: Missing or invalid per-run sentinel (:run_sentinel must be a >=16-char token without colons).';
+    END IF;
+
+    SELECT pg_catalog.shobj_description(d.oid, 'pg_database')
+      INTO v_db_comment
+      FROM pg_catalog.pg_database d
+     WHERE d.datname = v_db;
+
+    v_expected_cmt := 'mealtrace:w06-06:rehearsal:sentinel=' || v_sentinel_arg;
+    IF v_db_comment IS DISTINCT FROM v_expected_cmt THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P0001',
+            MESSAGE = format('W06-06 PREFLIGHT ABORT: Database ownership sentinel mismatch on "%s". Expected "%s", found "%s".', v_db, v_expected_cmt, COALESCE(v_db_comment, '<none>'));
+    END IF;
+END
+$$;
 
 -- 1. Academic Years (3 years: 2024-2025, 2025-2026, 2026-2027)
 INSERT INTO "AcademicYears" ("Code", "StartDate", "EndDate") VALUES

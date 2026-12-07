@@ -15,9 +15,220 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Net.Http
 Add-Type -AssemblyName System.Drawing
 
-$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
-New-Item -ItemType Directory -Path $ArtifactDir -Force | Out-Null
-$ArtifactDir = (Resolve-Path -LiteralPath $ArtifactDir).Path
+function Normalize-DirectoryPath {
+    param([Parameter(Mandatory)][string]$PathValue)
+    if ([string]::IsNullOrWhiteSpace($PathValue)) {
+        throw "Path cannot be null or whitespace."
+    }
+    if ($PathValue.StartsWith('\\')) {
+        throw "Refusing UNC or device path: '$PathValue'."
+    }
+    $full = [IO.Path]::GetFullPath($PathValue)
+    $root = [IO.Path]::GetPathRoot($full)
+    if ($full.Length -gt $root.Length) {
+        $full = $full.TrimEnd('\', '/')
+    }
+    return $full
+}
+
+function Test-HasReparsePointInPath {
+    param([Parameter(Mandatory)][string]$FullPath)
+    $root = [IO.Path]::GetPathRoot($FullPath)
+    $rel = $FullPath.Substring($root.Length).Trim('\', '/')
+    if ([string]::IsNullOrEmpty($rel)) { return $false }
+    $cur = $root.TrimEnd('\', '/')
+    foreach ($seg in ($rel -split '[\\/]+')) {
+        if ([string]::IsNullOrEmpty($seg)) { continue }
+        $cur = "$cur\$seg"
+        if (Test-Path -LiteralPath $cur) {
+            $attrs = [IO.File]::GetAttributes($cur)
+            if (($attrs -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
+function Test-SubtreeHasReparsePoint {
+    param([Parameter(Mandatory)][string]$DirectoryPath)
+    if (-not (Test-Path -LiteralPath $DirectoryPath)) { return $false }
+    if (Test-HasReparsePointInPath -FullPath $DirectoryPath) { return $true }
+    $items = Get-ChildItem -LiteralPath $DirectoryPath -Recurse -Force -ErrorAction Stop
+    foreach ($item in $items) {
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Test-IsSameOrDescendantPath {
+    param([string]$Candidate, [string]$Base)
+    $c = $Candidate.TrimEnd('\', '/')
+    $b = $Base.TrimEnd('\', '/')
+    if ([string]::Equals($c, $b, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    return $c.StartsWith($b + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Initialize-RunOwnedArtifactDir {
+    param([string]$RawArtifactDir, [string]$NormalizedRepoRoot)
+    $norm = Normalize-DirectoryPath -PathValue $RawArtifactDir
+    $fsRoot = [IO.Path]::GetPathRoot($norm).TrimEnd('\', '/')
+    if ([string]::Equals($norm.TrimEnd('\', '/'), $fsRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing ArtifactDir at filesystem root: '$norm'."
+    }
+    if ((Test-IsSameOrDescendantPath -Candidate $norm -Base $NormalizedRepoRoot) -or
+        (Test-IsSameOrDescendantPath -Candidate $NormalizedRepoRoot -Base $norm)) {
+        throw "Refusing ArtifactDir overlapping repository/worktree '$NormalizedRepoRoot': '$norm'."
+    }
+    $protectedRoots = @(
+        (Normalize-DirectoryPath ([IO.Path]::GetTempPath())),
+        $(if ($env:SystemRoot) { Normalize-DirectoryPath $env:SystemRoot } else { $null }),
+        $(if ($env:USERPROFILE) { Normalize-DirectoryPath $env:USERPROFILE } else { $null }),
+        $(if ($env:ProgramFiles) { Normalize-DirectoryPath $env:ProgramFiles } else { $null })
+    ) | Where-Object { $_ }
+    foreach ($pr in $protectedRoots) {
+        if ([string]::Equals($norm, $pr, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Refusing ArtifactDir at protected system/temp root: '$norm'."
+        }
+    }
+    if (Test-Path -LiteralPath $norm) {
+        throw "ArtifactDir already exists ('$norm'). A fresh dedicated non-existent directory is required for every run; aborting without modifying existing files."
+    }
+    $parent = Split-Path -Parent $norm
+    if ([string]::IsNullOrWhiteSpace($parent)) {
+        throw "Refusing ArtifactDir without a valid parent directory: '$norm'."
+    }
+    if (Test-HasReparsePointInPath -FullPath $parent) {
+        throw "Refusing ArtifactDir with symlink/junction/reparse-point in ancestor path: '$parent'."
+    }
+    if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
+        New-Item -ItemType Directory -Path $parent -ErrorAction Stop | Out-Null
+    }
+    if (Test-HasReparsePointInPath -FullPath $parent) {
+        throw "Refusing ArtifactDir with symlink/junction/reparse-point in parent path: '$parent'."
+    }
+    New-Item -ItemType Directory -Path $norm -ErrorAction Stop | Out-Null
+    if (Test-HasReparsePointInPath -FullPath $norm) {
+        throw "Created ArtifactDir resolved through an unexpected reparse point: '$norm'."
+    }
+    $runId = [Guid]::NewGuid().ToString('N')
+    $markerPath = Join-Path $norm '.w06-06-run-owner.json'
+    $markerObj = [ordered]@{
+        schemaVersion = 'w06-06-run-owner-v1'
+        runId         = $runId
+        pid           = $PID
+        createdAtUtc  = (Get-Date).ToUniversalTime().ToString('O')
+        rootPath      = $norm
+    }
+    $markerJson = $markerObj | ConvertTo-Json -Depth 4
+    $fs = [IO.File]::Open($markerPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($markerJson)
+        $fs.Write($bytes, 0, $bytes.Length)
+    }
+    finally { $fs.Dispose() }
+    return @{ Path = $norm; RunId = $runId; MarkerPath = $markerPath }
+}
+
+function Assert-RunOwnedChildPath {
+    param(
+        [Parameter(Mandatory)][string]$TargetPath,
+        [Parameter(Mandatory)][string]$OwnedRoot,
+        [Parameter(Mandatory)][string]$ExpectedRunId,
+        [switch]$MustNotExist,
+        [switch]$MustExist,
+        [switch]$CheckSubtreeReparsePoints
+    )
+    $normRoot = Normalize-DirectoryPath -PathValue $OwnedRoot
+    $normTarget = Normalize-DirectoryPath -PathValue $TargetPath
+    if ([string]::Equals($normTarget, $normRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing operation directly on ArtifactDir root '$normRoot'."
+    }
+    if (-not $normTarget.StartsWith($normRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing path outside run-owned ArtifactDir '$normRoot': '$normTarget'."
+    }
+    $markerPath = Join-Path $normRoot '.w06-06-run-owner.json'
+    if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
+        throw "Missing run-ownership marker at '$markerPath'; aborting."
+    }
+    if (Test-HasReparsePointInPath -FullPath $markerPath) {
+        throw "Ownership marker path contains a reparse point: '$markerPath'; aborting."
+    }
+    $marker = Get-Content -LiteralPath $markerPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($marker.runId -ne $ExpectedRunId -or -not [string]::Equals($marker.rootPath, $normRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Run-ownership marker mismatch at '$markerPath'; aborting."
+    }
+    if (Test-HasReparsePointInPath -FullPath $normTarget) {
+        throw "Refusing target path with symlink/junction/reparse-point: '$normTarget'."
+    }
+    if ($MustNotExist -and (Test-Path -LiteralPath $normTarget)) {
+        throw "Target path already exists and will not be overwritten: '$normTarget'."
+    }
+    if ($MustExist -and -not (Test-Path -LiteralPath $normTarget)) {
+        throw "Expected run-owned target path does not exist: '$normTarget'."
+    }
+    if ($CheckSubtreeReparsePoints -and (Test-Path -LiteralPath $normTarget -PathType Container)) {
+        if (Test-SubtreeHasReparsePoint -DirectoryPath $normTarget) {
+            throw "Refusing recursive operation on directory containing symlink/junction/reparse-point: '$normTarget'."
+        }
+    }
+    return $normTarget
+}
+
+function Get-PgClusterStatus {
+    param([string]$PgCtlExe, [string]$PgDataDir)
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & $PgCtlExe -D $PgDataDir status 2>&1
+        $code = $LASTEXITCODE
+        return @{ ExitCode = $code; Output = (($out | ForEach-Object { "$_" }) -join "`n").Trim() }
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
+function Stop-RunOwnedPgCluster {
+    param([string]$PgCtlExe, [string]$PgDataDir, [string]$OwnedRoot, [string]$ExpectedRunId)
+    if (-not (Test-Path -LiteralPath $PgDataDir)) {
+        return @{ WasRunning = $false; Stopped = $true; Message = 'PGDATA directory not present.' }
+    }
+    Assert-RunOwnedChildPath -TargetPath $PgDataDir -OwnedRoot $OwnedRoot -ExpectedRunId $ExpectedRunId -MustExist | Out-Null
+    $stBefore = Get-PgClusterStatus -PgCtlExe $PgCtlExe -PgDataDir $PgDataDir
+    $pidFile = Join-Path $PgDataDir 'postmaster.pid'
+    if ($stBefore.ExitCode -eq 3 -and -not (Test-Path -LiteralPath $pidFile)) {
+        return @{ WasRunning = $false; Stopped = $true; Message = 'Cluster already stopped.' }
+    }
+    if ($stBefore.ExitCode -eq 4 -and -not (Test-Path -LiteralPath $pidFile)) {
+        return @{ WasRunning = $false; Stopped = $true; Message = 'PGDATA not initialized to a runnable cluster.' }
+    }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $stopOut = & $PgCtlExe -D $PgDataDir -m fast -w -t 30 stop 2>&1
+        $stopCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+    $stAfter = Get-PgClusterStatus -PgCtlExe $PgCtlExe -PgDataDir $PgDataDir
+    if ($stopCode -ne 0 -or $stAfter.ExitCode -ne 3) {
+        $stopText = (($stopOut | ForEach-Object { "$_" }) -join "`n").Trim()
+        throw "Failed to stop run-owned PostgreSQL cluster at '$PgDataDir' (stopExit=$stopCode, postStatusExit=$($stAfter.ExitCode)). stopOut=[$stopText] postStatus=[$($stAfter.Output)]"
+    }
+    return @{ WasRunning = $true; Stopped = $true; Message = 'Cluster stopped and verified via pg_ctl status (exit 3).' }
+}
+
+$RepoRoot = Normalize-DirectoryPath -PathValue ((Resolve-Path -LiteralPath $RepoRoot).Path)
+$artifactCtx = Initialize-RunOwnedArtifactDir -RawArtifactDir $ArtifactDir -NormalizedRepoRoot $RepoRoot
+$ArtifactDir = $artifactCtx.Path
+$runId = $artifactCtx.RunId
+$tmpSqlDir = Join-Path $ArtifactDir 'tmp-sql'
+Assert-RunOwnedChildPath -TargetPath $tmpSqlDir -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustNotExist | Out-Null
+New-Item -ItemType Directory -Path $tmpSqlDir -ErrorAction Stop | Out-Null
 
 $pg = @{}
 foreach ($name in 'initdb', 'pg_ctl', 'psql', 'pg_dump', 'pg_restore', 'createdb', 'dropdb') {
@@ -34,7 +245,7 @@ function Invoke-Checked {
 
 function Invoke-Psql {
     param([string]$Conn, [string]$Sql)
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("mt-psql-" + [Guid]::NewGuid().ToString('N') + '.sql')
+    $tmp = Join-Path $tmpSqlDir ("mt-psql-" + [Guid]::NewGuid().ToString('N') + '.sql')
     try {
         [IO.File]::WriteAllText($tmp, $Sql, (New-Object System.Text.UTF8Encoding($false)))
         $out = & $pg.psql -X -w -At -v ON_ERROR_STOP=1 --dbname $Conn -f $tmp
@@ -44,7 +255,10 @@ function Invoke-Psql {
         return $out
     }
     finally {
-        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+        if (Test-Path -LiteralPath $tmp) {
+            Assert-RunOwnedChildPath -TargetPath $tmp -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustExist | Out-Null
+            Remove-Item -LiteralPath $tmp -ErrorAction Stop
+        }
     }
 }
 
@@ -280,7 +494,10 @@ $gitSha = (& git -C $RepoRoot rev-parse HEAD).Trim()
 $pgData = Join-Path $ArtifactDir 'pgdata'
 $photosPrimary = Join-Path $ArtifactDir 'photos-primary'
 $photosRestored = Join-Path $ArtifactDir 'photos-restored'
-New-Item -ItemType Directory -Path $photosPrimary -Force | Out-Null
+Assert-RunOwnedChildPath -TargetPath $pgData -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustNotExist | Out-Null
+Assert-RunOwnedChildPath -TargetPath $photosPrimary -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustNotExist | Out-Null
+Assert-RunOwnedChildPath -TargetPath $photosRestored -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustNotExist | Out-Null
+New-Item -ItemType Directory -Path $photosPrimary -ErrorAction Stop | Out-Null
 
 $pgPort = Get-FreeTcpPort
 $pgUser = 'mealtrace_w0606'
@@ -296,9 +513,11 @@ $grantExpires = (Get-Date).AddDays(30).ToString('yyyy-MM-dd')
 $env:PGPASSWORD = $pgPass
 $env:PGOPTIONS = '-c timezone=UTC'
 $env:PGCLIENTENCODING = 'UTF8'
-$clusterStarted = $false
+$pgDataInitialized = $false
 $apiHandle = $null
 $restoreApiHandle = $null
+$primaryError = $null
+$cleanupErrors = New-Object System.Collections.Generic.List[string]
 $restoreLog = New-Object System.Collections.Generic.List[string]
 
 function Log-Restore {
@@ -311,21 +530,30 @@ function Log-Restore {
 try {
     Write-Host "=== [1/7] Starting ephemeral PostgreSQL 18 cluster on 127.0.0.1:$pgPort ==="
     $pwFile = Join-Path $ArtifactDir 'initdb-pw.tmp'
+    Assert-RunOwnedChildPath -TargetPath $pwFile -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustNotExist | Out-Null
     try {
         Set-Content -LiteralPath $pwFile -Value $pgPass -Encoding Ascii -NoNewline
+        $pgDataInitialized = $true
         Invoke-Checked $pg.initdb @('-D', $pgData, '-U', $pgUser, '-A', 'scram-sha-256', "--pwfile=$pwFile", '--encoding=UTF8', '--locale=C')
     }
     finally {
-        if (Test-Path -LiteralPath $pwFile) { Remove-Item -LiteralPath $pwFile -Force }
+        if (Test-Path -LiteralPath $pwFile) {
+            Assert-RunOwnedChildPath -TargetPath $pwFile -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustExist | Out-Null
+            Remove-Item -LiteralPath $pwFile -ErrorAction Stop
+        }
     }
     Invoke-Checked $pg.pg_ctl @('-D', $pgData, '-l', (Join-Path $ArtifactDir 'postgres.log'), '-o', "-h 127.0.0.1 -p $pgPort", '-w', 'start')
-    $clusterStarted = $true
+    $stCheck = Get-PgClusterStatus -PgCtlExe $pg.pg_ctl -PgDataDir $pgData
+    if ($stCheck.ExitCode -ne 0) {
+        throw "PostgreSQL cluster status check failed after start (exit=$($stCheck.ExitCode)): $($stCheck.Output)"
+    }
 
     $pgConnAdmin = "host=127.0.0.1 hostaddr=127.0.0.1 port=$pgPort dbname=postgres user=$pgUser"
     $pgConnPerf  = "host=127.0.0.1 hostaddr=127.0.0.1 port=$pgPort dbname=mealtrace_perf_3y user=$pgUser"
     $pgVersion = (Invoke-Psql $pgConnAdmin 'SHOW server_version;').Trim()
     Write-Host "PostgreSQL server_version: $pgVersion"
     Invoke-Psql $pgConnAdmin 'CREATE DATABASE mealtrace_perf_3y;' | Out-Null
+    Invoke-Psql $pgConnAdmin "COMMENT ON DATABASE mealtrace_perf_3y IS 'mealtrace:w06-06:rehearsal:sentinel=$runId';" | Out-Null
 
     Write-Host "=== [2/7] Building Release binary and applying 31 EF Core migrations ==="
     $apiProj = Join-Path $RepoRoot 'be/src/MealTrace.Api/MealTrace.Api.csproj'
@@ -354,7 +582,7 @@ try {
     Write-Host "=== [3/7] Seeding 3-year synthetic dataset (2024-2025, 2025-2026, 2026-2027) ==="
     $seedSql = Join-Path $RepoRoot 'be/scripts/w06-06/seed-3year-dataset.sql'
     $swSeed = [System.Diagnostics.Stopwatch]::StartNew()
-    Invoke-Checked $pg.psql @('-X', '-w', '-v', 'ON_ERROR_STOP=1', '-v', "password_hash=$passwordHash", '-v', "grant_expires=$grantExpires", '--dbname', $pgConnPerf, '-f', $seedSql)
+    Invoke-Checked $pg.psql @('-X', '-w', '-v', 'ON_ERROR_STOP=1', '-v', "password_hash=$passwordHash", '-v', "grant_expires=$grantExpires", '-v', "run_sentinel=$runId", '--dbname', $pgConnPerf, '-f', $seedSql)
     $swSeed.Stop()
     Write-Host "Seed completed in $([Math]::Round($swSeed.Elapsed.TotalSeconds, 2)) s"
 
@@ -761,15 +989,20 @@ INSERT INTO "SupplierRevisions" (
 
     $backupDump = Join-Path $ArtifactDir 'rehearsal-backup.dump'
     $backupPhotosZip = Join-Path $ArtifactDir 'rehearsal-photos-backup.zip'
+    Assert-RunOwnedChildPath -TargetPath $backupDump -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustNotExist | Out-Null
+    Assert-RunOwnedChildPath -TargetPath $backupPhotosZip -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustNotExist | Out-Null
+    Assert-RunOwnedChildPath -TargetPath $photosPrimary -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustExist -CheckSubtreeReparsePoints | Out-Null
     Log-Restore "Step 2: Running pg_dump -Fc (mealtrace_perf_3y) AND Compress-Archive (photos-primary) together."
     Invoke-Checked $pg.pg_dump @('--format=custom', '--no-owner', '--no-password', '--dbname', $pgConnPerf, '--file', $backupDump)
-    Compress-Archive -Path (Join-Path $photosPrimary '*') -DestinationPath $backupPhotosZip -Force
+    Compress-Archive -Path (Join-Path $photosPrimary '*') -DestinationPath $backupPhotosZip
     Log-Restore "Backup artifacts created: dump=$((Get-Item $backupDump).Length) bytes, photosZip=$((Get-Item $backupPhotosZip).Length) bytes."
 
     Log-Restore "Step 3: Restoring to DIFFERENT disposable database (mealtrace_restore_verify) and DIFFERENT photo root ($photosRestored)."
+    Assert-RunOwnedChildPath -TargetPath $photosRestored -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustNotExist | Out-Null
     Invoke-Checked $pg.createdb @('-h', '127.0.0.1', '-p', "$pgPort", '-U', $pgUser, 'mealtrace_restore_verify')
     Invoke-Checked $pg.pg_restore @('-h', '127.0.0.1', '-p', "$pgPort", '-U', $pgUser, '-d', 'mealtrace_restore_verify', '--no-owner', $backupDump)
-    Expand-Archive -Path $backupPhotosZip -DestinationPath $photosRestored -Force
+    Expand-Archive -Path $backupPhotosZip -DestinationPath $photosRestored
+    Assert-RunOwnedChildPath -TargetPath $photosRestored -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustExist -CheckSubtreeReparsePoints | Out-Null
     Log-Restore "pg_restore and Expand-Archive completed cleanly."
 
     $pgConnRestore = "host=127.0.0.1 hostaddr=127.0.0.1 port=$pgPort dbname=mealtrace_restore_verify user=$pgUser"
@@ -835,6 +1068,27 @@ INSERT INTO "SupplierRevisions" (
     })
     $orphanOnDisk = @($diskFiles | Where-Object { $dbObjectKeys -notcontains $_ })
 
+    $restoreAssertions = [ordered]@{
+        '01_migrationsCountEquals31'          = ($restoredMigrationCount -eq 31)
+        '02_approvedHashMatchesPreBackup'     = ($restoredApprovedHash -eq $r1ApprovedHash)
+        '03_csvExportStatus200'               = ($restoredCsvStatus -eq 200)
+        '04_csvExportSha256MatchesPreBackup'  = ($restoredCsvSha -eq $preBackupCsvSha)
+        '05_pdfAsApprovedStatus200'           = ($rPdfAsApp.statusCode -eq 200)
+        '06_pdfRecomputedStatus200'           = ($rPdfRecomp.statusCode -eq 200)
+        '07_parentPAApprovedPhotoStatus200'   = ($restoredPhotoStatusPA -eq 200)
+        '08_parentPAApprovedPhotoSha256Match' = ($restoredPhotoShaPA -eq $preBackupPhotoSha)
+        '09_adminAApprovedPhotoStatus200'     = ($restoredPhotoStatusAdm -eq 200)
+        '10_adminAApprovedPhotoSha256Match'   = ($restoredPhotoShaAdm -eq $preBackupPhotoSha)
+        '11_parentPXDeniedStatus403'          = ($rParentX.statusCode -eq 403)
+        '12_anonymousDeniedStatus401'         = ($rAnon.statusCode -eq 401)
+        '13_pendingPhotoDeniedParentStatus403'= ($rPending.statusCode -eq 403)
+        '14_rejectedPhotoDeniedParentStatus403'= ($rReject.statusCode -eq 403)
+        '15_dbRowsMissingOnDiskEquals0'       = ($missingOnDisk.Count -eq 0)
+        '16_diskFilesMissingInDbEquals0'      = ($orphanOnDisk.Count -eq 0)
+    }
+    $passedAssertionCount = @($restoreAssertions.Values | Where-Object { $_ -eq $true }).Count
+    $totalAssertionCount = $restoreAssertions.Count
+
     $restoreSummary = [ordered]@{
         restoredMigrationsCount   = $restoredMigrationCount
         migrationsPass            = ($restoredMigrationCount -eq 31)
@@ -855,43 +1109,77 @@ INSERT INTO "SupplierRevisions" (
         diskPhotoFileCount        = $diskFiles.Count
         dbRowsMissingOnDiskCount  = $missingOnDisk.Count
         diskFilesMissingInDbCount = $orphanOnDisk.Count
-        allChecksPassed           = (
-            $restoredMigrationCount -eq 31 -and
-            $restoredApprovedHash -eq $r1ApprovedHash -and
-            $restoredCsvStatus -eq 200 -and $restoredCsvSha -eq $preBackupCsvSha -and
-            $rPdfAsApp.statusCode -eq 200 -and $rPdfRecomp.statusCode -eq 200 -and
-            $restoredPhotoStatusPA -eq 200 -and $restoredPhotoShaPA -eq $preBackupPhotoSha -and
-            $restoredPhotoStatusAdm -eq 200 -and $restoredPhotoShaAdm -eq $preBackupPhotoSha -and
-            $rParentX.statusCode -eq 403 -and $rAnon.statusCode -eq 401 -and
-            $rPending.statusCode -eq 403 -and $rReject.statusCode -eq 403 -and
-            $missingOnDisk.Count -eq 0 -and $orphanOnDisk.Count -eq 0
-        )
+        assertionCount            = $totalAssertionCount
+        passedAssertionCount      = $passedAssertionCount
+        assertions                = $restoreAssertions
+        allChecksPassed           = ($passedAssertionCount -eq $totalAssertionCount)
     }
 
-    Log-Restore "Post-restore verification summary: allChecksPassed=$($restoreSummary.allChecksPassed), dbPhotos=$($dbObjectKeys.Count), diskPhotos=$($diskFiles.Count), missingOnDisk=$($missingOnDisk.Count), orphanOnDisk=$($orphanOnDisk.Count)."
+    Log-Restore "Post-restore verification summary: allChecksPassed=$($restoreSummary.allChecksPassed) ($passedAssertionCount/$totalAssertionCount assertions), dbPhotos=$($dbObjectKeys.Count), diskPhotos=$($diskFiles.Count), missingOnDisk=$($missingOnDisk.Count), orphanOnDisk=$($orphanOnDisk.Count)."
     Log-Restore "Step 4: Stopping restored API, dropping mealtrace_restore_verify, and removing $photosRestored."
     Stop-ApiHost $restoreApiHandle
     $restoreApiHandle = $null
     Invoke-Checked $pg.dropdb @('-h', '127.0.0.1', '-p', "$pgPort", '-U', $pgUser, 'mealtrace_restore_verify')
-    Remove-Item -LiteralPath $photosRestored -Recurse -Force
+    Assert-RunOwnedChildPath -TargetPath $photosRestored -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustExist -CheckSubtreeReparsePoints | Out-Null
+    Remove-Item -LiteralPath $photosRestored -Recurse -ErrorAction Stop
     Log-Restore "Cleanup completed."
 
-    $restoreSummary | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $ArtifactDir 'w06-06-restore.json') -Encoding UTF8
+    $restoreSummary | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $ArtifactDir 'w06-06-restore.json') -Encoding UTF8
     $restoreLog | Set-Content -LiteralPath (Join-Path $ArtifactDir 'w06-06-restore.log') -Encoding UTF8
 
     $client.Dispose()
     Write-Host "=== REHEARSAL COMPLETE. Artifacts saved to: $ArtifactDir ==="
-    if (-not $restoreSummary.allChecksPassed) { throw "One or more post-restore checks failed! See w06-06-restore.json." }
+    if (-not $restoreSummary.allChecksPassed) { throw "One or more post-restore checks failed ($passedAssertionCount/$totalAssertionCount)! See w06-06-restore.json." }
+}
+catch {
+    $primaryError = $_
 }
 finally {
-    if ($null -ne $apiHandle) { Stop-ApiHost $apiHandle }
-    if ($null -ne $restoreApiHandle) { Stop-ApiHost $restoreApiHandle }
-    if ($clusterStarted) {
-        try { & $pg.pg_ctl -D $pgData -m fast -w stop | Out-Null } catch { }
+    if ($null -ne $apiHandle) {
+        try { Stop-ApiHost $apiHandle } catch { $cleanupErrors.Add("Primary API stop failed: $($_.Exception.Message)") | Out-Null }
+    }
+    if ($null -ne $restoreApiHandle) {
+        try { Stop-ApiHost $restoreApiHandle } catch { $cleanupErrors.Add("Restored API stop failed: $($_.Exception.Message)") | Out-Null }
+    }
+    if ($pgDataInitialized -or (Test-Path -LiteralPath $pgData)) {
+        try {
+            $stopRes = Stop-RunOwnedPgCluster -PgCtlExe $pg.pg_ctl -PgDataDir $pgData -OwnedRoot $ArtifactDir -ExpectedRunId $runId
+            Write-Host "[Cleanup] PostgreSQL lifecycle: $($stopRes.Message)"
+        }
+        catch {
+            $cleanupErrors.Add("PostgreSQL stop failed: $($_.Exception.Message)") | Out-Null
+        }
+    }
+    if (Test-Path -LiteralPath $tmpSqlDir) {
+        try {
+            Assert-RunOwnedChildPath -TargetPath $tmpSqlDir -OwnedRoot $ArtifactDir -ExpectedRunId $runId -MustExist -CheckSubtreeReparsePoints | Out-Null
+            Remove-Item -LiteralPath $tmpSqlDir -Recurse -ErrorAction Stop
+        }
+        catch {
+            $cleanupErrors.Add("tmp-sql cleanup failed: $($_.Exception.Message)") | Out-Null
+        }
     }
     $env:PGPASSWORD = $null
     $env:PGOPTIONS = $null
     $env:PGCLIENTENCODING = $null
     $env:ConnectionStrings__MealTrace = $null
     $env:Jwt__Key = $null
+    $env:Jwt__Issuer = $null
+    $env:Jwt__Audience = $null
+    $env:ASPNETCORE_ENVIRONMENT = $null
+}
+
+if ($null -ne $primaryError -and $cleanupErrors.Count -gt 0) {
+    $cleanMsg = ($cleanupErrors -join '; ')
+    Write-Error "PRIMARY FAILURE: $($primaryError.Exception.Message)"
+    Write-Error "CLEANUP FAILURE(S): $cleanMsg"
+    throw "Rehearsal failed AND cleanup failed. Primary: $($primaryError.Exception.Message) | Cleanup: $cleanMsg"
+}
+if ($null -ne $primaryError) {
+    throw $primaryError
+}
+if ($cleanupErrors.Count -gt 0) {
+    $cleanMsg = ($cleanupErrors -join '; ')
+    Write-Error "CLEANUP FAILURE(S): $cleanMsg"
+    throw "Rehearsal completed primary steps but cleanup failed: $cleanMsg"
 }
