@@ -103,25 +103,14 @@ export function KitchenWorkspace() {
             weightBasis,
           })),
         }
-        const roundingRule = {
-          ...(text('kcalDecimals')
-            ? { kcalDecimals: number('kcalDecimals') }
-            : {}),
-          ...(text('macroDecimals')
-            ? { macroDecimals: number('macroDecimals') }
-            : {}),
-        }
-        const optionalRoundingRule =
-          Object.keys(roundingRule).length > 0 ? { roundingRule } : {}
         const isVersion = recipeEditing
         const payload = isVersion
           ? {
               ...common,
-              ...optionalRoundingRule,
               expectedVersion: number('expectedVersion'),
               reason: text('reason') || undefined,
             }
-          : { ...common, ...optionalRoundingRule, name: text('name') }
+          : { ...common, name: text('name') }
         const response = await api.post<{ recipeId: string; version: number }>(
           isVersion
             ? `/kitchen/recipes/${encodeURIComponent(text('existing'))}/versions`
@@ -242,27 +231,6 @@ export function KitchenWorkspace() {
             field('name', 'Tên công thức')
           )}
           {field('servingBasis', 'Số suất', 'number', '1')}
-          <p className="muted">
-            {recipeEditing
-              ? 'Quy tắc làm tròn tuỳ chọn. Để mặc định để kế thừa từ phiên bản trước.'
-              : 'Quy tắc làm tròn tuỳ chọn. Để mặc định để dùng thiết lập của hệ thống.'}
-          </p>
-          {[
-            ['kcalDecimals', 'Số chữ số thập phân cho năng lượng'],
-            ['macroDecimals', 'Số chữ số thập phân cho các chất dinh dưỡng'],
-          ].map(([key, label]) => (
-            <label className="field" key={key}>
-              <span>{label}</span>
-              <select name={key} defaultValue="" disabled={busy}>
-                <option value="">Dùng mặc định</option>
-                {[0, 1, 2, 3].map((decimals) => (
-                  <option value={decimals} key={decimals}>
-                    {decimals} chữ số
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
           {recipeEditing &&
             field('reason', 'Lý do phiên bản mới', 'text', '', false)}
           <label className="field">
