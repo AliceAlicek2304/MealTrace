@@ -414,7 +414,6 @@ final schoolForms = <SchoolOperation, SchoolForm>{
           'Lunch': 'Bữa trưa',
           'Snack': 'Bữa phụ',
         },
-        initial: 'Lunch',
       ),
       yearField,
     ],
