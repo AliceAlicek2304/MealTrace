@@ -525,6 +525,8 @@ h1 { color: #28374e; }
   .operations-filter { padding-inline: 12px; }
   .operations-dish { grid-template-columns: minmax(0, 1fr) auto; }
   .operations-dish > strong { grid-column: 1 / -1; }
+}
+
 /* Teacher roll-call is separate from meal portions. */
 .attendance-page > .lead { max-width: 760px; }
 .attendance-scope-note { display: flex; align-items: flex-start; gap: 8px; width: fit-content; max-width: 100%; margin: -12px 0 20px; padding: 9px 12px; border: 1px solid #eadcb8; border-radius: 12px; background: #fff7df; color: #766032; font-size: 12px; font-weight: 800; line-height: 1.5; }
@@ -564,4 +566,49 @@ h1 { color: #28374e; }
 }
 @media (max-width: 460px) {
   .attendance-stats { grid-template-columns: 1fr; }
+}
+
+.audit-detail { display: grid; gap: 18px; padding: 18px 22px 22px; min-width: 0; }
+.audit-detail-summary { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 18px 20px; border: 1px solid #d7eadf; border-radius: 16px; background: linear-gradient(115deg, #f0faf3, #fff9ef); }
+.audit-detail-icon { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 14px; background: #d9f1e2; color: #28735f; }
+.audit-detail-summary > div { min-width: 0; }
+.audit-detail-eyebrow { color: #698b77; font-size: 10px; font-weight: 900; letter-spacing: .12em; }
+.audit-detail-summary h3 { margin: 3px 0 1px; color: #2e4050; font-size: 18px; line-height: 1.35; }
+.audit-detail-summary p { margin: 0; color: #68788a; font-size: 13px; }
+.audit-detail-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.audit-detail-fact { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 13px 14px; border: 1px solid #eee5d9; border-radius: 13px; background: #fffefa; }
+.audit-detail-fact > span, .audit-detail-record > div > span { color: #788397; font-size: 11px; font-weight: 800; }
+.audit-detail-fact strong { color: #354058; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.audit-detail-record { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 14px 16px; border: 1px solid #e7e4f1; border-radius: 13px; background: #f8f6fc; }
+.audit-detail-record-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 11px; background: #ebe4fa; color: #7251a4; }
+.audit-detail-record > div { display: grid; gap: 4px; min-width: 0; }
+.audit-detail-record code { color: #47546a; font: 700 13px/1.5 'Nunito', sans-serif; overflow-wrap: anywhere; }
+.audit-detail-reason { padding: 14px 16px; border-left: 3px solid #e7bb69; border-radius: 0 12px 12px 0; background: #fff8e8; }
+.audit-detail-reason strong { color: #735d32; font-size: 12px; }
+.audit-detail-reason p { margin: 5px 0 0; color: #4d5868; line-height: 1.55; overflow-wrap: anywhere; }
+.audit-detail-changes, .audit-detail-additional { display: grid; gap: 12px; min-width: 0; }
+.audit-detail-section-heading { display: flex; align-items: center; gap: 8px; color: #6b587e; }
+.audit-detail-section-heading h3, .audit-detail-additional h3 { margin: 0; color: #354058; font-size: 15px; }
+.audit-detail-change-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.audit-detail-change-grid article { min-width: 0; padding: 14px 16px; border: 1px solid #eee5d9; border-radius: 13px; background: #fffefa; }
+.audit-detail-change-grid h4 { margin: 0 0 8px; color: #647086; font-size: 12px; }
+.audit-detail-change-grid .record-detail-values { gap: 4px; }
+.audit-detail-change-grid .record-detail-values > div { padding: 8px 0; }
+.audit-detail-empty { margin: 0; color: #8791a0; font-size: 13px; }
+.audit-detail-technical { border-top: 1px solid #eee5d9; padding-top: 12px; }
+.audit-detail-technical summary { color: #6b7280; font-size: 12px; font-weight: 800; cursor: pointer; }
+.audit-detail-technical dl { display: grid; gap: 8px; margin: 12px 0 0; }
+.audit-detail-technical dl > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; min-width: 0; }
+.audit-detail-technical dt { color: #788397; font-size: 11px; font-weight: 800; }
+.audit-detail-technical dd { margin: 0; color: #667085; font: 12px/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .audit-detail { gap: 14px; padding: 14px; }
+  .audit-detail-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .audit-detail-change-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .audit-detail-summary { align-items: flex-start; padding: 14px; }
+  .audit-detail-icon { width: 40px; height: 40px; }
+  .audit-detail-facts { grid-template-columns: minmax(0, 1fr); }
+  .audit-detail-technical dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }

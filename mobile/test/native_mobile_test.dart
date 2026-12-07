@@ -14,6 +14,7 @@ import 'package:mealtrace_mobile/features/auth/presentation/register_page.dart';
 import 'package:mealtrace_mobile/features/school/domain/school_models.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_controller.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_form_page.dart';
+import 'support/flutter_assets.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_forms.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_page.dart';
 import 'support/auth_fixtures.dart';
@@ -72,7 +73,7 @@ void main() {
             ))
             .load();
         final icons = File(
-          'C:/Flutter/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+          materialIconsFontPath(),
         );
         await (FontLoader('MaterialIcons')..addFont(
               icons.readAsBytes().then((bytes) => bytes.buffer.asByteData()),
@@ -279,7 +280,7 @@ void main() {
         for (final font in {
           'Roboto': 'C:/Windows/Fonts/segoeui.ttf',
           'MaterialIcons':
-              'C:/Flutter/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+              materialIconsFontPath(),
         }.entries) {
           final file = File(font.value);
           if (await file.exists()) {
