@@ -554,6 +554,7 @@ void main() {
           roles: ['KITCHEN_STAFF'],
           onUnauthorized: () async {},
         ),
+        width: 320,
       );
       await tap(tester, find.text('Tạo công thức'));
       await enter(tester, 'Tên công thức', 'Cơm trắng');
@@ -570,7 +571,12 @@ void main() {
         'name': 'Cơm trắng',
         'servingBasis': 30,
         'lines': [
-          {'ingredientId': schoolId, 'quantity': 3000.5, 'unit': 'g'},
+          {
+            'ingredientId': schoolId,
+            'quantity': 3000.5,
+            'unit': 'g',
+            'weightBasis': 'gross',
+          },
         ],
       });
       expect(find.text('Dinh dưỡng mỗi suất'), findsOneWidget);
@@ -600,6 +606,7 @@ void main() {
           roles: ['ADMIN'],
           onUnauthorized: () async {},
         ),
+        width: 320,
       );
       await tap(tester, find.text('Chọn nguyên liệu'));
       await tap(tester, find.text('Gạo tẻ'));

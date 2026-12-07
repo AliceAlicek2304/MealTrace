@@ -482,17 +482,26 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
                           ),
                           DropdownButtonFormField<String>(
                             initialValue: line.weightBasis,
+                            isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'Cách tính định lượng',
                             ),
                             items: const [
                               DropdownMenuItem(
                                 value: 'gross',
-                                child: Text('Nguyên liệu chưa sơ chế'),
+                                child: Text(
+                                  'Nguyên liệu chưa sơ chế',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                               DropdownMenuItem(
                                 value: 'edible',
-                                child: Text('Phần ăn được'),
+                                child: Text(
+                                  'Phần ăn được',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ],
                             onChanged: busy

@@ -120,7 +120,14 @@ it('submits total batch quantities and preserves the form after a recipe version
       expect.objectContaining({
         expectedVersion: 2,
         servingBasis: 30,
-        lines: [{ ingredientId: 'ingredient', unit: 'g', quantity: 3000.5 }],
+        lines: [
+          {
+            ingredientId: 'ingredient',
+            unit: 'g',
+            quantity: 3000.5,
+            weightBasis: 'gross',
+          },
+        ],
       }),
     ),
   )
