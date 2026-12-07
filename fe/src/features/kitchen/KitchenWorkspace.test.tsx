@@ -59,6 +59,14 @@ it('submits all required nutritional fields for the selected ingredient', async 
       <KitchenWorkspace />
     </QueryClientProvider>,
   )
+  await screen.findByText('recipe-123')
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn công thức Cháo cá' }))
+  expect((screen.getByLabelText('Mã công thức') as HTMLInputElement).value).toBe(
+    'recipe-123',
+  )
+  expect((screen.getByLabelText('Phiên bản') as HTMLInputElement).value).toBe(
+    '2',
+  )
   fireEvent.click(await screen.findByRole('button', { name: 'Dinh dưỡng' }))
   const dialog = within(screen.getByRole('dialog'))
   for (const [label, value] of [
@@ -318,7 +326,10 @@ it('submits total batch quantities and preserves the form after a recipe version
   fireEvent.change(modal.getByRole('combobox', { name: /Thêm thành phần/ }), {
     target: { value: 'ingredient' },
   })
-  fireEvent.change(modal.getByLabelText(/Gạo.*tổng lượng/), {
+  const quantityInput = modal.getByLabelText(/Gạo.*tổng lượng/)
+  fireEvent.change(quantityInput, { target: { value: '01000' } })
+  expect((quantityInput as HTMLInputElement).value).toBe('1000')
+  fireEvent.change(quantityInput, {
     target: { value: '3000.5' },
   })
   fireEvent.submit(modal.getByRole('button', { name: 'Lưu' }).closest('form')!)
