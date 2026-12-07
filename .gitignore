@@ -6,6 +6,7 @@
 **/.env.local
 be/src/MealTrace.Api/appsettings.Development.local.json
 .vs/
+.idea/
 fe/src/assets/hero.png
 
 # Local manual QA checklist

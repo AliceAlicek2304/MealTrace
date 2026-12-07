@@ -83,10 +83,10 @@ String? validateSchoolCommand(
   }
   if (operation == SchoolOperation.changePassword) {
     final password = value('newPassword');
-    if (password.length < 12 ||
+    if (password.length < 8 ||
         !RegExp(r'\d').hasMatch(password) ||
         !RegExp(r'[^a-zA-Z0-9]').hasMatch(password)) {
-      return 'Mật khẩu cần ít nhất 12 ký tự, có chữ số và ký tự đặc biệt.';
+      return 'Mật khẩu cần ít nhất 8 ký tự, có chữ số và ký tự đặc biệt.';
     }
     if (password == value('currentPassword')) {
       return 'Mật khẩu mới phải khác mật khẩu hiện tại.';
