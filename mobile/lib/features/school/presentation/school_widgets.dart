@@ -135,6 +135,9 @@ const valueLabels = {
   'APPROVED': 'Đã duyệt',
   'REJECTED': 'Đã từ chối',
   'DEFAULT': 'Mặc định',
+  'Breakfast': 'Bữa sáng',
+  'Lunch': 'Bữa trưa',
+  'Snack': 'Bữa xế',
   'PARENT_ABSENCE': 'Phụ huynh báo không ăn',
   'STAFF_EAT': 'Ngoại lệ có suất',
   'STAFF_ABSENT': 'Ngoại lệ không có suất',
@@ -178,6 +181,10 @@ String displayValue(Object? value) {
   }
   return valueLabels[text] ?? text;
 }
+
+String schoolRecordTitle(SchoolRecord record) => record.text('mealType').isEmpty
+    ? record.title
+    : displayValue(record.text('mealType'));
 
 class RecordDetails extends StatelessWidget {
   const RecordDetails({super.key, required this.record, this.compact = false});
@@ -316,7 +323,7 @@ class RecordDetails extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      record.title,
+                      schoolRecordTitle(record),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     RecordDetails(record: record),
@@ -628,7 +635,7 @@ class _ReferencePickerState extends State<ReferencePicker> {
                     ),
                   for (final record in records)
                     CheckboxListTile(
-                      title: Text(record.title),
+                      title: Text(schoolRecordTitle(record)),
                       subtitle: record.text('schoolYear').isNotEmpty
                           ? Text(record.text('schoolYear'))
                           : record.text('className').isNotEmpty
@@ -641,7 +648,7 @@ class _ReferencePickerState extends State<ReferencePicker> {
                               if (!multi) {
                                 widget.onSelected?.call(
                                   [id(record)],
-                                  [record.title],
+                                  [schoolRecordTitle(record)],
                                 );
                                 widget.onSelectRecord?.call(record);
                                 Navigator.pop(context, <String>[id(record)]);

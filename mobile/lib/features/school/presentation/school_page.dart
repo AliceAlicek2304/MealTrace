@@ -133,8 +133,7 @@ class _SchoolPageState extends State<SchoolPage> {
             if (operation == SchoolOperation.calendarDay)
               'mealTypes': record?.values('mealTypes').isNotEmpty == true
                   ? record!.values('mealTypes')
-                  : controller.result?.summary.values('mealTypes') ??
-                        ['Bữa trưa'],
+                  : controller.result?.summary.values('mealTypes') ?? ['Lunch'],
           },
         ),
       ),
@@ -272,7 +271,7 @@ class _SchoolPageState extends State<SchoolPage> {
       case SchoolOperation.workflowDays:
         read(
           SchoolOperation.portions,
-          '${record.text('mealType')} · ${displayValue(record['date'])}',
+          '${displayValue(record.text('mealType'))} · ${displayValue(record['date'])}',
         );
       case SchoolOperation.portions:
         read(
@@ -755,7 +754,7 @@ class _SchoolPageState extends State<SchoolPage> {
                                                       .isNotEmpty ==
                                                   true
                                               ? summary!.values('mealTypes')
-                                              : ['Bữa trưa'],
+                                              : ['Lunch'],
                                         }
                                       : null,
                                 ),
@@ -882,7 +881,7 @@ class _SchoolPageState extends State<SchoolPage> {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  record.title,
+                                  schoolRecordTitle(record),
                                   style: Theme.of(
                                     context,
                                   ).textTheme.titleMedium,
