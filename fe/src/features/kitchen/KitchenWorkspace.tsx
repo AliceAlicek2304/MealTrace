@@ -44,7 +44,13 @@ export function KitchenWorkspace() {
     [nutrition, setNutrition] = useState<Nutrition | null>(null)
   const [mode, setMode] = useState('recompute'),
     [lines, setLines] = useState<
-      { ingredientId: string; name: string; unit: string; quantity: number }[]
+      {
+        ingredientId: string
+        name: string
+        unit: string
+        quantity: number
+        weightBasis: 'gross' | 'edible'
+      }[]
     >([])
   const [recipeEditing, setRecipeEditing] = useState(false)
   const [pickerSearch, setPickerSearch] = useState('')
@@ -88,19 +94,36 @@ export function KitchenWorkspace() {
           unit: text('unit'),
         })
       else if (edit === 'recipe') {
-        const payload = {
-          name: text('name'),
+        const common = {
           servingBasis: number('servingBasis'),
-          lines: lines.map(({ ingredientId, quantity, unit }) => ({
+          lines: lines.map(({ ingredientId, quantity, unit, weightBasis }) => ({
             ingredientId,
             quantity,
             unit,
+            weightBasis,
           })),
-          expectedVersion: number('expectedVersion'),
-          reason: text('reason') || undefined,
         }
+        const roundingRule = {
+          ...(text('kcalDecimals')
+            ? { kcalDecimals: number('kcalDecimals') }
+            : {}),
+          ...(text('macroDecimals')
+            ? { macroDecimals: number('macroDecimals') }
+            : {}),
+        }
+        const optionalRoundingRule =
+          Object.keys(roundingRule).length > 0 ? { roundingRule } : {}
+        const isVersion = recipeEditing
+        const payload = isVersion
+          ? {
+              ...common,
+              ...optionalRoundingRule,
+              expectedVersion: number('expectedVersion'),
+              reason: text('reason') || undefined,
+            }
+          : { ...common, ...optionalRoundingRule, name: text('name') }
         const response = await api.post<{ recipeId: string; version: number }>(
-          text('existing')
+          isVersion
             ? `/kitchen/recipes/${encodeURIComponent(text('existing'))}/versions`
             : '/kitchen/recipes',
           payload,
@@ -219,7 +242,29 @@ export function KitchenWorkspace() {
             field('name', 'Tên công thức')
           )}
           {field('servingBasis', 'Số suất', 'number', '1')}
-          {field('reason', 'Lý do phiên bản mới', 'text', '', false)}
+          <p className="muted">
+            {recipeEditing
+              ? 'Quy tắc làm tròn tuỳ chọn. Để mặc định để kế thừa từ phiên bản trước.'
+              : 'Quy tắc làm tròn tuỳ chọn. Để mặc định để dùng thiết lập của hệ thống.'}
+          </p>
+          {[
+            ['kcalDecimals', 'Số chữ số thập phân cho năng lượng'],
+            ['macroDecimals', 'Số chữ số thập phân cho các chất dinh dưỡng'],
+          ].map(([key, label]) => (
+            <label className="field" key={key}>
+              <span>{label}</span>
+              <select name={key} defaultValue="" disabled={busy}>
+                <option value="">Dùng mặc định</option>
+                {[0, 1, 2, 3].map((decimals) => (
+                  <option value={decimals} key={decimals}>
+                    {decimals} chữ số
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          {recipeEditing &&
+            field('reason', 'Lý do phiên bản mới', 'text', '', false)}
           <label className="field">
             <span>Tìm thành phần</span>
             <input
@@ -255,6 +300,7 @@ export function KitchenWorkspace() {
                       name: item.name,
                       unit: item.unit,
                       quantity: 1,
+                      weightBasis: 'gross',
                     },
                   ])
               }}
@@ -269,6 +315,28 @@ export function KitchenWorkspace() {
           </label>
           {lines.map((line, index) => (
             <div key={line.ingredientId}>
+              <label className="field">
+                <span>Cách tính định lượng</span>
+                <select
+                  value={line.weightBasis}
+                  disabled={busy}
+                  onChange={(e) =>
+                    setLines(
+                      lines.map((item, i) =>
+                        i === index
+                          ? {
+                              ...item,
+                              weightBasis: e.target.value as 'gross' | 'edible',
+                            }
+                          : item,
+                      ),
+                    )
+                  }
+                >
+                  <option value="gross">Nguyên liệu chưa sơ chế</option>
+                  <option value="edible">Phần ăn được</option>
+                </select>
+              </label>
               <label className="field">
                 <span>
                   {line.name} — tổng lượng ({line.unit})

@@ -29,6 +29,7 @@ class KitchenEditorPage extends StatefulWidget {
 class _KitchenEditorPageState extends State<KitchenEditorPage> {
   final form = GlobalKey<FormState>();
   final name = TextEditingController();
+  final reason = TextEditingController();
   final basis = TextEditingController(text: '1');
   final edible = TextEditingController(text: '100');
   final energy = TextEditingController();
@@ -38,10 +39,18 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
       carb = TextEditingController(),
       source = TextEditingController(),
       density = TextEditingController();
-  final lines = <({SchoolRecord ingredient, TextEditingController quantity})>[];
+  final lines =
+      <
+        ({
+          SchoolRecord ingredient,
+          TextEditingController quantity,
+          String weightBasis,
+        })
+      >[];
   late final SchoolController controller;
   DateTime validFrom = DateTime.now().toUtc().add(const Duration(hours: 7));
   String unit = 'g';
+  String kcalDecimals = '', macroDecimals = '';
   bool busy = false, confirming = false, correcting = false;
   bool get ingredient => widget.operation == SchoolOperation.createIngredient;
   bool get nutrient => widget.operation == SchoolOperation.ingredientVersion;
@@ -76,6 +85,7 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
   void dispose() {
     for (final editor in [
       name,
+      reason,
       basis,
       edible,
       energy,
@@ -122,7 +132,11 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
       return;
     }
     setState(
-      () => lines.add((ingredient: picked!, quantity: TextEditingController())),
+      () => lines.add((
+        ingredient: picked!,
+        quantity: TextEditingController(),
+        weightBasis: 'gross',
+      )),
     );
   }
 
@@ -187,9 +201,25 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
               'name': name.text.trim()
             else
               'expectedVersion': widget.expectedVersion,
+            if (widget.operation == SchoolOperation.recipeVersion &&
+                reason.text.trim().isNotEmpty)
+              'reason': reason.text.trim(),
             'servingBasis': int.tryParse(basis.text.trim()),
+            if (kcalDecimals.isNotEmpty || macroDecimals.isNotEmpty)
+              'roundingRule': {
+                if (kcalDecimals.isNotEmpty)
+                  'kcalDecimals': int.parse(kcalDecimals),
+                if (macroDecimals.isNotEmpty)
+                  'macroDecimals': int.parse(macroDecimals),
+              },
             'lines': lines
-                .map((line) => recipeLine(line.ingredient, line.quantity.text))
+                .map(
+                  (line) => recipeLine(
+                    line.ingredient,
+                    line.quantity.text,
+                    weightBasis: line.weightBasis,
+                  ),
+                )
                 .toList(),
           };
     final error = nutrient
@@ -379,7 +409,62 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
                   Text(
                     'Đối chiếu bản ${widget.expectedVersion}. Nhập đầy đủ thành phần cho bản mới.',
                   ),
+                if (widget.operation == SchoolOperation.recipeVersion)
+                  field(
+                    reason,
+                    'Lý do phiên bản mới (không bắt buộc)',
+                    optional: true,
+                    max: 500,
+                  ),
                 field(basis, 'Số suất của công thức', number: true),
+                Text(
+                  widget.operation == SchoolOperation.createRecipe
+                      ? 'Quy tắc làm tròn tuỳ chọn. Để mặc định để dùng thiết lập của hệ thống.'
+                      : 'Quy tắc làm tròn tuỳ chọn. Để mặc định để kế thừa từ phiên bản trước.',
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: kcalDecimals,
+                  decoration: const InputDecoration(
+                    labelText: 'Số chữ số thập phân cho năng lượng',
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('Dùng mặc định'),
+                    ),
+                    for (var decimals = 0; decimals <= 3; decimals++)
+                      DropdownMenuItem(
+                        value: '$decimals',
+                        child: Text('$decimals chữ số'),
+                      ),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (value) => setState(() => kcalDecimals = value ?? ''),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: macroDecimals,
+                  decoration: const InputDecoration(
+                    labelText: 'Số chữ số thập phân cho các chất dinh dưỡng',
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('Dùng mặc định'),
+                    ),
+                    for (var decimals = 0; decimals <= 3; decimals++)
+                      DropdownMenuItem(
+                        value: '$decimals',
+                        child: Text('$decimals chữ số'),
+                      ),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (value) => setState(() => macroDecimals = value ?? ''),
+                ),
+                const SizedBox(height: 16),
                 const Text(
                   'Khối lượng bên dưới là tổng cho toàn bộ số suất, không phải mỗi suất.',
                 ),
@@ -394,6 +479,31 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
                           Text(
                             line.ingredient.title,
                             style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          DropdownButtonFormField<String>(
+                            initialValue: line.weightBasis,
+                            decoration: const InputDecoration(
+                              labelText: 'Cách tính định lượng',
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'gross',
+                                child: Text('Nguyên liệu chưa sơ chế'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'edible',
+                                child: Text('Phần ăn được'),
+                              ),
+                            ],
+                            onChanged: busy
+                                ? null
+                                : (value) => setState(() {
+                                    lines[lines.indexOf(line)] = (
+                                      ingredient: line.ingredient,
+                                      quantity: line.quantity,
+                                      weightBasis: value ?? 'gross',
+                                    );
+                                  }),
                           ),
                           field(
                             line.quantity,
