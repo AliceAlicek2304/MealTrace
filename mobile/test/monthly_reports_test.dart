@@ -9,6 +9,7 @@ import 'package:mealtrace_mobile/features/school/data/school_repository_impl.dar
 import 'package:mealtrace_mobile/features/school/domain/monthly_report.dart';
 import 'package:mealtrace_mobile/features/school/domain/school_models.dart';
 import 'package:mealtrace_mobile/features/school/presentation/monthly_report_detail_page.dart';
+import 'package:mealtrace_mobile/features/school/presentation/monthly_report_data.dart';
 import 'package:mealtrace_mobile/features/school/presentation/monthly_report_forms.dart';
 import 'package:mealtrace_mobile/features/school/presentation/monthly_report_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_controller.dart';
@@ -74,6 +75,76 @@ void screenSize(WidgetTester tester, double width) {
 }
 
 void main() {
+  test(
+    'Recompute cutoff follows the latest meal date rather than month end',
+    () {
+      final latest = latestMonthlyMealDate([
+        SchoolRecord({'date': '2026-11-03'}),
+        SchoolRecord({'date': '2026-11-19'}),
+        SchoolRecord({'date': 'not-a-date'}),
+      ]);
+      expect(latest, '2026-11-19');
+      expect(latestMonthlyMealDate(const []), isNull);
+
+      final beforeLastMeal = monthlyRecomputeValidationMessage(
+        validAt: DateTime.utc(2026, 11, 18, 16, 59),
+        knownAt: DateTime.utc(2026, 11, 20, 10),
+        reason: 'Đối chiếu lại',
+        latestMealDate: latest,
+        now: DateTime.utc(2026, 12, 8),
+      );
+      expect(beforeLastMeal, contains('2026-11-19'));
+
+      expect(
+        monthlyRecomputeValidationMessage(
+          validAt: DateTime.utc(2026, 11, 18, 17),
+          knownAt: DateTime.utc(2026, 11, 20, 10),
+          reason: 'Đối chiếu lại',
+          latestMealDate: latest,
+          now: DateTime.utc(2026, 12, 8),
+        ),
+        isNull,
+      );
+    },
+  );
+
+  testWidgets('Trace displays serving ID and responsible staff ID', (
+    tester,
+  ) async {
+    screenSize(tester, 390);
+    final projection = SchoolRecord({
+      'meals': [
+        {
+          'mealDayId': schoolId,
+          'date': '2026-11-19',
+          'mealType': 'Lunch',
+          'classId': otherId,
+          'serving': {
+            'servingId': 'serving-123',
+            'version': 2,
+            'responsibleStaffId': 'staff-456',
+            'dishes': <Object?>[],
+          },
+        },
+      ],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MonthlyReportMealsPage(
+          title: 'Truy nguồn',
+          projection: projection,
+          names: const {},
+          trace: true,
+        ),
+      ),
+    );
+    await tester.tap(find.text('19/11/2026 · Bữa trưa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mã phiên phục vụ · serving-123'), findsOneWidget);
+    expect(find.text('Nhân sự phụ trách · staff-456'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test(
     'Inspector can read scoped reports while staff roles and expired accounts cannot',
     () {

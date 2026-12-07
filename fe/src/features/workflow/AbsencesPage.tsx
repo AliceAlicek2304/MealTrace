@@ -59,13 +59,13 @@ export function AbsencesPage() {
     if (absences.data) setPage(previous => Math.min(previous, Math.max(1, Math.ceil(absences.data.total / 25))))
   }, [absences.data])
   const report = useMutation({ mutationFn: () => api.post('/parent/absences', { studentId, fromDate, toDate, reason }),
-    onSuccess: async () => { setCreateOpen(false); setReason(''); toast.success('Đã lưu đăng ký không ăn. Thay đổi sau giờ chốt không làm đổi số suất đã chốt.'); await queryClient.invalidateQueries({ queryKey: ['parent-absences'] }) },
+    onSuccess: async () => { setCreateOpen(false); setReason(''); toast.success('Đã lưu đăng ký. Phiên đã qua giờ chốt giữ nguyên số suất; phiên chưa chốt sẽ áp dụng thay đổi.'); await queryClient.invalidateQueries({ queryKey: ['parent-absences'] }) },
     onError: async error => { toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' }); await children.refetch() } })
   const cancel = useMutation({ mutationFn: (id: string) => api.post(`/parent/absences/${id}/cancel`),
-    onSuccess: async () => { setCancelTarget(null); toast.success('Đã hủy báo vắng. Bản suất đã chốt trước đó vẫn được giữ.'); await queryClient.invalidateQueries({ queryKey: ['parent-absences'] }) },
+    onSuccess: async () => { setCancelTarget(null); toast.success('Đã hủy báo vắng. Phiên đã qua giờ chốt vẫn giữ nguyên số suất; phiên chưa chốt sẽ tính theo đăng ký hiện tại.'); await queryClient.invalidateQueries({ queryKey: ['parent-absences'] }) },
     onError: error => toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' }) })
   const update = useMutation({ mutationFn: () => api.post(`/parent/absences/${editing!.id}/replace`, { studentId: editing!.studentId, fromDate: editFrom, toDate: editTo, reason: editReason }),
-    onSuccess: async () => { setEditing(null); toast.success('Đã cập nhật khoảng không ăn; giữ lịch sử và số suất đã chốt.'); await queryClient.invalidateQueries({ queryKey: ['parent-absences'] }) },
+    onSuccess: async () => { setEditing(null); toast.success('Đã cập nhật đăng ký. Phiên đã qua giờ chốt giữ nguyên số suất; phiên chưa chốt sẽ áp dụng thay đổi.'); await queryClient.invalidateQueries({ queryKey: ['parent-absences'] }) },
     onError: async error => { toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' }); await children.refetch() } })
   function submit(event: FormEvent) { event.preventDefault(); if (!report.isPending && !unavailable) report.mutate() }
   function openEdit(item: Absence) { setEditing(item); setEditFrom(item.fromDate); setEditTo(item.toDate); setEditReason(item.reason) }
@@ -90,7 +90,7 @@ export function AbsencesPage() {
       <div className="form-actions">{(['week', 'month'] as const).map((period, index) => <button type="button" className="button secondary" key={period} disabled={!child?.yearEndDate || !fromDate} onClick={() => { const end = periodEnd(fromDate, period); setToDate(earlierSchoolDate(end, child!.yearEndDate!)) }}>{['1 tuần', '1 tháng'][index]}</button>)}
         <button type="button" className="button secondary" data-compact-label="Cả năm" aria-label="Đến hết năm học" title="Đến hết năm học" disabled={!child?.yearEndDate} onClick={() => setToDate(child!.yearEndDate!)}>Đến hết năm học</button></div>
       {child && <p className="form-help">Năm học {child.schoolYear}: {child.yearStartDate && child.yearEndDate ? `${child.yearStartDate} đến ${child.yearEndDate}` : 'Chưa thiết lập ngày bắt đầu/kết thúc. Liên hệ nhà trường.'}</p>}
-      <p className="form-help">Tính cả ngày bắt đầu và kết thúc. Đăng ký áp dụng cho tất cả bữa có phục vụ trong khoảng ngày đã chọn. Mỗi phiên được xét theo giờ chốt: bữa sáng 21:00 hôm trước; bữa trưa và bữa xế 07:00 trong ngày. Phiên đã chốt giữ nguyên.</p>
+      <p className="form-help">Tính cả ngày bắt đầu và kết thúc. Đăng ký áp dụng cho tất cả bữa có phục vụ trong khoảng ngày đã chọn. Mỗi phiên được xét theo giờ chốt: bữa sáng 21:00 hôm trước; bữa trưa và bữa phụ 07:00 trong ngày. Phiên đã qua giờ chốt giữ nguyên số suất.</p>
       <label className="field">Lý do<textarea required maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /></label>
       {unavailable && <output aria-live="polite" className="form-help">Nhà trường không phục vụ ăn trong khoảng ngày đã chọn. Không cần đăng ký không ăn cho trẻ.</output>}
       <button type="submit" className="button primary" disabled={report.isPending || !child?.yearEndDate || unavailable}>Gửi đăng ký</button>

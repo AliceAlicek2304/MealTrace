@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mealtrace_mobile/features/school/domain/school_models.dart';
 import 'package:mealtrace_mobile/features/school/data/school_repository_impl.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_forms.dart';
+import 'package:mealtrace_mobile/features/school/presentation/school_widgets.dart';
 import 'support/school_fixtures.dart';
 
 /// Checks the mobile commands against the authoritative BE request records.
@@ -138,10 +139,27 @@ void main() {
       expect(input.keys.where((key) => !properties.contains(key)), isEmpty);
       if (entry.key == SchoolOperation.createMealDay) {
         expect(input['mealType'], 'Lunch');
+        for (final mealType in ['Breakfast', 'Lunch', 'Snack']) {
+          expect(
+            formInput(schoolForms[entry.key]!, {
+              ...validSchoolValues(),
+              'mealType': mealType,
+            }, validSchoolValues())['mealType'],
+            mealType,
+          );
+        }
       }
       if (entry.key == SchoolOperation.schedule ||
           entry.key == SchoolOperation.calendarDay) {
         expect(input['mealTypes'], ['Lunch']);
+        final allMealTypes = ['Breakfast', 'Lunch', 'Snack'];
+        expect(
+          formInput(schoolForms[entry.key]!, {
+            ...validSchoolValues(),
+            'mealTypes': allMealTypes,
+          }, validSchoolValues())['mealTypes'],
+          allMealTypes,
+        );
       }
       if (entry.key == SchoolOperation.reportAbsence) {
         expect(input, containsPair('fromDate', isA<String>()));
@@ -159,4 +177,13 @@ void main() {
       expect(input.keys.toSet(), properties.difference(omitted));
     });
   }
+  test('Snack keeps the canonical API code and displays the agreed label', () {
+    expect(displayValue('Snack'), 'Bữa phụ');
+    expect(
+      schoolForms[SchoolOperation.schedule]!.fields
+          .singleWhere((field) => field.key == 'mealTypes')
+          .options['Snack'],
+      'Bữa phụ',
+    );
+  });
 }

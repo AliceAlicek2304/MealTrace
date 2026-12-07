@@ -137,7 +137,7 @@ const valueLabels = {
   'DEFAULT': 'Mặc định',
   'Breakfast': 'Bữa sáng',
   'Lunch': 'Bữa trưa',
-  'Snack': 'Bữa xế',
+  'Snack': 'Bữa phụ',
   'PARENT_ABSENCE': 'Phụ huynh báo không ăn',
   'STAFF_EAT': 'Ngoại lệ có suất',
   'STAFF_ABSENT': 'Ngoại lệ không có suất',

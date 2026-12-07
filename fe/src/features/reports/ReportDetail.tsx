@@ -6,7 +6,7 @@ import { Modal } from '../../components/Modal'
 import { schoolDateTime, schoolToday } from '../../lib/schoolTime'
 import { listUsers } from '../access/authApi'
 import { className, type ClassNames, MealProjection, ReportComparison, ReportData, stateName } from './ReportData'
-import { monthlyReportApi as reports, reportError, reportErrorStatus, validReportId, type ApprovedReport, type ReportDraft, type ReportScope, type ScopeGrant } from './monthlyReportApi'
+import { monthlyReportApi as reports, reportError, reportErrorStatus, validReportId, type ApprovedReport, type ReportDraft, type ReportPayload, type ReportScope, type ScopeGrant } from './monthlyReportApi'
 
 type DetailProps = Readonly<{
   id: string; isAdmin: boolean; names: ClassNames; initialArtifact: string
@@ -131,7 +131,7 @@ function FrozenViews({ id, isAdmin, artifact, names, onArtifact }: Readonly<{
             {approvedReason && <p>{approvedReason}</p>}
           </div>
         </details>}
-        {isAdmin && full.data && <><RecomputeForm id={id} approved={full.data} onRecomputed={onArtifact} reload={full.refetch} />
+        {isAdmin && full.data && <><RecomputeForm id={id} approved={full.data} latestMealDate={latestReportMealDate(frozen)} onRecomputed={onArtifact} reload={full.refetch} />
           <InspectorScopes id={id} scope={frozen.projection.scope} names={names} /></>}
       </div>
       <div className="panel report-card report-stack">
@@ -208,8 +208,8 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
   </>
 }
 
-function RecomputeForm({ id, approved, onRecomputed, reload }: Readonly<{
-  id: string; approved: ApprovedReport; onRecomputed: (id: string) => void; reload: () => Promise<unknown>
+function RecomputeForm({ id, approved, latestMealDate, onRecomputed, reload }: Readonly<{
+  id: string; approved: ApprovedReport; latestMealDate: string | null; onRecomputed: (id: string) => void; reload: () => Promise<unknown>
 }>) {
   const [open, setOpen] = useState(false)
   const [valid, setValid] = useState('')
@@ -227,6 +227,9 @@ function RecomputeForm({ id, approved, onRecomputed, reload }: Readonly<{
     const recorded = Date.parse(knownAt)
     if (!Number.isFinite(effective) || !Number.isFinite(recorded) || effective > recorded || recorded > Date.now() || !reason.trim()) {
       setError('Chọn thời điểm hiệu lực không sau thời điểm biết dữ liệu, không vượt giờ hiện tại, và nhập lý do.'); return
+    }
+    if (latestMealDate && valid.slice(0, 10) < latestMealDate) {
+      setError(`Thời điểm hiệu lực phải từ ngày bữa ăn cuối trong báo cáo (${latestMealDate}) trở đi. Mốc này chưa bảo đảm dữ liệu lịch sử đã đầy đủ.`); return
     }
     lock.current = true
     setBusy(true); setError('')
@@ -247,6 +250,7 @@ function RecomputeForm({ id, approved, onRecomputed, reload }: Readonly<{
     {open && <Modal title="Tính lại báo cáo" onClose={() => setOpen(false)} busy={busy}>
       <form className="report-stack" onSubmit={event => void submit(event)}>
         <p>Thời gian theo giờ Việt Nam (UTC+7).</p>
+        {latestMealDate && <p className="form-help">Ngày bữa ăn cuối trong bản đã duyệt: {latestMealDate}. Mốc hiệu lực cần bao phủ ngày này; hệ thống vẫn kiểm tra tính đầy đủ của dữ liệu lịch sử.</p>}
         <label className="field">Hiệu lực tại<input type="datetime-local" required value={valid} onChange={event => setValid(event.target.value)} /></label>
         <label className="field">Dữ liệu biết đến<input type="datetime-local" required value={known} onChange={event => setKnown(event.target.value)} /></label>
         <label className="field">Lý do tính lại<textarea required maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} /></label>
@@ -255,6 +259,15 @@ function RecomputeForm({ id, approved, onRecomputed, reload }: Readonly<{
       </form>
     </Modal>}
   </div>
+}
+
+function latestReportMealDate(payload: ReportPayload): string | null {
+  const dates = payload.projection.meals.map(meal => meal.date).filter(value => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+    const parsed = new Date(`${value}T00:00:00Z`)
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+  })
+  return dates.length ? dates.reduce((latest, value) => value > latest ? value : latest) : null
 }
 
 function InspectorScopes({ id, scope, names }: Readonly<{ id: string; scope: ReportScope; names: ClassNames }>) {
