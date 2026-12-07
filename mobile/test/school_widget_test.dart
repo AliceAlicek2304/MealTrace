@@ -237,6 +237,104 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+  for (final (mealType, label) in [
+    ('Breakfast', 'Bữa sáng'),
+    ('Lunch', 'Bữa trưa'),
+    ('Snack', 'Bữa phụ'),
+  ]) {
+    testWidgets('Creating a meal session requires and sends $label', (
+      tester,
+    ) async {
+      size(tester, 390);
+      final repo = FakeSchoolRepository();
+      final controller = SchoolController(repo, ['ADMIN'], () async {});
+      addTearDown(controller.dispose);
+      final values = validSchoolValues()..remove('mealType');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: mealTraceTheme,
+          home: SchoolFormPage(
+            form: schoolForms[SchoolOperation.createMealDay]!,
+            controller: controller,
+            contextValues: values,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final picker = find.byWidgetPredicate(
+        (widget) =>
+            widget is DropdownButtonFormField<String> &&
+            widget.decoration.labelText == 'Bữa ăn',
+      );
+      expect(picker, findsOneWidget);
+      expect(find.text('Bữa trưa'), findsNothing);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      expect(find.text('Bữa sáng'), findsOneWidget);
+      expect(find.text('Bữa trưa'), findsOneWidget);
+      expect(find.text('Bữa phụ'), findsOneWidget);
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+      final submit = find.widgetWithText(FilledButton, 'Tạo phiên ăn');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(
+        repo.calls
+            .singleWhere(
+              (call) => call.operation == SchoolOperation.createMealDay,
+            )
+            .input['mealType'],
+        mealType,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+  testWidgets(
+    'Weekly schedule requires choosing meals and sends all three codes',
+    (tester) async {
+      size(tester, 390);
+      final repo = FakeSchoolRepository();
+      final controller = SchoolController(repo, ['ADMIN'], () async {});
+      addTearDown(controller.dispose);
+      final values = validSchoolValues()..remove('mealTypes');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: mealTraceTheme,
+          home: SchoolFormPage(
+            form: schoolForms[SchoolOperation.schedule]!,
+            controller: controller,
+            contextValues: values,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Chọn ít nhất một bữa có phục vụ'),
+        findsOneWidget,
+      );
+      for (final label in ['Bữa sáng', 'Bữa trưa', 'Bữa phụ']) {
+        final chip = find.widgetWithText(FilterChip, label);
+        expect(tester.widget<FilterChip>(chip).selected, isFalse);
+        await tester.ensureVisible(chip);
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+      }
+      final submit = find.widgetWithText(FilledButton, 'Thiết lập lịch tuần');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(
+        repo.calls
+            .singleWhere((call) => call.operation == SchoolOperation.schedule)
+            .input['mealTypes'],
+        ['Breakfast', 'Lunch', 'Snack'],
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   for (final role in ['ADMIN', 'TEACHER', 'KITCHEN_STAFF', 'PARENT']) {
     testWidgets(
       '$role sees only its allowed home shortcuts and function sheet',

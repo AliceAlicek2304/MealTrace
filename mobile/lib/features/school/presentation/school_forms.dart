@@ -414,7 +414,6 @@ final schoolForms = <SchoolOperation, SchoolForm>{
           'Lunch': 'Bữa trưa',
           'Snack': 'Bữa phụ',
         },
-        initial: 'Lunch',
       ),
       yearField,
     ],
@@ -525,11 +524,12 @@ final schoolForms = <SchoolOperation, SchoolForm>{
           'Lunch': 'Bữa trưa',
           'Snack': 'Bữa phụ',
         },
-        initial: ['Lunch'],
       ),
       reasonField,
     ],
     bound: ['expectedRevision'],
+    help:
+        'Chọn ít nhất một bữa có phục vụ; có thể chọn nhiều bữa. Giờ chốt: sáng 21:00 hôm trước; trưa và bữa phụ 07:00 trong ngày.',
   ),
   SchoolOperation.calendarDay: const SchoolForm(
     SchoolOperation.calendarDay,

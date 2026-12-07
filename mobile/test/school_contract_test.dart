@@ -138,6 +138,13 @@ void main() {
       );
       expect(input.keys.where((key) => !properties.contains(key)), isEmpty);
       if (entry.key == SchoolOperation.createMealDay) {
+        expect(
+          schoolForms[entry.key]!.fields
+              .singleWhere((field) => field.key == 'mealType')
+              .initial,
+          isNull,
+          reason: 'Creating a session must require an explicit meal choice.',
+        );
         expect(input['mealType'], 'Lunch');
         for (final mealType in ['Breakfast', 'Lunch', 'Snack']) {
           expect(
@@ -152,6 +159,15 @@ void main() {
       if (entry.key == SchoolOperation.schedule ||
           entry.key == SchoolOperation.calendarDay) {
         expect(input['mealTypes'], ['Lunch']);
+        if (entry.key == SchoolOperation.schedule) {
+          expect(
+            schoolForms[entry.key]!.fields
+                .singleWhere((field) => field.key == 'mealTypes')
+                .initial,
+            isNull,
+            reason: 'A new weekly schedule must not select lunch implicitly.',
+          );
+        }
         final allMealTypes = ['Breakfast', 'Lunch', 'Snack'];
         expect(
           formInput(schoolForms[entry.key]!, {

@@ -44,7 +44,7 @@ export function PortionsPage({ roles }: Readonly<{ roles: string[] }>) {
   const [dayPage, setDayPage] = useState(1)
   const [filterDate, setFilterDate] = useState('')
   const [date, setDate] = useState('')
-  const [mealType, setMealType] = useState('Lunch')
+  const [mealType, setMealType] = useState('')
   const [schoolYear, setSchoolYear] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [detailTab, setDetailTab] = useState<'portions' | 'exceptions' | 'amendments'>('portions')
@@ -71,7 +71,7 @@ export function PortionsPage({ roles }: Readonly<{ roles: string[] }>) {
     <p className="lead">Tổng hợp suất ăn theo lớp từ ghi danh, báo vắng đúng hạn và các ngoại lệ. Sau giờ chốt, bản số liệu được lưu làm căn cứ chuẩn bị bữa ăn.</p>
     {createOpen && <Modal title="Tạo phiên ăn" busy={createDay.isPending} onClose={() => setCreateOpen(false)}><form className="workflow-form" onSubmit={submitDay}>
       <label className="field">Ngày ăn<input type="date" required value={date} onChange={e => setDate(e.target.value)} /></label>
-      <label className="field">Phiên ăn<select required value={mealType} onChange={e => setMealType(e.target.value)}>{mealTypeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+      <label className="field meal-type-field">Phiên ăn<select aria-label="Phiên ăn" required value={mealType} onChange={e => setMealType(e.target.value)}><option value="" disabled>Chọn bữa ăn</option>{mealTypeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
       <p className="form-help">Giờ chốt: bữa sáng 21:00 hôm trước; bữa trưa và bữa phụ 07:00 trong ngày.</p>
       <SchoolYearPicker value={schoolYear} onChange={setSchoolYear} configuredOnly />
       <button type="submit" className="button primary" disabled={createDay.isPending}>Tạo phiên</button>
