@@ -7,14 +7,14 @@ namespace MealTrace.Infrastructure.Persistence.Repositories;
 
 internal sealed class StudentImportRepository(MealTraceDbContext db) : IStudentImportRepository
 {
-    public Task<bool> ClassExistsAsync(Guid classId, CancellationToken ct) =>
-        PersistenceErrors.ExecuteAsync(() => db.Classes.AnyAsync(room => room.Id == classId, ct));
     public Task<List<string>> ExistingNamesAsync(Guid classId, CancellationToken ct) =>
         PersistenceErrors.ExecuteAsync(() => db.Students.AsNoTracking().Where(student => student.ClassId == classId ||
             student.Enrollments.Any(enrollment => enrollment.ClassId == classId)).Select(student => student.FullName).ToListAsync(ct));
     public void Add(Student student) => db.Students.Add(student);
     public void AddBatch(StudentImportBatch batch) => db.StudentImportBatches.Add(batch);
     public Task<SchoolClass?> FindClassAsync(Guid classId, CancellationToken ct) => db.Classes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == classId, ct);
+    public Task<AcademicYear?> FindAcademicYearAsync(string code, CancellationToken ct) =>
+        db.AcademicYears.AsNoTracking().FirstOrDefaultAsync(x => x.Code == code, ct);
     private IQueryable<StudentImportBatchSummary> Summaries(IQueryable<StudentImportBatch> batches) =>
         from batch in batches
         join user in db.Users.AsNoTracking() on batch.ImportedByUserId equals user.Id

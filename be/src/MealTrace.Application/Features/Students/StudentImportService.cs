@@ -15,8 +15,12 @@ public sealed class StudentImportService(IStudentSpreadsheetReader reader, IStud
     public async Task<Result<StudentImportPreview>> PreviewAsync(Stream file, Guid classId, DateOnly startDate, CancellationToken ct)
     {
         if (!actor.IsInRole(RoleNames.Admin) || actor.UserId is null) return Result.Forbidden();
-        if (startDate < SchoolTime.Today(clock.GetUtcNow()) || !await repository.ClassExistsAsync(classId, ct))
-            return Result.Invalid("Chọn lớp có sẵn và ngày bắt đầu từ hôm nay.");
+        var room = await repository.FindClassAsync(classId, ct);
+        if (room is null)
+            return Result.Invalid("Chọn lớp có sẵn và ngày bắt đầu trong niên khóa.");
+        var year = await repository.FindAcademicYearAsync(room.SchoolYear, ct);
+        if (year is null || startDate < year.StartDate || startDate > year.EndDate)
+            return Result.Invalid("Chọn lớp có sẵn và ngày bắt đầu trong niên khóa.");
         StudentImportSheet sheet;
         try { sheet = reader.Read(file); }
         catch (InvalidStudentSpreadsheetException ex) { return Result.Invalid(ex.Message); }

@@ -8,6 +8,7 @@ import { isAxiosError } from 'axios'
 import { schoolDateTime } from '../../lib/schoolTime'
 
 type LinkRequest = { id: string; studentCode: string; studentName: string; relationship: string; note: string; status: string; requestedAt: string; reviewReason: string | null; revision: number; parentName: string; parentPhone: string | null; className: string | null; classId: string | null; revokedAt: string | null; revocationReason: string | null }
+type AcademicYear = { code: string }
 const statuses: Record<string, string> = { PENDING: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối', CANCELLED: 'Đã hủy', REVOKED: 'Đã thu hồi' }
 const relationships: Record<string, string> = { FATHER: 'Cha', MOTHER: 'Mẹ', GUARDIAN: 'Người giám hộ' }
 const successMessages = { create: 'Đã gửi yêu cầu liên kết. Vui lòng chờ nhà trường duyệt.', cancel: 'Đã hủy yêu cầu liên kết.', review: 'Đã xử lý yêu cầu liên kết.', bulk: 'Đã xử lý các yêu cầu đã chọn.', revoke: 'Đã thu hồi liên kết.' }
@@ -20,6 +21,7 @@ type ParentLinksPageState = { modal: 'create' | 'review' | 'cancel' | 'bulk' | '
 
 export function ParentLinksPage({ roles }: Readonly<{ roles: string[] }>) {
   const parent = roles.includes('PARENT')
+  const admin = roles.includes('ADMIN')
   const staff = roles.some(x => ['ADMIN', 'TEACHER'].includes(x))
   const [review, setReview] = useState(!parent)
   const [status, setStatus] = useState(!parent ? 'PENDING' : '')
@@ -32,6 +34,16 @@ export function ParentLinksPage({ roles }: Readonly<{ roles: string[] }>) {
   const [checked, setChecked] = useState<Record<string, number>>({})
   const pageSize = review ? 100 : 25
   const classes = useQuery({ queryKey: ['parent-link-classes', review], enabled: staff || parent, queryFn: async () => (await api.get<{ id: string; name: string; schoolYear: string }[]>(review ? '/student-link-requests/classes' : '/parent/link-requests/classes')).data })
+  const academicYears = useQuery({ queryKey: ['academic-years'], enabled: review && admin, queryFn: async () => {
+    const data = (await api.get<unknown>('/academic-years')).data
+    if (!Array.isArray(data)) return []
+    return data.flatMap((item): AcademicYear[] => item && typeof item === 'object' && 'code' in item && typeof item.code === 'string' ? [{ code: item.code }] : [])
+  } })
+  const reviewYears = sortSchoolYearsNewestFirst([...new Set([
+    ...(admin ? academicYears.data?.map(item => item.code) ?? [] : []),
+    ...(classes.data?.map(item => item.schoolYear) ?? []),
+  ])])
+  const classesForYear = classes.data?.filter(item => !year || item.schoolYear === year) ?? []
   const room = classes.data?.find(x => x.id === classId)
   const [busy, setBusy] = useState(false)
   const cache = useQueryClient()
@@ -71,8 +83,10 @@ export function ParentLinksPage({ roles }: Readonly<{ roles: string[] }>) {
     <div className="actions">{!review && <button type="button" className="button primary" data-compact-label="Yêu cầu liên kết" aria-label="Yêu cầu liên kết trẻ" onClick={() => open('create')}>Yêu cầu liên kết trẻ</button>}
     <button type="button" className="button secondary" data-compact-label="Tải lại" aria-label="Tải lại danh sách" disabled={query.isFetching || busy} onClick={() => void cache.invalidateQueries()}>Tải lại danh sách</button></div>
     {!review && query.data?.items.some(item => item.status === 'APPROVED') && <p>Yêu cầu đã được duyệt. <a href="#/absences">Xem trẻ và đăng ký không ăn</a>.</p>}
-    {review && <div className="panel link-class-panel"><label className="field">Năm học<select value={year} onChange={e => { setYear(e.target.value); setClassId(''); setPage(1); setChecked({}) }}><option value="">Tất cả năm học</option>{sortSchoolYearsNewestFirst([...new Set(classes.data?.map(x => x.schoolYear) ?? [])]).map(x => <option key={x}>{x}</option>)}</select></label><label className="field">Lớp phụ trách<select value={classId} onChange={e => { setClassId(e.target.value); setPage(1); setChecked({}) }}><option value="">Tất cả lớp được phân công</option>{classes.data?.filter(x => !year || x.schoolYear === year).map(x => <option key={x.id} value={x.id}>{x.name} · {x.schoolYear}</option>)}</select></label>
+    {review && <div className="panel link-class-panel"><label className="field">Năm học<select value={year} disabled={classes.isPending || classes.isError || (admin && academicYears.isPending)} onChange={e => { setYear(e.target.value); setClassId(''); setPage(1); setChecked({}) }}><option value="">Tất cả năm học</option>{reviewYears.map(x => <option key={x}>{x}</option>)}</select></label><label className="field">Lớp phụ trách<select value={classId} disabled={classes.isPending || classes.isError} onChange={e => { setClassId(e.target.value); setPage(1); setChecked({}) }}><option value="">{year ? 'Tất cả lớp được phân công trong năm học này' : 'Tất cả lớp được phân công'}</option>{classesForYear.map(x => <option key={x.id} value={x.id}>{x.name} · {x.schoolYear}</option>)}</select></label>
+      {academicYears.isError && <p role="alert">Không tải được danh sách năm học. <button type="button" onClick={() => void academicYears.refetch()}>Thử lại</button></p>}
       {classes.isError && <p role="alert">{apiErrorMessage(classes.error)} <button type="button" onClick={() => void classes.refetch()}>Thử lại</button></p>}
+      {!classes.isPending && !classes.isError && classesForYear.length === 0 && <p role="status">{classes.data?.length ? 'Không có lớp được phân công trong niên khóa đã chọn.' : 'Tài khoản chưa được phân công lớp.'}</p>}
       <div className="actions"><button type="button" className="button secondary" data-compact-label="Chọn trang" aria-label="Chọn yêu cầu chờ trên trang" title="Chọn yêu cầu chờ trên trang" disabled={(!classId && !year) || query.isFetching || busy} onClick={() => setChecked(Object.fromEntries((query.data?.items ?? []).filter(x => x.status === 'PENDING').map(x => [x.id, x.revision])))}>Chọn yêu cầu chờ trên trang</button><button type="button" className="button secondary" onClick={() => setChecked({})} disabled={busy}>Bỏ chọn</button><button type="button" className="button primary" data-compact-label={`Xử lý (${Object.keys(checked).length})`} aria-label={`Xử lý ${Object.keys(checked).length} yêu cầu đã chọn`} title={`Xử lý ${Object.keys(checked).length} yêu cầu đã chọn`} disabled={(!classId && !year) || !Object.keys(checked).length || query.isFetching || busy} onClick={() => open('bulk')}>Xử lý {Object.keys(checked).length} yêu cầu đã chọn</button></div>
       <p>Rà danh sách trẻ, tên phụ huynh và SĐT; bỏ chọn trường hợp chưa rõ. Mỗi lượt xử lý tối đa 100 yêu cầu đã chọn.</p></div>}
     <div className="link-status-filter"><label className="field">Trạng thái yêu cầu<select value={status} onChange={e => { setStatus(e.target.value); setPage(1); setChecked({}) }}><option value="">Tất cả trạng thái</option>{Object.entries(statuses).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label></div>

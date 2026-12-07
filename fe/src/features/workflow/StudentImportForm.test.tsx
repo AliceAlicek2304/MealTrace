@@ -14,17 +14,25 @@ Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true
 vi.mock('../../components/ClassPicker', () => ({ ClassPicker: ({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled: boolean }) =>
   <label>Lớp<select value={value} disabled={disabled} onChange={event => onChange(event.target.value)}><option value="">Chọn</option><option value="class-1">A3</option><option value="class-2">A4</option></select></label> }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
-function mount() {
+function stubLookups() {
+  vi.spyOn(api, 'get').mockImplementation(async url => ({ data: url === '/admin/academic-years'
+    ? [{ code: '2026-2027', startDate: '2026-09-01', endDate: '2027-05-31' }, { code: '2027-2028', startDate: '2027-09-01', endDate: '2028-05-31' }]
+    : url === '/classes' ? [{ id: 'class-1', name: 'A3', schoolYear: '2026-2027' }, { id: 'class-2', name: 'A4', schoolYear: '2026-2027' }]
+    : [] }))
+}
+async function mount(initialClassId = 'class-1') {
+  stubLookups()
   const done = vi.fn()
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><StudentImportForm initialClassId="class-1" onDone={done} onBusy={() => {}} /></QueryClientProvider>)
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><StudentImportForm initialClassId={initialClassId} onDone={done} onBusy={() => {}} /></QueryClientProvider>)
   const file = new File(['xlsx sample'], 'DanhSach.xlsx')
   fireEvent.change(screen.getByLabelText('File danh sách XLSX'), { target: { files: [file] } })
+  if (initialClassId) await waitFor(() => expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe('2026-09-01'))
   return { done, file }
 }
 it('previews multipart upload and requires confirmation before importing; changing class clears preview', async () => {
   const post = vi.spyOn(api, 'post').mockResolvedValueOnce({ data: { sheetName: 'Sheet1', ignoredColumns: ['SĐT'], canImport: true, rows: [{ row: 4, fullName: 'Nguyễn An', dateOfBirth: '2021-12-03', gender: 'FEMALE', parentPhoneNumber: '0900000001', error: null }, { row: 5, fullName: 'Bình', dateOfBirth: '2021-01-01', gender: 'MALE', parentPhoneNumber: null, error: null }] } })
     .mockResolvedValueOnce({ data: { created: 1 } })
-  const { done, file } = mount()
+  const { done, file } = await mount()
   fireEvent.submit(screen.getByLabelText('File danh sách XLSX').closest('form')!)
   await screen.findByRole('button', { name: 'Xem chi tiết Nguyễn An' })
   expect(screen.getByRole('dialog', { name: 'Kiểm tra danh sách trẻ' })).toBeTruthy()
@@ -43,6 +51,7 @@ it('previews multipart upload and requires confirmation before importing; changi
   const form = post.mock.calls[0][1] as FormData
   expect(form.get('file')).toBe(file)
   expect(form.get('classId')).toBe('class-1')
+  expect(form.get('startDate')).toBe('2026-09-01')
   expect(screen.getByText('Nhập 2 trẻ').hasAttribute('disabled')).toBe(true)
   fireEvent.click(screen.getByText('Quay lại chọn file'))
   fireEvent.change(screen.getByLabelText('Lớp'), { target: { value: 'class-2' } })
@@ -54,7 +63,7 @@ it('previews multipart upload and requires confirmation before importing; changi
 it('submits the same file only after the admin accepts a clean preview', async () => {
   const post = vi.spyOn(api, 'post').mockResolvedValueOnce({ data: { sheetName: 'Sheet1', ignoredColumns: [], canImport: true, rows: [{ row: 4, fullName: 'An', error: null }] } })
     .mockResolvedValueOnce({ data: { created: 1 } })
-  const { done, file } = mount()
+  const { done, file } = await mount()
   fireEvent.submit(screen.getByLabelText('File danh sách XLSX').closest('form')!)
   await screen.findByRole('button', { name: 'Xem chi tiết An' })
   fireEvent.click(screen.getByLabelText('Tôi đã kiểm tra danh sách và lớp nhận trẻ'))
@@ -65,13 +74,25 @@ it('submits the same file only after the admin accepts a clean preview', async (
 })
 it('shows row errors and blocks confirmation without partially importing', async () => {
   const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { sheetName: 'Sheet1', ignoredColumns: ['SĐT'], canImport: false, rows: [{ row: 4, fullName: 'An', error: 'Trùng họ tên' }] } })
-  mount(); fireEvent.submit(screen.getByLabelText('File danh sách XLSX').closest('form')!)
+  await mount(); fireEvent.submit(screen.getByLabelText('File danh sách XLSX').closest('form')!)
   await screen.findByText('Trùng họ tên')
   expect(screen.getByText('Nhập 1 trẻ').hasAttribute('disabled')).toBe(true)
   expect(post).toHaveBeenCalledTimes(1)
 })
 
+it('selects year first and fills the start date with the academic year start', async () => {
+  stubLookups()
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><StudentImportForm onDone={() => {}} onBusy={() => {}} /></QueryClientProvider>)
+  await waitFor(() => expect((screen.getByLabelText('Niên khóa') as HTMLSelectElement).disabled).toBe(false))
+  fireEvent.change(screen.getByLabelText('Niên khóa'), { target: { value: '2027-2028' } })
+  expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe('2027-09-01')
+  expect((screen.getByLabelText('Lớp') as HTMLSelectElement).value).toBe('')
+  fireEvent.change(screen.getByLabelText('Niên khóa'), { target: { value: '2026-2027' } })
+  expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe('2026-09-01')
+})
+
 it('returns to the upload dialog and restores scrolling when both dialogs close after import', async () => {
+  stubLookups()
   vi.spyOn(api, 'post').mockResolvedValueOnce({ data: { sheetName: 'Sheet1', ignoredColumns: [], canImport: true, rows: [{ row: 4, fullName: 'An', error: null }] } })
     .mockResolvedValueOnce({ data: { created: 1 } })
   function Harness() {
@@ -80,6 +101,7 @@ it('returns to the upload dialog and restores scrolling when both dialogs close 
   }
   const previousOverflow = document.body.style.overflow
   render(<QueryClientProvider client={new QueryClient()}><Harness /></QueryClientProvider>)
+  await waitFor(() => expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe('2026-09-01'))
   fireEvent.change(screen.getByLabelText('File danh sách XLSX'), { target: { files: [new File(['sample'], 'test.xlsx')] } })
   fireEvent.submit(screen.getByLabelText('File danh sách XLSX').closest('form')!)
   await screen.findByRole('dialog', { name: 'Kiểm tra danh sách trẻ' })
@@ -94,7 +116,7 @@ it('returns to the upload dialog and restores scrolling when both dialogs close 
 it('shows upload failures as a modal toast without an inline error paragraph', async () => {
   vi.spyOn(api, 'post').mockRejectedValue(new Error('Network failed'))
   const notify = vi.spyOn(toast, 'error')
-  mount()
+  await mount()
   fireEvent.submit(screen.getByLabelText('File danh sách XLSX').closest('form')!)
   await waitFor(() => expect(notify).toHaveBeenCalledWith('Có lỗi xảy ra. Vui lòng thử lại.', { toasterId: 'edit-modal' }))
   expect(screen.queryByRole('alert')).toBeNull()
@@ -104,7 +126,7 @@ it('shows upload failures as a modal toast without an inline error paragraph', a
 it('shows invalid file feedback as a toast and never sends the file', async () => {
   const post = vi.spyOn(api, 'post')
   const notify = vi.spyOn(toast, 'error')
-  mount()
+  await mount()
   fireEvent.change(screen.getByLabelText('File danh sách XLSX'), { target: { files: [new File(['text'], 'test.pdf')] } })
   fireEvent.submit(screen.getByLabelText('File danh sách XLSX').closest('form')!)
   expect(notify).toHaveBeenCalledWith('Chọn file XLSX không rỗng, tối đa 5 MB.', { toasterId: 'edit-modal' })
