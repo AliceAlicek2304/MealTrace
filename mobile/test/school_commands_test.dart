@@ -6,6 +6,29 @@ import 'package:mealtrace_mobile/features/school/domain/school_commands.dart';
 import 'package:mealtrace_mobile/features/school/domain/school_models.dart';
 
 void main() {
+  test('Opening a calendar day requires at least one served meal', () {
+    expect(
+      validateSchoolCommand(
+        SchoolOperation.calendarDay,
+        {'mode': 'OPEN', 'mealTypes': <String>[]},
+        const {},
+        const [],
+      ),
+      isNotNull,
+    );
+    expect(
+      validateSchoolCommand(
+        SchoolOperation.calendarDay,
+        {
+          'mode': 'OPEN',
+          'mealTypes': <String>['Lunch'],
+        },
+        const {},
+        const [],
+      ),
+      isNull,
+    );
+  });
   test(
     'School closures block single days and closed periods but allow mixed periods',
     () {

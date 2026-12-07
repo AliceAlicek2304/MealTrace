@@ -136,6 +136,18 @@ void main() {
         validSchoolValues(),
       );
       expect(input.keys.where((key) => !properties.contains(key)), isEmpty);
+      if (entry.key == SchoolOperation.createMealDay) {
+        expect(input['mealType'], 'Lunch');
+      }
+      if (entry.key == SchoolOperation.schedule ||
+          entry.key == SchoolOperation.calendarDay) {
+        expect(input['mealTypes'], ['Lunch']);
+      }
+      if (entry.key == SchoolOperation.reportAbsence) {
+        expect(input, containsPair('fromDate', isA<String>()));
+        expect(input, containsPair('toDate', isA<String>()));
+        expect(input, isNot(contains('mealType')));
+      }
       // Legacy optional inputs intentionally replaced by the web's newer flow.
       final omitted = switch (entry.key) {
         SchoolOperation.linkParent => {'email'},
