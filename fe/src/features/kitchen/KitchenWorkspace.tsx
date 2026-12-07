@@ -10,6 +10,7 @@ import { schoolDateTime, schoolToday, schoolTime } from '../../lib/schoolTime'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { FilterPanel } from '../../components/FilterPanel'
 import { QueryState } from '../../components/QueryState'
+import type { Recipe } from './operationsApi'
 
 function normalizeRecipeQuantity(value: string) {
   const normalizedInput = value.replace(',', '.').replace(/[^\d.]/g, '')
@@ -371,7 +372,7 @@ export function KitchenWorkspace() {
     queryKey: ['recipe-catalog', recipeSearchTerm, recipePage],
     queryFn: async () =>
       (
-        await api.get<{ items: RecipeCatalogItem[]; total: number }>(
+        await api.get<{ items: Recipe[]; total: number }>(
           '/kitchen/recipes',
           {
             params: {
