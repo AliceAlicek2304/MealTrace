@@ -36,6 +36,8 @@ export const photoEvidenceApi = {
     if (photo.contentUrl !== `/api${path}`) throw new Error('Photo preview unavailable')
     return readPhoto(path, signal)
   },
+  mealContent: (photoId: string, signal: AbortSignal) =>
+    readPhoto(`/kitchen/photos/${encodeURIComponent(photoId)}/content`, signal),
 }
 
 async function readPhoto(path: string, signal: AbortSignal) {

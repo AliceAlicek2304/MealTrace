@@ -48,6 +48,17 @@ public sealed class MealService(IMealRepository repository)
         var day = await repository.FindMealDayDetailsAsync(id);
         if (day is null)
             return Result.NotFound();
+        var legacyEvidence = day.Evidence.Select(e => new MealEvidenceSummary
+        {
+            Id = e.Id,
+            Kind = e.Kind,
+            Description = e.Description,
+            PhotoUrl = e.PhotoUrl,
+            CapturedAt = e.CapturedAt,
+            SyncedAt = e.SyncedAt,
+            AmendsId = e.AmendsId
+        });
+        var servingPhotoEvidence = await repository.ListServingPhotoEvidenceAsync(day.Id);
         return Result.Success(new MealDayDetail
         {
             Id = day.Id,
@@ -76,16 +87,9 @@ public sealed class MealService(IMealRepository repository)
                 Reason = s.Reason,
                 SupersedesId = s.SupersedesId
             }),
-            Evidence = day.Evidence.OrderBy(e => e.CapturedAt).Select(e => new MealEvidenceSummary
-            {
-                Id = e.Id,
-                Kind = e.Kind,
-                Description = e.Description,
-                PhotoUrl = e.PhotoUrl,
-                CapturedAt = e.CapturedAt,
-                SyncedAt = e.SyncedAt,
-                AmendsId = e.AmendsId
-            })
+            Evidence = legacyEvidence.Concat(servingPhotoEvidence)
+                .OrderBy(evidence => evidence.CapturedAt)
+                .ThenBy(evidence => evidence.Id)
         });
     }
 

@@ -11,5 +11,6 @@ public interface IMealRepository
     Task<List<MealDaySummary>> SearchMealDaysAsync(MealDayListFilter filter, int page, int size, CancellationToken ct);
     Task<List<MealDay>> ListMealDaysAsync(DateOnly? from, DateOnly? to);
     Task<MealDay?> FindMealDayDetailsAsync(Guid id);
+    Task<List<MealEvidenceSummary>> ListServingPhotoEvidenceAsync(Guid mealDayId);
     Task<ReportLineageResponse?> FindReportLineageAsync(Guid id);
 }

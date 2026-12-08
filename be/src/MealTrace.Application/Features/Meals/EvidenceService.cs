@@ -184,6 +184,22 @@ public sealed class EvidenceService(
         return await ReadPhotoContentAsync(photo, ct);
     }
 
+    public async Task<PhotoContentResult> GetKitchenPhotoContentAsync(Guid photoId, CancellationToken ct = default)
+    {
+        if (!actor.IsInRole(RoleNames.KitchenStaff) && !actor.IsInRole(RoleNames.Admin))
+        {
+            throw new KitchenException(403, "FORBIDDEN", "Bạn không có quyền xem ảnh minh chứng.");
+        }
+
+        var photo = await repository.FindPhotoByIdAsync(photoId, tracking: false, ct);
+        if (photo is null || !string.Equals(photo.StorageState, "FINALIZED", StringComparison.Ordinal))
+        {
+            throw KitchenException.NotFound("PHOTO_NOT_FOUND", "Không tìm thấy ảnh minh chứng.");
+        }
+
+        return await ReadPhotoContentAsync(photo, ct);
+    }
+
     private void EnsureAdmin()
     {
         if (!actor.IsInRole(RoleNames.Admin) || actor.UserId is null)

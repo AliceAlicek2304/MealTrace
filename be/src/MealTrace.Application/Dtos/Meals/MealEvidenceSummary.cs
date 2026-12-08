@@ -10,4 +10,6 @@ public sealed record MealEvidenceSummary
     public DateTimeOffset CapturedAt { get; init; }
     public DateTimeOffset SyncedAt { get; init; }
     public Guid? AmendsId { get; init; }
+    public Guid? PhotoId { get; init; }
+    public string? ReviewState { get; init; }
 }

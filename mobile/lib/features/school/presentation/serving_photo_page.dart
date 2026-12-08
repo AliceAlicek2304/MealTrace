@@ -23,8 +23,24 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
   final Map<String, Future<Uint8List>> _imageBytes = {};
   bool capturing = false;
 
-  Future<Uint8List> _bytes(String id) =>
-      _imageBytes.putIfAbsent(id, () => widget.sync.store.bytes(id));
+  Future<Uint8List> _bytes(EvidencePhoto photo) => _imageBytes.putIfAbsent(
+    photo.id,
+    () async {
+      if (photo.sync == PhotoSync.synced) {
+        final serverId = photo.serverId;
+        if (serverId == null) {
+          throw const SchoolFailure('Ảnh đã gửi nhưng thiếu mã trên máy chủ.');
+        }
+        final result = await widget.sync.school.execute(
+          SchoolOperation.servingPhotoContent,
+          context: {'id': serverId},
+        );
+        return result.bytes ??
+            (throw const SchoolFailure('Máy chủ không trả dữ liệu ảnh.'));
+      }
+      return widget.sync.store.bytes(photo.id);
+    },
+  );
 
   @override
   void initState() {
@@ -162,28 +178,32 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
               for (final photo in photos)
                 Card(
                   child: ListTile(
-                    leading: FutureBuilder<Uint8List>(
-                      future: _bytes(photo.id),
-                      builder: (context, snapshot) => ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: SizedBox(
-                          width: 56,
-                          height: 56,
-                          child: snapshot.hasData
-                              ? Image.memory(
-                                  snapshot.data!,
-                                  fit: BoxFit.cover,
-                                  cacheWidth: 240,
-                                  errorBuilder: (context, error, stack) =>
-                                      const Icon(Icons.broken_image_outlined),
-                                )
-                              : const ColoredBox(
-                                  color: MealColors.lavender,
-                                  child: Icon(Icons.photo_outlined),
-                                ),
-                        ),
-                      ),
-                    ),
+                    leading: photo.sync == PhotoSync.synced
+                        ? const MealIcon(Icons.cloud_done_outlined, size: 56)
+                        : FutureBuilder<Uint8List>(
+                            future: _bytes(photo),
+                            builder: (context, snapshot) => ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: SizedBox(
+                                width: 56,
+                                height: 56,
+                                child: snapshot.hasData
+                                    ? Image.memory(
+                                        snapshot.data!,
+                                        fit: BoxFit.cover,
+                                        cacheWidth: 240,
+                                        errorBuilder: (context, error, stack) =>
+                                            const Icon(
+                                              Icons.broken_image_outlined,
+                                            ),
+                                      )
+                                    : const ColoredBox(
+                                        color: MealColors.lavender,
+                                        child: Icon(Icons.photo_outlined),
+                                      ),
+                              ),
+                            ),
+                          ),
                     title: Text(
                       schoolTimestamp(photo.capturedAt.toIso8601String()),
                       maxLines: 1,
@@ -233,7 +253,7 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               FutureBuilder<Uint8List>(
-                future: _bytes(photo.id),
+                future: _bytes(photo),
                 builder: (context, snapshot) => ClipRRect(
                   borderRadius: BorderRadius.circular(16),
                   child: ConstrainedBox(
@@ -244,15 +264,37 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
                             fit: BoxFit.contain,
                             cacheWidth: 1280,
                             errorBuilder: (context, error, stack) =>
-                                const MealEmpty(
-                                  'Không đọc được ảnh trên thiết bị.',
+                                const MealEmpty('Không đọc được ảnh.'),
+                          )
+                        : snapshot.hasError
+                        ? Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  snapshot.error is SchoolFailure
+                                      ? (snapshot.error as SchoolFailure)
+                                            .message
+                                      : 'Không tải được ảnh. Vui lòng thử lại.',
+                                  textAlign: TextAlign.center,
                                 ),
+                                TextButton(
+                                  onPressed: () {
+                                    if (mounted) {
+                                      setState(
+                                        () => _imageBytes.remove(photo.id),
+                                      );
+                                    }
+                                  },
+                                  child: const Text('Tải lại ảnh'),
+                                ),
+                              ],
+                            ),
                           )
                         : const Padding(
                             padding: EdgeInsets.all(16),
-                            child: MealEmpty(
-                              'Ảnh không còn trên thiết bị này.',
-                            ),
+                            child: MealEmpty('Đang tải ảnh…'),
                           ),
                   ),
                 ),

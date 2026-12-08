@@ -65,6 +65,24 @@ internal sealed class MealRepository(MealTraceDbContext db, TimeProvider clock) 
             return await db.MealDays.AsNoTracking().Where(x => x.Id == id).Include("Dishes.RecipeVersion.Recipe").Include("Settlements").Include("Evidence").AsSplitQuery().FirstOrDefaultAsync();
         });
     }
+
+    public Task<List<MealEvidenceSummary>> ListServingPhotoEvidenceAsync(Guid mealDayId) =>
+        PersistenceErrors.ExecuteAsync(() => db.ServingPhotos.AsNoTracking()
+            .Where(photo => photo.Serving.MealDayId == mealDayId && photo.StorageState == "FINALIZED")
+            .OrderBy(photo => photo.CapturedAt)
+            .ThenBy(photo => photo.Id)
+            .Select(photo => new MealEvidenceSummary
+            {
+                Id = photo.Id,
+                PhotoId = photo.Id,
+                Kind = "SERVING_PHOTO",
+                Description = photo.Serving.Class.Name + " · Bản " + photo.ServingVersion.Version,
+                CapturedAt = photo.CapturedAt,
+                SyncedAt = photo.ReceivedAt,
+                ReviewState = photo.ReviewState
+            })
+            .ToListAsync());
+
     public async Task<ReportLineageResponse?> FindReportLineageAsync(Guid id)
     {
         return await PersistenceErrors.ExecuteAsync(async () =>

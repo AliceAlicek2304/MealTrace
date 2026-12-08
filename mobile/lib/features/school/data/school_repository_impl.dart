@@ -74,6 +74,10 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
     '/kitchen/servings/{id}/photos',
   ),
   SchoolOperation.servingPhoto: ApiRoute('GET', '/kitchen/photos/{id}'),
+  SchoolOperation.servingPhotoContent: ApiRoute(
+    'GET',
+    '/kitchen/photos/{id}/content',
+  ),
   SchoolOperation.adminPhotos: ApiRoute('GET', '/admin/photos'),
   SchoolOperation.adminPhotoContent: ApiRoute(
     'GET',
@@ -565,7 +569,8 @@ class SchoolRepositoryImpl implements SchoolRepository {
     }
     final imageRequest =
         operation == SchoolOperation.parentPhotoContent ||
-        operation == SchoolOperation.adminPhotoContent;
+        operation == SchoolOperation.adminPhotoContent ||
+        operation == SchoolOperation.servingPhotoContent;
     final reportMime = switch (operation) {
       SchoolOperation.monthlyReportPdf => 'application/pdf',
       SchoolOperation.monthlyReportCsv => 'text/csv',
@@ -640,7 +645,8 @@ class SchoolRepositoryImpl implements SchoolRepository {
           413 => 'Ảnh vượt quá 10 MB.',
           429 => 'Thao tác quá nhanh. Vui lòng chờ và thử lại.',
           500
-              when operation == SchoolOperation.adminPhotoContent &&
+              when (operation == SchoolOperation.adminPhotoContent ||
+                      operation == SchoolOperation.servingPhotoContent) &&
                   _errorCode(response.body) == 'PHOTO_STORAGE_MISSING' =>
             'Không tìm thấy file ảnh trên máy chủ đang kết nối. Cần dùng chung kho ảnh với máy đã gửi ảnh.',
           _ => 'Máy chủ chưa xử lý được yêu cầu. Vui lòng thử lại.',

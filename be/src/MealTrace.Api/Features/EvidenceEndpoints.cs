@@ -54,6 +54,22 @@ internal static partial class EvidenceEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .WithName("GetKitchenPhoto");
 
+        api.MapGet("/kitchen/photos/{id:guid}/content", async (Guid id, IEvidenceService service, HttpContext context, CancellationToken ct) =>
+            {
+                context.Response.Headers.CacheControl = "no-store, private";
+                context.Response.Headers.XContentTypeOptions = "nosniff";
+                var content = await service.GetKitchenPhotoContentAsync(id, ct);
+                return Results.Bytes(content.Bytes, content.ContentType);
+            })
+            .WithTags("Kitchen - Photo Evidence")
+            .RequireAuthorization(policy => policy.RequireRole(RoleNames.KitchenStaff, RoleNames.Admin))
+            .Produces<Stream>(StatusCodes.Status200OK, "image/jpeg", "image/png")
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
+            .WithName("GetKitchenServingPhotoContent");
+
         api.MapGet("/admin/photos", async (int? page, int? pageSize, IEvidenceService service, HttpContext context, CancellationToken ct) =>
             {
                 context.Response.Headers.CacheControl = "no-store, private";
