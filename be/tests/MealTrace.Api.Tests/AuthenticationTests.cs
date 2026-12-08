@@ -25,6 +25,47 @@ namespace MealTrace.Api.Tests;
 
 public sealed class AuthenticationTests
 {
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
+    public async Task InspectorLogin_UsesSchoolDateAtUtcBoundary()
+    {
+        var utc = new DateTimeOffset(2026, 12, 8, 18, 0, 0, TimeSpan.Zero);
+        using var factory = new AuthTestFactory(clock: new FixedClock(utc));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var seeded = await factory.SeedUsersAsync();
+        Guid inspectorId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var inspector = new ApplicationUser { FullName = "Inspector", UserName = "inspector@test.local",
+                Email = "inspector@test.local", EmailConfirmed = true };
+            Assert.True((await users.CreateAsync(inspector, seeded.Password)).Succeeded);
+            inspectorId = inspector.Id;
+            var admin = await users.FindByEmailAsync(seeded.AdminEmail);
+            db.InspectorGrants.Add(new InspectorGrant { UserId = inspectorId,
+                ExpiresOn = new DateOnly(2026, 12, 8), GrantedById = admin!.Id });
+            await db.SaveChangesAsync();
+        }
+        var expired = await client.PostAsJsonAsync("/api/auth/login",
+            new { identifier = "inspector@test.local", password = seeded.Password });
+        Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var grant = await db.InspectorGrants.SingleAsync(x => x.UserId == inspectorId);
+            grant.ExpiresOn = new DateOnly(2026, 12, 9);
+            await db.SaveChangesAsync();
+        }
+        var active = await client.PostAsJsonAsync("/api/auth/login",
+            new { identifier = "inspector@test.local", password = seeded.Password });
+        Assert.Equal(HttpStatusCode.OK, active.StatusCode);
+    }
+
     [Fact]
     public async Task MealEndpointsRejectAnonymousRequests()
     {
