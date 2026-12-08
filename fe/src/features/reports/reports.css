@@ -20,6 +20,9 @@
 .report-metrics small, .report-id { color: var(--muted); }
 .report-use { border-inline-start: 2px solid #d9c8f4; padding-inline-start: 10px; margin-block: 8px; }
 .report-id, .report-options, .report-issues { overflow-wrap: anywhere; }
+.report-code-details { color: var(--muted); font-size: .9rem; }
+.report-code-details > summary { cursor: pointer; width: fit-content; }
+.report-code-list { display: grid; gap: 6px; margin-top: 6px; }
 .report-line { border: 1px solid #ece3d7; padding: 10px 12px; border-radius: 11px; background: #fffdfa; min-width: 0; overflow-wrap: anywhere; }
 .report-line > summary { cursor: pointer; font-weight: 800; line-height: 1.45; }
 .report-line > summary + * { margin-top: 10px; }

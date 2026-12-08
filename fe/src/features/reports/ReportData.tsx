@@ -78,19 +78,26 @@ export function ReportData({ payload, names }: Readonly<{ payload: ReportPayload
   </div>
 }
 
-export function MealProjection({ projection, names, trace = false }: Readonly<{ projection: ReportPreview; names: ClassNames; trace?: boolean }>) {
+export function MealProjection({ projection, names, trace = false, ingredientNames = {}, ingredientNamesLoading = false }: Readonly<{
+  projection: ReportPreview; names: ClassNames; trace?: boolean
+  ingredientNames?: Readonly<Record<string, string>>; ingredientNamesLoading?: boolean
+}>) {
   const [page, setPage] = useState(1)
   const size = 12
   const visiblePage = Math.min(page, Math.max(1, Math.ceil(projection.meals.length / size)))
   if (!projection.meals.length) return <p className="empty compact">Không có bữa ăn trong phạm vi đã chọn.</p>
   return <div className="report-stack">
     {projection.meals.slice((visiblePage - 1) * size, visiblePage * size).map(meal => <MealLine
-      key={`${meal.mealDayId}-${meal.classId}`} meal={meal} names={names} trace={trace} />)}
+      key={`${meal.mealDayId}-${meal.classId}`} meal={meal} names={names} trace={trace}
+      ingredientNames={ingredientNames} ingredientNamesLoading={ingredientNamesLoading} />)}
     {projection.meals.length > size && <Pagination page={visiblePage} pageSize={size} total={projection.meals.length} onChange={setPage} />}
   </div>
 }
 
-function MealLine({ meal, names, trace }: Readonly<{ meal: ReportMeal; names: ClassNames; trace: boolean }>) {
+function MealLine({ meal, names, trace, ingredientNames, ingredientNamesLoading }: Readonly<{
+  meal: ReportMeal; names: ClassNames; trace: boolean
+  ingredientNames: Readonly<Record<string, string>>; ingredientNamesLoading: boolean
+}>) {
   const [open, setOpen] = useState(false)
   return <details className="report-line" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{day(meal.date)} · {mealName(meal.mealType)} · {className(names, meal.classId)}</summary>
@@ -100,29 +107,45 @@ function MealLine({ meal, names, trace }: Readonly<{ meal: ReportMeal; names: Cl
       <ReportIssues issues={meal.issues} />
       {!meal.serving && <p>Chưa có bản ghi phục vụ.</p>}
       {meal.serving && <>
-        <p>Phục vụ phiên bản {meal.serving.version}{trace && <> · <span className="report-id">{meal.serving.servingId}</span></>}</p>
-        {trace && <p className="report-id">Nhân sự phụ trách · {meal.serving.responsibleStaffId || 'Chưa có mã nhân sự'}</p>}
+        <p>Phục vụ phiên bản {meal.serving.version}</p>
+        {trace && <details className="report-code-details"><summary>Mã phục vụ</summary><div className="report-code-list">
+          <p className="report-id">Bản phục vụ · {meal.serving.servingId}</p>
+          <p className="report-id">Phiên bản thực đơn · {meal.serving.menuVersionId}</p>
+          <p className="report-id">Nhân sự phụ trách · {meal.serving.responsibleStaffId || 'Chưa có mã nhân sự'}</p>
+        </div></details>}
       </>}
       {meal.serving?.dishes.map((dish, index) => <div key={dish.id} className="report-line">
         <strong>Món {index + 1} · {dish.servedPortions} suất</strong>
         {dish.substitutionReason && <p>Đổi món · {dish.substitutionReason}</p>}
-        {trace && <p className="report-id">Phiên bản công thức thực tế {dish.actualRecipeVersionId}</p>}
+        {trace && <details className="report-code-details"><summary>Mã phiên bản công thức</summary><p className="report-id">{dish.actualRecipeVersionId}</p></details>}
         <ReportIssues issues={dish.issues} />
-        {dish.ingredientUses.map(use => <UseDetails key={use.id} use={use} trace={trace} />)}
+        {dish.ingredientUses.map(use => <UseDetails key={use.id} use={use} trace={trace}
+          ingredientName={ingredientNames[use.ingredientId]} ingredientNamesLoading={ingredientNamesLoading} />)}
       </div>)}
     </div>}
   </details>
 }
 
-function UseDetails({ use, trace }: Readonly<{ use: IngredientUse; trace: boolean }>) {
+function UseDetails({ use, trace, ingredientName, ingredientNamesLoading }: Readonly<{
+  use: IngredientUse; trace: boolean; ingredientName?: string; ingredientNamesLoading: boolean
+}>) {
   return <div className="report-use">
     <p><strong>{metric(use.quantity)} {use.unit}</strong> · Nguồn {stateName(use.sourceStatus)} · Dinh dưỡng {stateName(use.nutritionStatus)}</p>
-    {trace && <p className="report-id">Nguyên liệu {use.ingredientId} · Bản dinh dưỡng {use.nutrientVersionId ?? 'Chưa có'}</p>}
+    {trace && <>
+      <p><strong>Nguyên liệu · {ingredientName ?? (ingredientNamesLoading ? 'Đang tải tên…' : 'Chưa có tên trong danh mục')}</strong></p>
+      <details className="report-code-details"><summary>Mã đối chiếu</summary><div className="report-code-list">
+        <p className="report-id">Mã nguyên liệu · {use.ingredientId}</p>
+        <p className="report-id">Bản dinh dưỡng · {use.nutrientVersionId ?? 'Chưa có'}</p>
+        {use.allocations.map(allocation => <div key={allocation.id}>
+          <p className="report-id">Bản phiếu nguồn · {allocation.sourceEntryVersionId}</p>
+          {allocation.source && <p className="report-id">Bản nhà cung cấp · {allocation.source.supplierRevisionId}</p>}
+        </div>)}
+      </div></details>
+    </>}
     {use.missingQuantity != null && use.missingQuantity > 0 && <p>Thiếu {metric(use.missingQuantity)} {use.unit} · {use.missingReason ?? 'Chưa có lý do'}</p>}
     {use.allocations.map(allocation => <div key={allocation.id}>
       <span>{metric(allocation.quantity)} {allocation.unit} · {allocation.source?.supplierName ?? 'Chưa có thông tin nhà cung cấp'}</span>
       {allocation.source && <small> · {day(allocation.source.referenceDate)}{allocation.source.deliveryRef && ` · Phiếu ${allocation.source.deliveryRef}`}{allocation.source.lotRef && ` · Lô ${allocation.source.lotRef}`}</small>}
-      {trace && <p className="report-id">Bản phiếu nguồn {allocation.sourceEntryVersionId}{allocation.source && <> · Bản nhà cung cấp {allocation.source.supplierRevisionId}</>}</p>}
     </div>)}
     <ReportIssues issues={use.issues} />
   </div>

@@ -16,6 +16,7 @@ export type IngredientUse = {
   allocations: Allocation[]; missingQuantity: number | null; missingReason: string | null
   sourceStatus: string; nutritionStatus: string; issues: Issue[]
 }
+type IngredientNamesPage = { items: { id: string; name: string }[]; total: number; pageSize: number }
 type Dish = { id: string; plannedRecipeVersionId: string; actualRecipeVersionId: string; servedPortions: number; substitutionReason: string | null; ingredientUses: IngredientUse[]; issues: Issue[] }
 type Settlement = { id: string; version: number; count: number }
 export type ReportMeal = {
@@ -74,6 +75,31 @@ export const monthlyReportApi = {
     (await api.get<FrozenReport>(scoped(id), { params: viewParams(artifactId), signal })).data,
   trace: async (id: string, artifactId: string, signal?: AbortSignal) =>
     (await api.get<{ projection: ReportPreview }>(`${scoped(id)}/trace`, { params: viewParams(artifactId), signal })).data.projection,
+  async ingredientNames(ids: readonly string[], signal?: AbortSignal): Promise<Record<string, string>> {
+    const unresolved = new Set(ids)
+    const names: Record<string, string> = {}
+    if (!unresolved.size) return names
+
+    const pageSize = 100
+    const first = (await api.get<IngredientNamesPage>('/kitchen/ingredients', {
+      params: { search: '', page: 1, pageSize }, signal,
+    })).data
+    const pageCount = Math.ceil(first.total / pageSize)
+    const addNames = (items: IngredientNamesPage['items']) => {
+      for (const item of items) {
+        if (unresolved.delete(item.id)) names[item.id] = item.name
+      }
+    }
+    addNames(first.items)
+
+    for (let page = 2; page <= pageCount && unresolved.size; page++) {
+      const result = (await api.get<IngredientNamesPage>('/kitchen/ingredients', {
+        params: { search: '', page, pageSize }, signal,
+      })).data
+      addNames(result.items)
+    }
+    return names
+  },
   async download(id: string, format: 'csv' | 'pdf', artifactId: string) {
     const { data } = await api.get<Blob>(`${scoped(id)}/${format}`, { params: viewParams(artifactId), responseType: 'blob' })
     if (!data.type.startsWith(format === 'pdf' ? 'application/pdf' : 'text/csv') || data.size === 0) throw new Error('Invalid report download')
