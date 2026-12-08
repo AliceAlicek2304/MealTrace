@@ -35,7 +35,10 @@ export function operationError(error: unknown) {
 }
 export function operationToast(error: unknown) { toast.error(operationError(error), { toasterId: 'edit-modal' }) }
 export function optionalText(value: string) { return value.trim() || null }
-export function fieldText(form: FormData, key: string) { return String(form.get(key) ?? '').trim() }
+export function fieldText(form: FormData, key: string) {
+  const value = form.get(key)
+  return typeof value === 'string' ? value.trim() : ''
+}
 export function mealLabel(value: string) {
   return mealTypeLabel(value)
 }
