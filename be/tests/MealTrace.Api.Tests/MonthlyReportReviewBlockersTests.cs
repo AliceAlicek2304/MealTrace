@@ -41,6 +41,8 @@ public sealed class MonthlyReportReviewBlockersTests
         public Task<ServingVersion?> FindVersionByClientRequestIdAsync(Guid clientRequestId, CancellationToken ct = default) => Task.FromResult<ServingVersion?>(null);
         public Task<Serving?> FindServingWithVersionAsync(Guid servingId, CancellationToken ct = default) =>
             Task.FromResult(_servings.GetValueOrDefault(servingId));
+        public Task<IReadOnlyDictionary<Guid, string>> FindIngredientNamesAsync(Guid[] ingredientIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
         public Task<Serving?> FindServingByClassAndMealDayAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) =>
             Task.FromResult(_servings.Values.FirstOrDefault(s => s.MealDayId == mealDayId && s.ClassId == classId));
         public Task<bool> MealDayIsActiveAndMatchesClassAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) => Task.FromResult(true);

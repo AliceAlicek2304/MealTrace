@@ -34,6 +34,19 @@ internal sealed class ServingRepository(MealTraceDbContext db) : IServingReposit
         });
     }
 
+    public async Task<IReadOnlyDictionary<Guid, string>> FindIngredientNamesAsync(Guid[] ingredientIds, CancellationToken ct = default)
+    {
+        if (ingredientIds.Length == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        return await PersistenceErrors.ExecuteAsync(async () =>
+            await db.Ingredients.AsNoTracking()
+                .Where(ingredient => ingredientIds.Contains(ingredient.Id))
+                .ToDictionaryAsync(ingredient => ingredient.Id, ingredient => ingredient.Name, ct));
+    }
+
     public async Task<Serving?> FindServingByClassAndMealDayAsync(Guid mealDayId, Guid classId, CancellationToken ct = default)
     {
         return await PersistenceErrors.ExecuteAsync(async () =>

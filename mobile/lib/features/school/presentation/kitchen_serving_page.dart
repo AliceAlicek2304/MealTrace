@@ -544,7 +544,7 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
                               in dish.records('ingredients').indexed)
                             ListTile(
                               title: Text(
-                                "Nguyên liệu ${lineIndex + 1} · ${line.text('quantity')} ${line.text('unit')}",
+                                "${line.text('ingredientName').isEmpty ? 'Nguyên liệu ${lineIndex + 1}' : line.text('ingredientName')} · ${line.text('quantity')} ${line.text('unit')}",
                               ),
                               subtitle: Text(
                                 [

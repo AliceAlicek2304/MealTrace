@@ -171,6 +171,13 @@ public sealed class ServingService(
             return null;
         }
 
+        var ingredientIds = latestVersion.Dishes
+            .SelectMany(dish => dish.IngredientUses)
+            .Select(use => use.IngredientId)
+            .Distinct()
+            .ToArray();
+        var ingredientNames = await _repository.FindIngredientNamesAsync(ingredientIds, ct);
+
         var hasSourceGap = latestVersion.Dishes.Any(d => d.IngredientUses.Any(u => u.MissingQuantity.HasValue && u.MissingQuantity.Value > 0));
 
         var dishDetails = latestVersion.Dishes.Select(d => new ServedDishDetail(
@@ -180,6 +187,7 @@ public sealed class ServingService(
             d.SubstitutionReason,
             d.IngredientUses.Select(u => new IngredientUseDetail(
                 u.IngredientId,
+                ingredientNames.GetValueOrDefault(u.IngredientId, string.Empty),
                 u.NutrientVersionId,
                 u.Quantity,
                 u.Unit,
@@ -624,6 +632,9 @@ public sealed class ServingService(
             _servings.TryGetValue(servingId, out var serving);
             return Task.FromResult(serving);
         }
+
+        public Task<IReadOnlyDictionary<Guid, string>> FindIngredientNamesAsync(Guid[] ingredientIds, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
 
         public Task<Serving?> FindServingByClassAndMealDayAsync(Guid mealDayId, Guid classId, CancellationToken ct = default)
         {

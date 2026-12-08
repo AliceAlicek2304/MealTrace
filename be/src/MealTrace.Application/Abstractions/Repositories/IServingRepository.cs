@@ -9,6 +9,8 @@ public interface IServingRepository
 
     Task<Serving?> FindServingWithVersionAsync(Guid servingId, CancellationToken ct = default);
 
+    Task<IReadOnlyDictionary<Guid, string>> FindIngredientNamesAsync(Guid[] ingredientIds, CancellationToken ct = default);
+
     Task<Serving?> FindServingByClassAndMealDayAsync(Guid mealDayId, Guid classId, CancellationToken ct = default);
 
     Task<bool> MealDayIsActiveAndMatchesClassAsync(Guid mealDayId, Guid classId, CancellationToken ct = default);

@@ -76,6 +76,7 @@ public record ServedDishDetail(
 
 public record IngredientUseDetail(
     Guid IngredientId,
+    string IngredientName,
     Guid? NutrientVersionId,
     decimal Quantity,
     string Unit,
