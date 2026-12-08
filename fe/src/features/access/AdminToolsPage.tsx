@@ -7,7 +7,7 @@ import { Pagination } from '../../components/Pagination'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { QueryState } from '../../components/QueryState'
 import { FilterPanel } from '../../components/FilterPanel'
-import { DetailValues } from '../../components/DetailValues'
+import { AuditDetail } from './AuditDetail'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { schoolDateTime } from '../../lib/schoolTime'
 
@@ -264,8 +264,13 @@ export function AdminToolsPage() {
         </button>
       </section>
       {detail !== null && (
-        <Modal title="Chi tiết hồ sơ" onClose={() => setDetail(null)}>
-          <DetailValues value={detail} />
+        <Modal
+          title="Chi tiết hồ sơ"
+          description="Tóm tắt thao tác và nội dung đã được ghi nhận."
+          wide
+          onClose={() => setDetail(null)}
+        >
+          <AuditDetail value={detail} />
         </Modal>
       )}
       {confirm && (

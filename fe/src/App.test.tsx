@@ -70,6 +70,15 @@ describe('Session restoration and navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Danh sách lớp thử' })).toBeTruthy()
   })
 
+  it('redirects a teacher from attendance while the demo API is unavailable', async () => {
+    setAccessToken('test-token')
+    window.history.replaceState(null, '', '#/attendance')
+    vi.spyOn(api, 'get').mockResolvedValue({ data: user })
+    mount()
+    expect(await screen.findByRole('heading', { name: 'Số suất thử' })).toBeTruthy()
+    expect(window.location.hash).toBe('#/portions')
+  })
+
   it('redirects a teacher away from an admin page', async () => {
     setAccessToken('test-token')
     window.history.replaceState(null, '', '#/accounts')

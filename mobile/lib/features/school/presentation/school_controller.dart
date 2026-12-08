@@ -2,10 +2,15 @@ import 'package:flutter/foundation.dart';
 import '../domain/school_models.dart';
 
 class SchoolController extends ChangeNotifier {
-  SchoolController(this.repository, List<String> roles, this.onUnauthorized)
-    : roles = List.unmodifiable(roles);
+  SchoolController(
+    this.repository,
+    List<String> roles,
+    this.onUnauthorized, {
+    this.inspectorUntil,
+  }) : roles = List.unmodifiable(roles);
   final SchoolRepository repository;
   final List<String> roles;
+  final String? inspectorUntil;
   final Future<void> Function() onUnauthorized;
   SchoolResult? _result;
   String? _error;
@@ -15,6 +20,9 @@ class SchoolController extends ChangeNotifier {
   bool get loading => _loading;
   bool _closed = false;
   int _generation = 0;
+
+  bool allows(SchoolOperation operation) =>
+      canExecute(operation, roles, inspectorUntil: inspectorUntil);
 
   Future<void> load(
     SchoolOperation operation,
@@ -49,7 +57,7 @@ class SchoolController extends ChangeNotifier {
     Map<String, Object?> context = const {},
     Map<String, Object?> input = const {},
   }) async {
-    if (!canExecute(operation, roles)) {
+    if (!allows(operation)) {
       throw const SchoolFailure(
         'Bạn không có quyền thực hiện thao tác này.',
         status: 403,

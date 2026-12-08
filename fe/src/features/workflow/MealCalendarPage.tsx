@@ -1,11 +1,12 @@
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { FilterPanel } from '../../components/FilterPanel'
-import { schoolDateTime, earlierSchoolDate, laterSchoolDate } from '../../lib/schoolTime'
+import { schoolDate, schoolDateTime, earlierSchoolDate, laterSchoolDate } from '../../lib/schoolTime'
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api, apiErrorMessage } from '../../lib/api'
 import { Modal } from '../../components/Modal'
+import { DateInput } from '../../components/DateInput'
 import { Pagination } from '../../components/Pagination'
 import { SchoolYearPicker } from '../../components/SchoolYearPicker'
 
@@ -24,9 +25,24 @@ function CalendarLoadState({ loading, error, onRetry, children }: Readonly<{ loa
   return children
 }
 const weekdays = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy']
+const mealTypeOptions = [
+  { value: 'Breakfast', label: 'Bữa sáng' },
+  { value: 'Lunch', label: 'Bữa trưa' },
+  { value: 'Snack', label: 'Bữa phụ' },
+]
 const actionLabel: Record<string, string> = { CREATE: 'Tạo mới', RESTORE: 'Khôi phục phiên', EXISTS: 'Đã có — bỏ qua', CLOSED: 'Ngày nghỉ — bỏ qua', LOCKED: 'Qua giờ chốt / đã khóa — bỏ qua', OTHER_YEAR: 'Phiên thuộc năm khác — bỏ qua' }
 const auditLabel: Record<string, string> = { SCHEDULE: 'Lịch tuần', OPEN: 'Ngày có ăn', CLOSED: 'Ngày nghỉ', DEFAULT: 'Trở về lịch tuần', GENERATE: 'Tạo phiên hàng loạt' }
-const splitTypes = (text: string) => text.split('\n').map(x => x.trim()).filter(Boolean)
+function canonicalMealType(value: string): string | null {
+  switch (value.trim().toLocaleLowerCase('vi-VN')) {
+    case 'breakfast': case 'bữa sáng': return 'Breakfast'
+    case 'lunch': case 'bữa trưa': return 'Lunch'
+    case 'snack': case 'bữa xế': case 'bữa phụ': return 'Snack'
+    default: return null
+  }
+}
+const normalizeMealTypes = (values: string[]) => [...new Set(values.map(canonicalMealType).filter((value): value is string => value !== null))]
+const mealTypeLabel = (value: string) => mealTypeOptions.find(option => option.value === canonicalMealType(value))?.label ?? value
+const mealTypesLabel = (values: string[]) => values.map(mealTypeLabel).join(', ')
 function matchesDayStatus(day: CalendarDay, status: string): boolean {
   if (!status) return true
   if (status === 'OPEN') return day.isOpen
@@ -40,7 +56,7 @@ function sessionStatusLabel(session: CalendarDay['sessions'][number]): string {
 }
 function calendarDayLabel(data: Calendar, day: CalendarDay): string {
   if (!data.revision && !day.isException) return 'Chưa cấu hình lịch tuần'
-  if (day.isOpen) return day.mealTypes.join(', ')
+  if (day.isOpen) return mealTypesLabel(day.mealTypes)
   return 'Không tổ chức ăn'
 }
 function rangeEnd(from: string, period: 'week' | 'month') {
@@ -60,7 +76,9 @@ export function MealCalendarPage() {
   const [dayStatus, setDayStatus] = useState('')
   const [edit, setEdit] = useState<Edit | null>(null)
   const [checkedDays, setCheckedDays] = useState<number[]>([])
-  const [typesText, setTypesText] = useState('')
+  const [selectedMealTypes, setSelectedMealTypes] = useState<string[]>([])
+  const [unsupportedMealTypes, setUnsupportedMealTypes] = useState<string[]>([])
+  const [replaceUnsupportedMealTypes, setReplaceUnsupportedMealTypes] = useState(false)
   const [mode, setMode] = useState('OPEN')
   const [reason, setReason] = useState('')
   const [previewDialog, setPreviewDialog] = useState<{ code: string; input: GenerateRequest; data: Preview } | null>(null)
@@ -77,8 +95,8 @@ export function MealCalendarPage() {
     await Promise.all(['meal-calendar', 'calendar-history', 'workflow-days', 'meal-days', 'portions', 'meal-decisions', 'meal-day'].map(key => cache.invalidateQueries({ queryKey: [key] })))
   }
   const save = useMutation({ mutationFn: async () => {
-    if (edit!.kind === 'schedule') await api.put(`/admin/meal-calendar/${encodeURIComponent(edit!.code)}/schedule`, { weekdays: checkedDays, mealTypes: splitTypes(typesText), expectedRevision: edit!.revision, reason })
-    else await api.put(`/admin/meal-calendar/${encodeURIComponent(edit!.code)}/days/${edit!.date}`, { mode, mealTypes: mode === 'OPEN' ? splitTypes(typesText) : [], expectedRevision: edit!.revision, reason })
+    if (edit!.kind === 'schedule') await api.put(`/admin/meal-calendar/${encodeURIComponent(edit!.code)}/schedule`, { weekdays: checkedDays, mealTypes: selectedMealTypes, expectedRevision: edit!.revision, reason })
+    else await api.put(`/admin/meal-calendar/${encodeURIComponent(edit!.code)}/days/${edit!.date}`, { mode, mealTypes: mode === 'OPEN' ? selectedMealTypes : [], expectedRevision: edit!.revision, reason })
   },
     onSuccess: async () => { const wasOpen = edit?.kind === 'day' && mode !== 'CLOSED'; setEdit(null); toast.success(wasOpen ? 'Đã cập nhật ngày ăn. Xem trước để tạo những phiên còn thiếu.' : 'Đã cập nhật lịch; giữ lịch sử các phiên.'); await refresh() },
     onError: async error => { toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' }); await cache.invalidateQueries({ queryKey: ['meal-calendar'] }) } })
@@ -91,11 +109,12 @@ export function MealCalendarPage() {
     onError: async error => { toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' }); await cache.invalidateQueries({ queryKey: ['meal-calendar'] }) } })
   function openSchedule() {
     if (!data) return
-    setEdit({ code, revision: data.revision, kind: 'schedule' }); setCheckedDays(data.revision ? data.weekdays : [1, 2, 3, 4, 5]); setTypesText(data.mealTypes.length ? data.mealTypes.join('\n') : 'Bữa trưa'); setReason('')
+    setEdit({ code, revision: data.revision, kind: 'schedule' }); setCheckedDays(data.revision ? data.weekdays : [1, 2, 3, 4, 5]); setSelectedMealTypes(data.revision ? normalizeMealTypes(data.mealTypes) : []); setUnsupportedMealTypes(data.revision ? data.mealTypes.filter(type => canonicalMealType(type) === null) : []); setReplaceUnsupportedMealTypes(false); setReason('')
   }
   function openDay(day: CalendarDay) {
     if (!data) return
-    setEdit({ code, revision: data.revision, kind: 'day', date: day.date }); setMode(day.isOpen ? 'OPEN' : 'CLOSED'); setTypesText((day.mealTypes.length ? day.mealTypes : data.mealTypes).join('\n')); setReason('')
+    const configuredTypes = day.mealTypes.length ? day.mealTypes : data.mealTypes
+    setEdit({ code, revision: data.revision, kind: 'day', date: day.date }); setMode(day.isOpen ? 'OPEN' : 'CLOSED'); setSelectedMealTypes(normalizeMealTypes(configuredTypes)); setUnsupportedMealTypes(configuredTypes.filter(type => canonicalMealType(type) === null)); setReplaceUnsupportedMealTypes(false); setReason('')
   }
   function setPeriod(period: 'week' | 'month' | 'year') {
     if (!data) return
@@ -107,35 +126,35 @@ export function MealCalendarPage() {
   if (history.isPending) historyContent = <p>Đang tải…</p>
   else if (history.isError) historyContent = <p className="error">{apiErrorMessage(history.error)}</p>
   else if (!history.data?.length) historyContent = <p>Chưa có thay đổi.</p>
-  else historyContent = history.data.map(item => <div className="entry" key={item.id}><strong>{auditLabel[item.kind]} {item.date}</strong><small>{item.actorName} · {schoolDateTime(item.recordedAt)}</small><p>{item.reason}</p></div>)
+  else historyContent = history.data.map(item => <div className="entry" key={item.id}><strong>{auditLabel[item.kind]} {item.date ? schoolDate(item.date) : '—'}</strong><small>{item.actorName} · {schoolDateTime(item.recordedAt)}</small><p>{item.reason}</p></div>)
   return <><div className="eyebrow">LỊCH VẬN HÀNH</div><h1>Lịch bữa ăn</h1><p className="lead">Thiết lập lịch tuần một lần, tạo phiên theo tuần/tháng/năm học và xử lý ngày nghỉ hoặc học bù. Tạo phiên trước không chốt số suất trước.</p>
     <section className="panel list-toolbar"><SchoolYearPicker configuredOnly value={code} onChange={value => { setCode(value); setRange(null); setDayPage(1); setDayStatus('') }} />
-      {data && <FilterPanel activeCount={[range, dayStatus].filter(Boolean).length}><div className="list-toolbar"><label className="field">Từ ngày<input type="date" required min={data.startDate} max={data.endDate} value={currentRange.from} onChange={e => { const value = e.target.value; if (value < data.startDate || value > data.endDate) { return }; setRange({ from: value, to: laterSchoolDate(value, currentRange.to) }); setDayPage(1) }} /></label>
-        <label className="field">Đến ngày<input type="date" required min={currentRange.from} max={data.endDate} value={currentRange.to} onChange={e => { const value = e.target.value; if (value < currentRange.from || value > data.endDate) { return }; setRange({ from: currentRange.from, to: value }); setDayPage(1) }} /></label>
+      {data && <FilterPanel activeCount={[range, dayStatus].filter(Boolean).length}><div className="list-toolbar"><label className="field">Từ ngày<DateInput required min={data.startDate} max={data.endDate} value={currentRange.from} onChange={value => { if (value < data.startDate || value > data.endDate) { return }; setRange({ from: value, to: laterSchoolDate(value, currentRange.to) }); setDayPage(1) }} /></label>
+        <label className="field">Đến ngày<DateInput required min={currentRange.from} max={data.endDate} value={currentRange.to} onChange={value => { if (value < currentRange.from || value > data.endDate) { return }; setRange({ from: currentRange.from, to: value }); setDayPage(1) }} /></label>
         <label className="field">Lọc ngày<select value={dayStatus} onChange={e => { setDayStatus(e.target.value); setDayPage(1) }}><option value="">Tất cả ngày</option><option value="OPEN">Có tổ chức ăn</option><option value="CLOSED">Không tổ chức ăn</option><option value="EXCEPTION">Ngày đặc biệt</option></select></label>
         <div className="table-actions"><button type="button" className="button secondary" onClick={() => setPeriod('week')}>1 tuần</button><button type="button" className="button secondary" onClick={() => setPeriod('month')}>1 tháng</button><button type="button" className="button secondary" onClick={() => setPeriod('year')} data-compact-label="Cả năm" aria-label="Cả năm học">Cả năm học</button></div></div></FilterPanel>}
     </section>
-    {code && <CalendarLoadState onRetry={() => void calendar.refetch()} loading={calendar.isPending} error={calendar.isError ? apiErrorMessage(calendar.error) : null}>{data && <section className="panel workflow-lists"><div className="panel-head"><div><h2>Lịch bữa ăn · {code}</h2><p>{data.revision ? `${data.weekdays.map(x => weekdays[x]).join(', ') || 'Chỉ mở ngày đặc biệt'} · ${data.mealTypes.join(', ')}` : 'Chưa thiết lập lịch tuần.'}</p></div>
+    {code && <CalendarLoadState onRetry={() => void calendar.refetch()} loading={calendar.isPending} error={calendar.isError ? apiErrorMessage(calendar.error) : null}>{data && <section className="panel workflow-lists"><div className="panel-head"><div><h2>Lịch bữa ăn · {code}</h2><p>{data.revision ? `${data.weekdays.map(x => weekdays[x]).join(', ') || 'Chỉ mở ngày đặc biệt'} · ${mealTypesLabel(data.mealTypes)}` : 'Chưa thiết lập lịch tuần.'}</p></div>
         <div className="table-actions calendar-actions"><button type="button" className="button secondary" data-compact-label="Lịch tuần" aria-label={data.revision ? "Sửa lịch tuần" : "Thiết lập lịch tuần"} title={data.revision ? 'Sửa lịch tuần' : 'Thiết lập lịch tuần'} onClick={openSchedule}>{data.revision ? 'Sửa lịch tuần' : 'Thiết lập lịch tuần'}</button>
           <button type="button" className="button secondary" onClick={() => setHistoryOpen(true)}>Lịch sử</button>
           <button type="button" className="button primary" data-compact-label="Tạo lịch" aria-label="Tạo lịch hàng loạt" title="Tạo lịch hàng loạt" disabled={!data.revision || calendar.isFetching || preview.isPending || !currentRange.from || !currentRange.to || currentRange.to < currentRange.from} onClick={() => preview.mutate({ code, input: { ...currentRange, expectedRevision: data.revision } })}>Tạo lịch hàng loạt</button></div></div>
         <div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">Ngày</th><th scope="col">Thứ</th><th scope="col">Lịch phục vụ</th><th scope="col">Phiên đã tạo</th><th scope="col">Ghi chú</th><th scope="col">Thao tác</th></tr></thead><tbody>{visibleDays.slice((dayPage - 1) * 31, dayPage * 31).map(day => <tr key={day.date}>
-          <td><strong>{day.date}</strong></td><td>{weekdays[new Date(`${day.date}T00:00:00Z`).getUTCDay()]}</td><td>{calendarDayLabel(data, day)}{day.isException && <small>Ngày đặc biệt</small>}</td>
-          <td>{day.sessions.length ? day.sessions.map(session => <div key={session.id}>{session.mealType}<small>{sessionStatusLabel(session)}</small></div>) : '—'}</td><td>{day.reason ?? '—'}</td>
+          <td><strong>{schoolDate(day.date)}</strong></td><td>{weekdays[new Date(`${day.date}T00:00:00Z`).getUTCDay()]}</td><td>{calendarDayLabel(data, day)}{day.isException && <small>Ngày đặc biệt</small>}</td>
+          <td>{day.sessions.length ? day.sessions.map(session => <div key={session.id}>{mealTypeLabel(session.mealType)}<small>{sessionStatusLabel(session)}</small></div>) : '—'}</td><td>{day.reason ?? '—'}</td>
           <td><button type="button" className="button secondary" disabled={!data.revision || day.locked || calendar.isFetching} onClick={() => openDay(day)}>{day.locked ? 'Đã khóa ngày' : 'Sửa ngày'}</button></td>
         </tr>)}{!visibleDays.length && <tr><td colSpan={6} className="empty compact">Không có ngày phù hợp.</td></tr>}</tbody></ResponsiveTable></div><Pagination page={dayPage} total={visibleDays.length} pageSize={31} busy={calendar.isFetching} onChange={setDayPage} /></section>
     }</CalendarLoadState>}
-    {edit && <Modal title={edit.kind === 'schedule' ? 'Thiết lập lịch tuần' : `Chỉnh ngày ${edit.date}`} description="Bắt buộc lý do. Phiên đã chốt hoặc qua giờ chốt giữ nguyên; lỗi lưu giữ dữ liệu bạn nhập." busy={save.isPending} onClose={() => setEdit(null)}>
-      <form className="workflow-form" onSubmit={e => { e.preventDefault(); if (!save.isPending) save.mutate() }}>
+    {edit && <Modal title={edit.kind === 'schedule' ? 'Thiết lập lịch tuần' : `Chỉnh ngày ${schoolDate(edit.date ?? '')}`} description="Bắt buộc lý do. Phiên đã chốt hoặc qua giờ chốt giữ nguyên; lỗi lưu giữ dữ liệu bạn nhập." busy={save.isPending} onClose={() => setEdit(null)}>
+      <form className="workflow-form" onSubmit={e => { e.preventDefault(); if (!save.isPending && reason.trim() && (!(edit.kind === 'schedule' || mode === 'OPEN') || selectedMealTypes.length > 0) && (!(edit.kind === 'schedule' || mode === 'OPEN') || unsupportedMealTypes.length === 0 || replaceUnsupportedMealTypes)) save.mutate() }}>
         {edit.kind === 'schedule' ? <fieldset className="calendar-weekdays"><legend>Các thứ có tổ chức ăn</legend>{[1, 2, 3, 4, 5, 6, 0].map(value => <label key={value}><input type="checkbox" disabled={save.isPending} checked={checkedDays.includes(value)} onChange={e => setCheckedDays(previous => e.target.checked ? [...previous, value] : previous.filter(x => x !== value))} />{weekdays[value]}</label>)}</fieldset> :
           <label className="field">Lịch ngày<select disabled={save.isPending} value={mode} onChange={e => setMode(e.target.value)}><option value="CLOSED">Ngày nghỉ — không tổ chức ăn</option><option value="OPEN">Có tổ chức ăn / học bù</option><option value="DEFAULT">Trở về lịch tuần</option></select></label>}
-        {(edit.kind === 'schedule' || mode === 'OPEN') && <label className="field">Các phiên phục vụ (mỗi dòng một phiên, tối đa 6)<textarea required maxLength={400} rows={4} disabled={save.isPending} value={typesText} onChange={e => setTypesText(e.target.value)} placeholder={'Bữa trưa\nBữa phụ'} /></label>}
+        {(edit.kind === 'schedule' || mode === 'OPEN') && <><fieldset className="calendar-weekdays"><legend>Các bữa có phục vụ</legend>{mealTypeOptions.map(option => <label key={option.value}><input type="checkbox" disabled={save.isPending} checked={selectedMealTypes.includes(option.value)} onChange={e => setSelectedMealTypes(previous => e.target.checked ? [...previous, option.value] : previous.filter(value => value !== option.value))} />{option.label}</label>)}</fieldset><p className="form-help">Chọn ít nhất một bữa; có thể chọn nhiều bữa. Giờ chốt: sáng 21:00 hôm trước; trưa và bữa phụ 07:00 trong ngày.</p>{unsupportedMealTypes.length > 0 && <div className="form-error" role="alert"><p>Lịch cũ có bữa chưa được hỗ trợ: {mealTypesLabel(unsupportedMealTypes)}. Chọn các bữa hợp lệ ở trên để thay thế.</p><label><input type="checkbox" disabled={save.isPending} checked={replaceUnsupportedMealTypes} onChange={e => setReplaceUnsupportedMealTypes(e.target.checked)} />Tôi xác nhận thay thế các bữa cũ này.</label></div>}</>}
         <label className="field">Lý do<textarea required maxLength={500} disabled={save.isPending} value={reason} onChange={e => setReason(e.target.value)} /></label>
-        <div className="form-actions"><button type="button" className="button secondary" disabled={save.isPending} onClick={() => setEdit(null)}>Hủy</button><button type="submit" className="button primary" disabled={save.isPending || !reason.trim()}>Lưu lịch</button></div>
+        <div className="form-actions"><button type="button" className="button secondary" disabled={save.isPending} onClick={() => setEdit(null)}>Hủy</button><button type="submit" className="button primary" disabled={save.isPending || !reason.trim() || ((edit.kind === 'schedule' || mode === 'OPEN') && (selectedMealTypes.length === 0 || (unsupportedMealTypes.length > 0 && !replaceUnsupportedMealTypes)))}>Lưu lịch</button></div>
       </form></Modal>}
     {previewDialog && <Modal wide title={`Xem trước · ${previewDialog.code}`} description={`${previewDialog.input.from} đến ${previewDialog.input.to}. Chưa tạo dữ liệu trước khi xác nhận.`} busy={generate.isPending} onClose={() => setPreviewDialog(null)}>
       <div className="workflow-form"><p><strong>{previewDialog.data.createCount} phiên mới · {previewDialog.data.restoreCount} khôi phục · {previewDialog.data.existingCount} phiên đã có</strong></p>
-        <div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">Ngày</th><th scope="col">Bữa ăn</th><th scope="col">Thao tác dự kiến</th></tr></thead><tbody>{previewDialog.data.items.slice((previewPage - 1) * 25, previewPage * 25).map(item => <tr key={`${item.date}-${item.mealType}`}><td>{item.date}</td><td>{item.mealType || '—'}</td><td>{actionLabel[item.action] ?? item.action}</td></tr>)}</tbody></ResponsiveTable></div>
+        <div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">Ngày</th><th scope="col">Bữa ăn</th><th scope="col">Thao tác dự kiến</th></tr></thead><tbody>{previewDialog.data.items.slice((previewPage - 1) * 25, previewPage * 25).map(item => <tr key={`${item.date}-${item.mealType}`}><td>{schoolDate(item.date)}</td><td>{item.mealType ? mealTypeLabel(item.mealType) : '—'}</td><td>{actionLabel[item.action] ?? item.action}</td></tr>)}</tbody></ResponsiveTable></div>
         <Pagination page={previewPage} total={previewDialog.data.items.length} pageSize={25} busy={generate.isPending} onChange={setPreviewPage} />
         <div className="form-actions"><button type="button" className="button secondary" disabled={generate.isPending} onClick={() => setPreviewDialog(null)}>Đóng</button><button type="button" className="button primary" disabled={generate.isPending || !(previewDialog.data.createCount + previewDialog.data.restoreCount)} onClick={() => generate.mutate()} data-compact-label="Tạo lịch" aria-label="Xác nhận tạo lịch">Xác nhận tạo lịch</button></div>
       </div></Modal>}

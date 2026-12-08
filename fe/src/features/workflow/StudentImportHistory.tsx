@@ -6,10 +6,11 @@ import { FilterPanel } from '../../components/FilterPanel'
 import { Pagination } from '../../components/Pagination'
 import { Modal } from '../../components/Modal'
 import { displayBirth, displayGender } from './StudentProfileFields'
+import { schoolDateTime } from '../../lib/schoolTime'
 
 type Batch = { id: string; fileName: string; sheetName: string; className: string; schoolYear: string; startDate: string; created: number; importedAt: string; importedByName: string }
 type Row = { row: number; fullName: string; dateOfBirth: string | null; gender: string | null }
-const time = (value: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
+const time = schoolDateTime
 
 export function StudentImportHistory() {
   const [classId, setClassId] = useState('')

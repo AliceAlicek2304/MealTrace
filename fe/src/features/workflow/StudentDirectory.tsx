@@ -8,7 +8,9 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api, apiErrorMessage } from '../../lib/api'
+import { schoolDate } from '../../lib/schoolTime'
 import { Modal } from '../../components/Modal'
+import { DateInput } from '../../components/DateInput'
 import { ClassPicker } from '../../components/ClassPicker'
 import { Pagination } from '../../components/Pagination'
 import { QueryState } from '../../components/QueryState'
@@ -125,7 +127,7 @@ export function StudentDirectory({ onLink, view, onCreate, onImport, onImportHis
           <p className="form-help">{profile!.help}</p></> : <>
           <label className="field">Thao tác<select value={withdraw ? 'withdraw' : 'enroll'} onChange={e => setWithdraw(e.target.value === 'withdraw')}><option value="enroll">Chuyển lớp / ghi danh lại</option><option value="withdraw">Ngừng học</option></select></label>
           {!withdraw && <ClassPicker required value={targetClass} onChange={setTargetClass} label="Lớp tiếp nhận" />}
-          <label className="field">Ngày hiệu lực<input required type="date" min={students.data?.earliestChangeDate} value={date} onChange={e => setDate(e.target.value)} /></label>
+          <label className="field">Ngày hiệu lực<DateInput required min={students.data?.earliestChangeDate} value={date} onChange={setDate} /></label>
           <label className="field">Lý do<textarea required maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /></label>
           <p className="form-help">Sau 07:30, thay đổi áp dụng từ ngày mai. Ngày hiệu lực là ngày đầu học lớp mới hoặc ngày đầu ngừng học; phải sau ngày bắt đầu lần ghi danh gần nhất.</p>
         </>}
@@ -140,7 +142,7 @@ export function StudentDirectory({ onLink, view, onCreate, onImport, onImportHis
     </Modal>}
     {historyTarget && <Modal title={`Lịch sử: ${historyTarget.fullName}`} description={historyTarget.studentCode} onClose={() => setHistoryTarget(null)}>
       <div className="workflow-form"><QueryState loading={history.isPending} error={history.isError} loadingMessage="Đang tải…" errorMessage={apiErrorMessage(history.error)} loadingClassName="form-help" errorClassName="error" onRetry={() => void history.refetch()}>{!history.data?.length ? <p>Chưa có lịch sử ghi danh.</p> : history.data.map(item =>
-        <div className="entry" key={item.id}><strong>{item.className} · {item.schoolYear}</strong><small>{item.startDate} → {item.endDate ? `${item.endDate} (không bao gồm ngày này)` : 'Chưa kết thúc'}</small><p>{item.reason}</p>{item.endReason && <p>Kết thúc: {item.endReason}</p>}</div>)}</QueryState></div>
+        <div className="entry" key={item.id}><strong>{item.className} · {item.schoolYear}</strong><small>{schoolDate(item.startDate)} → {item.endDate ? `${schoolDate(item.endDate)} (không bao gồm ngày này)` : 'Chưa kết thúc'}</small><p>{item.reason}</p>{item.endReason && <p>Kết thúc: {item.endReason}</p>}</div>)}</QueryState></div>
     </Modal>}
   </>
 }

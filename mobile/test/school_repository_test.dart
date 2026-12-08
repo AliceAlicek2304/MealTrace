@@ -25,6 +25,23 @@ void main() {
                 headers: {'content-type': 'image/jpeg'},
               );
             }
+            if (operation == SchoolOperation.monthlyReportCsv ||
+                operation == SchoolOperation.monthlyReportPdf) {
+              final mime = operation == SchoolOperation.monthlyReportPdf
+                  ? 'application/pdf'
+                  : 'text/csv';
+              expect(request.headers['Accept'], mime);
+              expect(request.followRedirects, isFalse);
+              expect(request.url.queryParameters, {
+                'view': 'recomputed',
+                'artifactId': otherId,
+              });
+              return http.Response.bytes(
+                [1, 2, 3],
+                200,
+                headers: {'content-type': '$mime; charset=utf-8'},
+              );
+            }
             return http.Response(
               jsonEncode(
                 arrayOperations.contains(operation)
@@ -60,6 +77,13 @@ void main() {
           operation,
           context: {
             ...validSchoolValues(),
+            'version': 1,
+            'scopeId': schoolId,
+            if (operation == SchoolOperation.monthlyReportCsv ||
+                operation == SchoolOperation.monthlyReportPdf) ...{
+              'view': 'recomputed',
+              'artifactId': otherId,
+            },
             if (operation == SchoolOperation.parentPhotoContent)
               'photoId': schoolId,
           },
@@ -84,6 +108,9 @@ void main() {
         expect(sent!.url.toString(), isNot(contains('{')));
         if (operation == SchoolOperation.parentPhotoContent) {
           expect(result.bytes, [255, 216, 255]);
+        } else if (operation == SchoolOperation.monthlyReportCsv ||
+            operation == SchoolOperation.monthlyReportPdf) {
+          expect(result.bytes, [1, 2, 3]);
         } else if (operation == SchoolOperation.auditExport ||
             operation == SchoolOperation.estimateCsv) {
           expect(result.summary.text('csv'), isNotEmpty);
@@ -127,6 +154,43 @@ void main() {
         expect(count, 1);
       },
     );
+  }
+  const recomputeErrors = {
+    'HISTORICAL_INPUTS_INCOMPLETE':
+        'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.',
+    'HISTORICAL_MEAL_SCOPE_UNAVAILABLE':
+        'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.',
+    'HISTORICAL_SETTLEMENT_STALE':
+        'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.',
+  };
+  for (final entry in recomputeErrors.entries) {
+    test('Recompute explains ${entry.key}', () async {
+      final repo = SchoolRepositoryImpl(
+        MockClient(
+          (_) async => http.Response(
+            jsonEncode({'code': entry.key}),
+            422,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          ),
+        ),
+        'https://example.test/api',
+        () => 'session-test',
+      );
+      addTearDown(repo.dispose);
+      await expectLater(
+        repo.execute(
+          SchoolOperation.recomputeMonthlyReport,
+          context: {'id': schoolId},
+        ),
+        throwsA(
+          isA<SchoolFailure>().having(
+            (error) => error.message,
+            'message',
+            entry.value,
+          ),
+        ),
+      );
+    });
   }
   test(
     'Invalid JSON is rejected and sensitive response contents are not exposed',

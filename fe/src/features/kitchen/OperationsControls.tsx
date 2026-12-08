@@ -4,6 +4,8 @@ import { isAxiosError } from 'axios'
 import { toast } from 'sonner'
 import { Pagination } from '../../components/Pagination'
 import { QueryState } from '../../components/QueryState'
+import { DateInput } from '../../components/DateInput'
+import { schoolDate } from '../../lib/schoolTime'
 import { apiErrorMessage } from '../../lib/api'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { pageSize, type DateRange, type PageResult } from './operationsApi'
@@ -42,8 +44,7 @@ export function mealLabel(value: string) {
   }
 }
 export function dateLabel(value: string) {
-  const [year, month, day] = value.split('-')
-  return day ? `${day}/${month}/${year}` : '—'
+  return schoolDate(value)
 }
 const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 4 })
 export function numberLabel(value: number | null) { return value === null ? 'Chưa có' : number.format(value) }
@@ -60,8 +61,8 @@ export function DateFields({ value, onChange, required = false }: Readonly<{
   value: DateRange; onChange: (range: DateRange) => void; required?: boolean
 }>) {
   return <div className="form-grid">
-    <label className="field"><span>Từ ngày</span><input type="date" required={required} value={value.from} max={value.to || undefined} onChange={e => onChange({ ...value, from: e.target.value })} /></label>
-    <label className="field"><span>Đến ngày</span><input type="date" required={required} value={value.to} min={value.from || undefined} onChange={e => onChange({ ...value, to: e.target.value })} /></label>
+    <label className="field"><span>Từ ngày</span><DateInput required={required} value={value.from} max={value.to || undefined} onChange={from => onChange({ ...value, from })} /></label>
+    <label className="field"><span>Đến ngày</span><DateInput required={required} value={value.to} min={value.from || undefined} onChange={to => onChange({ ...value, to })} /></label>
   </div>
 }
 

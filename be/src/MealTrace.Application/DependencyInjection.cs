@@ -15,9 +15,10 @@ namespace MealTrace.Application;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddApplication(this IServiceCollection services)
+    public static IServiceCollection AddApplication(this IServiceCollection services, bool useMockParentSignupOtp = false)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(new Features.Auth.ParentSignupOtpOptions(useMockParentSignupOtp));
         services.AddScoped<Features.Audit.AuditService>();
         services.AddScoped<MealTrace.Application.Features.Students.StudentImportService>();
         services.AddScoped<IIngredientService, IngredientService>();

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Pagination } from '../../components/Pagination'
+import { DateInput } from '../../components/DateInput'
 import { schoolToday } from '../../lib/schoolTime'
 import { CatalogPicker, DataState, dateLabel, fieldText, mealLabel, operationToast, optionalText } from './OperationsControls'
 import { operationsApi as ops, pageSize, type MealDayChoice, type Menu, type MenuDish, type Recipe } from './operationsApi'
@@ -72,7 +73,7 @@ function MealDayPicker({ day, onChange }: Readonly<{ day: MealDayChoice | null; 
   const query = useQuery({ queryKey: ['ops-meal-days', date, page], enabled: !!date, queryFn: ({ signal }) => ops.mealDays(date, page, signal) })
   const items = query.data?.items.filter(item => !item.isCancelled) ?? []
   return <div className="operations-picker">
-    <label className="field"><span>Ngày ăn</span><input type="date" required value={date} onChange={e => { setDate(e.target.value); onChange(null); setPage(1) }} /></label>
+    <label className="field"><span>Ngày ăn</span><DateInput required value={date} onChange={value => { setDate(value); onChange(null); setPage(1) }} /></label>
     {date && <DataState query={query}>
       <label className="field"><span>Phiên ăn</span><select value={day?.id ?? ''} onChange={e => onChange(items.find(item => item.id === e.target.value) ?? null)}>
         <option value="">Chọn phiên ăn</option>

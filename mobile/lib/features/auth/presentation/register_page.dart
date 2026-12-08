@@ -34,9 +34,9 @@ class _RegisterPageState extends State<RegisterPage> {
   bool _sendingOtp = false;
 
   String get _otpButtonLabel {
-    if (_sendingOtp) return 'Đang gửi OTP…';
+    if (_sendingOtp) return 'Đang yêu cầu mã…';
     if (_resendSeconds > 0) return 'Gửi lại sau ${_resendSeconds}s';
-    return _challenge == null ? 'Gửi OTP qua WhatsApp' : 'Gửi lại OTP WhatsApp';
+    return _challenge == null ? 'Gửi mã xác thực' : 'Gửi lại mã xác thực';
   }
 
   void _startClock() {
@@ -195,7 +195,7 @@ class _RegisterPageState extends State<RegisterPage> {
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       autofillHints: const [AutofillHints.oneTimeCode],
                       decoration: InputDecoration(
-                        labelText: 'Mã OTP WhatsApp',
+                        labelText: 'Mã xác thực (6 chữ số)',
                         helperText:
                             _challenge!.expiresAt.isAfter(DateTime.now())
                             ? 'Mã có hiệu lực 5 phút. Gửi lại sẽ vô hiệu mã cũ.'

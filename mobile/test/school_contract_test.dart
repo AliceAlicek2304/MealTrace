@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mealtrace_mobile/features/school/domain/school_models.dart';
 import 'package:mealtrace_mobile/features/school/data/school_repository_impl.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_forms.dart';
+import 'package:mealtrace_mobile/features/school/presentation/school_widgets.dart';
 import 'support/school_fixtures.dart';
 
 /// Checks the mobile commands against the authoritative BE request records.
@@ -32,6 +33,25 @@ void main() {
       'POST /api/admin/photos/{}/review',
       'GET /api/kitchen/nutrition-references',
       'POST /api/admin/nutrition-references',
+    };
+    // WF-06 is integrated against the BE3 handoff in PR #23. Once its routes
+    // land here, they participate in the same bidirectional coverage check.
+    const monthlyReportHandoff = {
+      'GET /api/admin/reports',
+      'GET /api/admin/reports/{}',
+      'GET /api/admin/reports/{}/versions/{}',
+      'POST /api/report-drafts/preview',
+      'POST /api/admin/reports/drafts',
+      'POST /api/admin/reports/{}/revisions',
+      'POST /api/admin/reports/{}/reject',
+      'POST /api/admin/reports/{}/approve',
+      'POST /api/admin/reports/{}/recomputations',
+      'GET /api/reports/{}',
+      'GET /api/reports/{}/trace',
+      'GET /api/reports/{}/csv',
+      'GET /api/reports/{}/pdf',
+      'POST /api/admin/reports/{}/inspector-scopes',
+      'DELETE /api/admin/reports/{}/inspector-scopes/{}',
     };
     final backend = <String>{};
     for (final file in features.listSync().whereType<File>()) {
@@ -63,8 +83,9 @@ void main() {
       }
     }
     expect(backend.length, greaterThan(75));
+    expect(covered, containsAll(monthlyReportHandoff));
     expect(
-      covered.difference(backend),
+      covered.difference(backend).difference(monthlyReportHandoff),
       isEmpty,
       reason: 'Android routes absent in BE',
     );
@@ -116,6 +137,51 @@ void main() {
         validSchoolValues(),
       );
       expect(input.keys.where((key) => !properties.contains(key)), isEmpty);
+      if (entry.key == SchoolOperation.createMealDay) {
+        expect(
+          schoolForms[entry.key]!.fields
+              .singleWhere((field) => field.key == 'mealType')
+              .initial,
+          isNull,
+          reason: 'Creating a session must require an explicit meal choice.',
+        );
+        expect(input['mealType'], 'Lunch');
+        for (final mealType in ['Breakfast', 'Lunch', 'Snack']) {
+          expect(
+            formInput(schoolForms[entry.key]!, {
+              ...validSchoolValues(),
+              'mealType': mealType,
+            }, validSchoolValues())['mealType'],
+            mealType,
+          );
+        }
+      }
+      if (entry.key == SchoolOperation.schedule ||
+          entry.key == SchoolOperation.calendarDay) {
+        expect(input['mealTypes'], ['Lunch']);
+        if (entry.key == SchoolOperation.schedule) {
+          expect(
+            schoolForms[entry.key]!.fields
+                .singleWhere((field) => field.key == 'mealTypes')
+                .initial,
+            isNull,
+            reason: 'A new weekly schedule must not select lunch implicitly.',
+          );
+        }
+        final allMealTypes = ['Breakfast', 'Lunch', 'Snack'];
+        expect(
+          formInput(schoolForms[entry.key]!, {
+            ...validSchoolValues(),
+            'mealTypes': allMealTypes,
+          }, validSchoolValues())['mealTypes'],
+          allMealTypes,
+        );
+      }
+      if (entry.key == SchoolOperation.reportAbsence) {
+        expect(input, containsPair('fromDate', isA<String>()));
+        expect(input, containsPair('toDate', isA<String>()));
+        expect(input, isNot(contains('mealType')));
+      }
       // Legacy optional inputs intentionally replaced by the web's newer flow.
       final omitted = switch (entry.key) {
         SchoolOperation.linkParent => {'email'},
@@ -127,4 +193,13 @@ void main() {
       expect(input.keys.toSet(), properties.difference(omitted));
     });
   }
+  test('Snack keeps the canonical API code and displays the agreed label', () {
+    expect(displayValue('Snack'), 'Bữa phụ');
+    expect(
+      schoolForms[SchoolOperation.schedule]!.fields
+          .singleWhere((field) => field.key == 'mealTypes')
+          .options['Snack'],
+      'Bữa phụ',
+    );
+  });
 }
