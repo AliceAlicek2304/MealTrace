@@ -179,6 +179,15 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
     queryKey: ['monthly-reports', 'trace', id, artifact], queryFn: ({ signal }) => reports.trace(id, artifact, signal),
     enabled: traceOpen,
   })
+  const ingredientIds = trace.data ? [...new Set(trace.data.meals.flatMap(meal =>
+    meal.serving?.dishes.flatMap(dish => dish.ingredientUses.map(use => use.ingredientId)) ?? []
+  ))].sort() : []
+  const ingredientNames = useQuery({
+    queryKey: ['monthly-reports', 'ingredient-names', ingredientIds],
+    queryFn: ({ signal }) => reports.ingredientNames(ingredientIds, signal),
+    enabled: traceOpen && trace.isSuccess && ingredientIds.length > 0,
+    staleTime: 5 * 60 * 1000,
+  })
   async function exportFile(format: 'csv' | 'pdf') {
     if (download) return
     setDownload(format)
@@ -203,7 +212,11 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
     </div>
     {traceOpen && <Modal title={artifact ? 'Truy nguồn · Bản tính lại' : 'Truy nguồn · Bản đã duyệt'} onClose={() => setTraceOpen(false)} wide>
       <QueryState loading={trace.isPending} error={trace.isError} loadingMessage="Đang tải thông tin nguồn…" errorMessage={reportError(trace.error)} onRetry={() => void trace.refetch()}>
-        {trace.data && <MealProjection projection={trace.data} names={names} trace />}
+        {trace.data && <>
+          {ingredientNames.isError && <p role="status">Không tải được tên nguyên liệu; mã đầy đủ vẫn có trong mục đối chiếu.</p>}
+          <MealProjection projection={trace.data} names={names} trace ingredientNames={ingredientNames.data}
+            ingredientNamesLoading={ingredientNames.isPending && ingredientIds.length > 0} />
+        </>}
       </QueryState>
     </Modal>}
   </>
