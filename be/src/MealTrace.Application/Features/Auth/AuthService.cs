@@ -6,7 +6,7 @@ using MealTrace.Application.Dtos.Identity;
 using System.Data;
 
 namespace MealTrace.Application.Features.Auth;
-public sealed class AuthService(IAuthRepository repository, IIdentityService users, IAccessTokenService tokens, ICurrentActor currentActor, IUnitOfWork unitOfWork, TimeProvider clock)
+public sealed class AuthService(IAuthRepository repository, IIdentityService users, IAccessTokenService tokens, ICurrentActor currentActor, IUnitOfWork unitOfWork, TimeProvider clock, ParentSignupOtpOptions otpOptions)
 {
     public async Task<Result<Unit>> RegisterParentAsync(RegisterParentRequest request)
     {
@@ -28,7 +28,8 @@ public sealed class AuthService(IAuthRepository repository, IIdentityService use
         var otp = await repository.FindSignupOtpAsync(phone);
         if (otp is null || request.ChallengeId != otp.ChallengeId || otp.Used || otp.ExpiresAt <= clock.GetUtcNow() || otp.FailedAttempts >= 5)
             return Result.Invalid("OTP không hợp lệ, đã hết hạn hoặc đã dùng. Vui lòng yêu cầu mã mới.");
-        if (request.OtpCode is null || request.OtpCode.Length != 6 || !request.OtpCode.All(char.IsAsciiDigit) || !ParentSignupOtpService.Matches(otp, request.OtpCode))
+        if (request.OtpCode is null || request.OtpCode.Length != 6 || !request.OtpCode.All(char.IsAsciiDigit) ||
+            (!otpOptions.UseMockOtp && !ParentSignupOtpService.Matches(otp, request.OtpCode)))
         {
             otp.FailedAttempts++;
             await unitOfWork.SaveChangesAsync();
@@ -38,7 +39,7 @@ public sealed class AuthService(IAuthRepository repository, IIdentityService use
         var account = new IdentityAccount
         {
             Id = Guid.NewGuid(), FullName = name, UserName = phone,
-            PhoneNumber = phone, PhoneNumberConfirmed = true,
+            PhoneNumber = phone, PhoneNumberConfirmed = !otpOptions.UseMockOtp,
             EmailConfirmed = false, IsActive = true
         };
         var created = await users.CreateAsync(account, password);

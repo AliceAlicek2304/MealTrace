@@ -52,6 +52,31 @@ public sealed class ParentSignupOtpTests
     }
 
     [Fact]
+    public async Task DevelopmentMockOtpAllowsAnyValidPhoneAndSixDigitCodeWithoutSending()
+    {
+        var sender = new RecordingOtpSender();
+        using var factory = new AuthTestFactory(otpSender: sender, mockOtp: true);
+        await factory.SeedUsersAsync();
+        using var client = factory.CreateClient();
+
+        var otpResponse = await client.PostAsJsonAsync("/api/auth/register/otp", new { phoneNumber = "0905555555" });
+        Assert.Equal(HttpStatusCode.OK, otpResponse.StatusCode);
+        var challenge = await otpResponse.Content.ReadFromJsonAsync<ParentOtpResponse>();
+        Assert.NotNull(challenge);
+        Assert.Contains("giả lập", challenge.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, sender.Calls);
+
+        var password = $"Aa1!{Guid.NewGuid():N}";
+        var registration = new RegisterParentRequest("Phụ huynh demo", "0905555555", password, challenge.ChallengeId, "000000");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/auth/register", registration)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/auth/login", new { identifier = registration.PhoneNumber, password })).StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var account = await scope.ServiceProvider.GetRequiredService<MealTraceDbContext>().Users.SingleAsync(x => x.PhoneNumber == registration.PhoneNumber);
+        Assert.False(account.PhoneNumberConfirmed);
+    }
+
+    [Fact]
     public async Task ExpiredOrDifferentPhoneCannotUseTheCode()
     {
         var clock = new Clock();
