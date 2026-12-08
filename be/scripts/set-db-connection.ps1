@@ -4,7 +4,7 @@ $id = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.User
 $folder = Join-Path $env:APPDATA "Microsoft\UserSecrets\$id"
 $path = Join-Path $folder 'secrets.json'
 
-Write-Output 'Enter the PostgreSQL connection string for database mealtrace. Input is hidden.'
+Write-Output 'Enter a PostgreSQL connection string in key-value format. Input is hidden.'
 Write-Output 'Example: Host=localhost;Port=5432;Database=mealtrace;Username=postgres;Password=...'
 $secure = Read-Host -AsSecureString 'Connection string'
 $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
@@ -18,6 +18,7 @@ try {
     $saved = (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).PSObject.Properties['ConnectionStrings:MealTrace'].Value
     if ($saved -ne $value) { throw 'Connection string could not be verified after saving.' }
     Write-Output 'Connection string saved to .NET User Secrets outside the repository.'
+    Write-Output 'In Development, this setting takes precedence over the ignored local appsettings file.'
 }
 finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
