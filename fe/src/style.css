@@ -5,8 +5,8 @@
 body { margin: 0; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
-.shell { min-height: 100vh; display: flex; }
-.sidebar { width: 250px; flex: none; background: #123d34; color: #d5e9df; padding: 28px 18px; display: flex; flex-direction: column; }
+.shell { min-height: 100vh; display: flex; align-items: flex-start; }
+.sidebar { position: sticky; top: 0; align-self: flex-start; width: 250px; height: 100vh; height: 100dvh; overflow-y: auto; flex: none; background: #123d34; color: #d5e9df; padding: 28px 18px; display: flex; flex-direction: column; }
 .brand { display: flex; align-items: center; gap: 10px; color: white; font: 800 22px Manrope, sans-serif; letter-spacing: -1px; padding: 0 9px; white-space: nowrap; }
 .brand b { color: #a6e2af; }
 .brand small { display: block; font: 700 9px 'DM Sans', sans-serif; letter-spacing: 1.2px; color: #9cbbad; text-transform: uppercase; margin-top: -3px; }

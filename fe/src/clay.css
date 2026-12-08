@@ -58,7 +58,11 @@ h1 { color: #28374e; }
 .date-input-control > input[type='text'] { flex: 1; width: 100%; min-width: 0; }
 .date-input-control > input.date-input-native { position: fixed; left: -10000px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .date-input-control > input[type='hidden'] { display: none; }
+.date-input-picker { position: relative; flex: 0 0 44px; width: 44px; height: 44px; }
 .date-input-button { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 2px solid #e8e0d8; border-radius: 11px; background: #fff; color: #644c9c; cursor: pointer; }
+.date-input-picker > .date-input-native--anchored { position: absolute; inset: 0; width: 44px; height: 44px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.date-input-picker > .date-input-button { position: absolute; inset: 0; z-index: 1; }
+.date-input-picker:focus-within > .date-input-button { outline: 3px solid #e0d2ff; border-color: #b9a2e8; }
 .date-input-button:focus-visible { outline: 3px solid #e0d2ff; border-color: #b9a2e8; }
 .date-input-button:disabled { opacity: .55; cursor: not-allowed; }
 .meal-type-field select { appearance: none; cursor: pointer; padding-right: 42px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23334058' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
@@ -84,6 +88,11 @@ h1 { color: #28374e; }
 .login-card .password-visibility { min-height: 44px; margin: 0 0 12px; gap: 10px; font-size: 13px; font-weight: 600; }
 .login-card h2 { color: #29374f; font-size: 34px; }
 .login-button { height: 48px; width: 100%; }
+.login-success { box-sizing: border-box; display: flex; align-items: flex-start; gap: 12px; width: 100%; margin: 0 0 18px; padding: 13px 15px; border: 1px solid #b8e4c8; border-radius: 14px; background: #effaf2; color: #285f43; font-size: 13px; line-height: 1.5; }
+.login-success-icon { display: grid; place-items: center; flex: 0 0 30px; width: 30px; height: 30px; border-radius: 50%; background: #d8f2e1; color: #258052; }
+.login-success-copy { display: grid; gap: 2px; min-width: 0; }
+.login-success-copy strong { color: #246847; font-size: 14px; font-weight: 800; }
+.login-success-copy > span { color: #4e6c5b; }
 .login-hint { border-color: #eee6db; }
 .login-hint select { border: 2px solid #e9e0d5; border-radius: 10px; }
 .student-entry { display: flex; align-items: center; justify-content: space-between; gap: 16px; }

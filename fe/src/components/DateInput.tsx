@@ -72,15 +72,17 @@ export function DateInput({ value, onChange, min, max, required = false, disable
       pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" value={draft} required={required} disabled={disabled}
       aria-label="Ngày (dd/mm/yyyy)" onChange={event => changeText(event.target.value, event.currentTarget)}
       onBlur={event => validate(event.currentTarget.value, event.currentTarget)} />
-    <input ref={picker} className="date-input-native" type="date" value={value} min={min} max={max} disabled={disabled}
-      tabIndex={-1} aria-hidden="true" onChange={event => {
-        const next = event.target.value
-        setDraft(schoolDate(next) === '—' ? '' : schoolDate(next))
-        textInput.current?.setCustomValidity('')
-        onChange(next)
-      }} />
-    <button type="button" className="date-input-button" aria-label="Chọn ngày" title="Chọn ngày" disabled={disabled} onClick={openPicker}>
-      <CalendarDays size={18} aria-hidden="true" />
-    </button>
+    <span className="date-input-picker">
+      <input ref={picker} className="date-input-native date-input-native--anchored" type="date" value={value} min={min} max={max} disabled={disabled}
+        tabIndex={-1} aria-hidden="true" onChange={event => {
+          const next = event.target.value
+          setDraft(schoolDate(next) === '—' ? '' : schoolDate(next))
+          textInput.current?.setCustomValidity('')
+          onChange(next)
+        }} />
+      <button type="button" className="date-input-button" aria-label="Chọn ngày" title="Chọn ngày" disabled={disabled} onClick={openPicker}>
+        <CalendarDays size={18} aria-hidden="true" />
+      </button>
+    </span>
   </span>
 }
