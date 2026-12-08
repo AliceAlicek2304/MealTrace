@@ -42,7 +42,8 @@ public static class AuthenticationRegistration
                     if (!RoleNames.All.Any(context.Principal!.IsInRole))
                     {
                         var db = context.HttpContext.RequestServices.GetRequiredService<MealTraceDbContext>();
-                        var today = SchoolTime.Today(DateTimeOffset.UtcNow);
+                        var clock = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>();
+                        var today = SchoolTime.Today(clock.GetUtcNow());
                         var activeGrant = await db.InspectorGrants.AnyAsync(x => x.UserId == user.Id && x.ExpiresOn >= today);
                         if (!activeGrant) context.Fail("Inspector grant has expired.");
                     }

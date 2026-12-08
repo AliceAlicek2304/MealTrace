@@ -203,7 +203,7 @@ public static class MonthlyReportPdfExport
                             allocation.Source?.SupplierName ?? "unknown",
                             $"Ngày {allocation.Source?.ReferenceDate.ToString("yyyy-MM-dd") ?? "unknown"}; lô {allocation.Source?.LotRef ?? "unknown"}; source {allocation.SourceEntryVersionId}"], traceWidths);
                     EndTable();
-                    Text($"NutrientVersion {use.NutrientVersionId}; weight basis {use.WeightBasis}; thiếu {N(use.MissingQuantity)} ({use.MissingReason ?? "unknown"}); source status {use.SourceStatus}; nutrition status {use.NutritionStatus}");
+                    Text($"NutrientVersion {use.NutrientVersionId}; weight basis {use.WeightBasis}; quantity {quantity}; thiếu {N(use.MissingQuantity)} ({use.MissingReason ?? "unknown"}); source status {use.SourceStatus}; nutrition status {use.NutritionStatus}");
                     foreach (var allocation in use.Allocations)
                     {
                         var source = allocation.Source;

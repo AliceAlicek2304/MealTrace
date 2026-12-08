@@ -64,6 +64,18 @@ public sealed class AuthenticationTests
         var active = await client.PostAsJsonAsync("/api/auth/login",
             new { identifier = "inspector@test.local", password = seeded.Password });
         Assert.Equal(HttpStatusCode.OK, active.StatusCode);
+        using var login = JsonDocument.Parse(await active.Content.ReadAsStringAsync());
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            login.RootElement.GetProperty("accessToken").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/me")).StatusCode);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var grant = await db.InspectorGrants.SingleAsync(x => x.UserId == inspectorId);
+            grant.ExpiresOn = new DateOnly(2026, 12, 8);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);
     }
 
     [Fact]
