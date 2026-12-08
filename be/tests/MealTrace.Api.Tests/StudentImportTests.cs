@@ -14,6 +14,24 @@ namespace MealTrace.Api.Tests;
 
 public sealed class StudentImportTests
 {
+    [Fact]
+    public async Task AcceptsAcademicYearStartDateEvenWhenItIsInThePast()
+    {
+        using var factory = new AuthTestFactory();
+        var seed = await factory.SeedUsersAsync();
+        DateOnly yearStart;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            yearStart = (await db.AcademicYears.FindAsync("2026-2027"))!.StartDate;
+        }
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", await LoginAsync(client, seed.AdminEmail, seed.Password));
+        var preview = await client.PostAsync("/api/admin/students/import/preview", Upload(Workbook(["Nguyễn An"]), seed.ClassId, yearStart.ToString("yyyy-MM-dd")));
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.True((await preview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("canImport").GetBoolean());
+    }
+
     [Fact] public Task AdminImportsOnlyChildrenWithEnrollmentAndCannotReplay() => Flow(false);
     [PostgresFact] public Task PostgreSqlImportsOnlyChildrenWithEnrollmentAndCannotReplay() => Flow(true);
 
@@ -96,7 +114,7 @@ public sealed class StudentImportTests
     [InlineData("anonymous")]
     [InlineData("teacher")]
     [InlineData("invalid-class")]
-    [InlineData("past-date")]
+    [InlineData("outside-year")]
     [InlineData("invalid-file")]
     [InlineData("wrong-extension")]
     [InlineData("duplicate")]
@@ -110,7 +128,7 @@ public sealed class StudentImportTests
         if (scenario != "anonymous") client.DefaultRequestHeaders.Authorization = new("Bearer", await LoginAsync(client, scenario == "teacher" ? seed.TeacherEmail : seed.AdminEmail, seed.Password));
         var bytes = scenario == "invalid-file" ? new byte[] { 1, 2, 3 } : Workbook(scenario == "duplicate" ? ["Nguyễn An", "  Nguyễn   An  "] : scenario == "missing-name" ? [""] : ["Nguyễn An"], scenario == "formula");
         var response = await client.PostAsync("/api/admin/students/import/confirm", Upload(bytes, scenario == "invalid-class" ? Guid.NewGuid() : seed.ClassId,
-            scenario == "past-date" ? "2000-01-01" : null, scenario == "wrong-extension" ? "test.pdf" : "test.xlsx"));
+            scenario == "outside-year" ? "2000-01-01" : null, scenario == "wrong-extension" ? "test.pdf" : "test.xlsx"));
         Assert.Equal(scenario == "anonymous" ? HttpStatusCode.Unauthorized : scenario == "teacher" ? HttpStatusCode.Forbidden : HttpStatusCode.BadRequest, response.StatusCode);
         using var scope = factory.Services.CreateScope();
         Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<MealTraceDbContext>().Students.CountAsync());

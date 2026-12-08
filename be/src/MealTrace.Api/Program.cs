@@ -132,6 +132,7 @@ app.MapReportDraftEndpoints();
 app.MapMonthlyReportDiscoveryEndpoints();
 app.MapMonthlyReportReadEndpoints();
 app.MapWorkflowEndpoints();
+app.MapTeacherAttendanceEndpoints();
 app.MapMealExceptionEndpoints();
 app.MapMealCalendarEndpoints();
 app.MapPortionAmendmentEndpoints();

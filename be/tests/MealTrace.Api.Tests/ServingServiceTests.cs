@@ -332,6 +332,8 @@ public sealed class ServingServiceTests
         var service = new ServingService(_actor, _clock);
         var recipeId = Guid.NewGuid();
         var ingredientId = Guid.NewGuid();
+        var settlementIdV2 = Guid.NewGuid();
+        const string snapshotTokenV2 = "token-v2";
 
         var request = new CreateServingRequest(
             ClientRequestId: Guid.NewGuid(),
@@ -383,7 +385,9 @@ public sealed class ServingServiceTests
                             Allocations: [new SourceAllocationInput(Guid.NewGuid(), 125m, "g")],
                             SourceGap: null)
                     ])
-            ]);
+            ],
+            SettlementId: settlementIdV2,
+            SnapshotToken: snapshotTokenV2);
 
         var v2 = await service.AddServingVersionAsync(created.Id, versionRequest);
 
@@ -400,6 +404,10 @@ public sealed class ServingServiceTests
         Assert.Equal(2, history[1].Version);
         Assert.Equal("Tăng 5 suất ăn phát sinh", history[1].Reason);
         Assert.Equal(created.VersionId, history[1].PriorVersionId);
+
+        var detail = await service.GetServingAsync(created.Id);
+        Assert.Equal(settlementIdV2, detail!.SettlementId);
+        Assert.Equal(snapshotTokenV2, detail.SnapshotToken);
     }
 
     [Fact]

@@ -278,6 +278,8 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
     'POST',
     '/parent/absences/{id}/cancel',
   ),
+  SchoolOperation.teacherAttendance: ApiRoute('GET', '/teacher/attendance'),
+  SchoolOperation.saveTeacherAttendance: ApiRoute('PUT', '/teacher/attendance'),
   SchoolOperation.workflowDays: ApiRoute('GET', '/meal-days/workflow'),
   SchoolOperation.createMealDay: ApiRoute('POST', '/meal-days'),
   SchoolOperation.portions: ApiRoute('GET', '/meal-days/{dayId}/portions'),
@@ -450,6 +452,7 @@ List<String> queryFields(SchoolOperation operation) => switch (operation) {
   ],
   SchoolOperation.kitchenSettlements => ['date', 'page', 'pageSize'],
   SchoolOperation.workflowDays => ['date', 'page'],
+  SchoolOperation.teacherAttendance => ['classId', 'date'],
   SchoolOperation.decisions => ['classId', 'search', 'page', 'pageSize'],
   SchoolOperation.exceptionHistory => ['page', 'pageSize'],
   SchoolOperation.amendments => ['classId', 'q', 'page', 'candidatePage'],
@@ -682,6 +685,8 @@ class SchoolRepositoryImpl implements SchoolRepository {
       }
       if (operation == SchoolOperation.portions &&
               summary['classes'] is! List<Object?> ||
+          operation == SchoolOperation.teacherAttendance &&
+              summary['students'] is! List<Object?> ||
           operation == SchoolOperation.calendar &&
               summary['days'] is! List<Object?>) {
         throw const FormatException();
@@ -689,6 +694,7 @@ class SchoolRepositoryImpl implements SchoolRepository {
       final records = switch (operation) {
         SchoolOperation.previewStudentImport => summary.records('rows'),
         SchoolOperation.portions => summary.records('classes'),
+        SchoolOperation.teacherAttendance => summary.records('students'),
         SchoolOperation.calendar => summary.records('days'),
         _ => summary.records('items'),
       };

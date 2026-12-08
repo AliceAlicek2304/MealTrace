@@ -1,4 +1,5 @@
 using MealTrace.Application.Features.Workflow;
+using MealTrace.Application.Features.Attendance;
 using MealTrace.Application.Features.Students;
 using MealTrace.Application.Features.Portions;
 using MealTrace.Application.Features.Meals;
@@ -38,6 +39,7 @@ public static class DependencyInjection
         services.AddScoped<Features.Notifications.ParentRegistrationNotificationService>();
         services.AddSingleton<Features.Notifications.NotificationSendGate>();
         services.AddScoped<WorkflowService>();
+        services.AddScoped<TeacherAttendanceService>();
         services.AddScoped<StudentAdministrationService>();
         services.AddScoped<ParentLinkService>();
         services.AddScoped<MealCalendarService>();

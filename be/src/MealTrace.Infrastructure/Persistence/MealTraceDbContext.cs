@@ -23,6 +23,7 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
     public DbSet<MealCalendarException> MealCalendarExceptions => Set<MealCalendarException>();
     public DbSet<MealCalendarAudit> MealCalendarAudits => Set<MealCalendarAudit>();
     public DbSet<Student> Students => Set<Student>();
+    public DbSet<StudentAttendanceRecord> StudentAttendanceRecords => Set<StudentAttendanceRecord>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<Ingredient> Ingredients => Set<Ingredient>();
     public DbSet<IngredientVersion> IngredientVersions => Set<IngredientVersion>();
@@ -86,6 +87,7 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
         model.ApplyConfiguration(new Configurations.AcademicYearConfiguration());
         model.ApplyConfiguration(new Configurations.MealAbsenceConfiguration());
         model.ApplyConfiguration(new Configurations.StudentConfiguration());
+        model.ApplyConfiguration(new Configurations.StudentAttendanceRecordConfiguration());
         model.ApplyConfiguration(new Configurations.EnrollmentConfiguration());
         model.ApplyConfiguration(new Configurations.AccountPasswordResetAuditConfiguration());
         model.ApplyConfiguration(new Configurations.ApplicationUserConfiguration());

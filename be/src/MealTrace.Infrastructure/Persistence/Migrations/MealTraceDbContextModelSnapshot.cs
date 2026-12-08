@@ -2198,6 +2198,51 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.ToTable("Students");
                 });
 
+            modelBuilder.Entity("MealTrace.Domain.Entities.StudentAttendanceRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("AttendanceDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("MarkedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MarkedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MarkedByUserId");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("ClassId", "AttendanceDate", "StudentId")
+                        .IsUnique();
+
+                    b.ToTable("StudentAttendanceRecords", t =>
+                        {
+                            t.HasCheckConstraint("CK_StudentAttendanceRecords_Status", "\"Status\" IN ('PRESENT', 'LATE', 'ABSENT')");
+                        });
+                });
+
             modelBuilder.Entity("MealTrace.Domain.Entities.StudentImportBatch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3542,6 +3587,31 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("MealTrace.Domain.Entities.Student", b =>
                 {
                     b.Navigation("Enrollments");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.StudentAttendanceRecord", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.SchoolClass", "Class")
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("MarkedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Class");
+
+                    b.Navigation("Student");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.StudentImportBatch", b =>
