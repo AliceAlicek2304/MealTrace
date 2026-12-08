@@ -14,6 +14,7 @@ import { Pagination } from '../../components/Pagination'
 import { Modal } from '../../components/Modal'
 import { DateInput } from '../../components/DateInput'
 import { QueryState } from '../../components/QueryState'
+import { mealTypeLabel } from '../../lib/mealTypes'
 
 type Day = { id: string; date: string; mealType: string; schoolYear: string | null; cutoffAt: string; isSettled: boolean; isCancelled: boolean; cancellationReason: string | null }
 type DayPage = { items: Day[]; total: number }
@@ -24,7 +25,6 @@ const mealTypeOptions = [
   { value: 'Lunch', label: 'Bữa trưa' },
   { value: 'Snack', label: 'Bữa phụ' },
 ]
-const mealTypeLabel = (value: string) => mealTypeOptions.find(option => option.value === value)?.label ?? value
 function workflowStatusLabel(day: Day): string {
   if (day.isCancelled) return 'Đã hủy'
   if (day.isSettled) return 'Đã chốt'

@@ -8,6 +8,7 @@ import { DateInput } from '../../components/DateInput'
 import { schoolDate } from '../../lib/schoolTime'
 import { apiErrorMessage } from '../../lib/api'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
+import { mealTypeLabel } from '../../lib/mealTypes'
 import { pageSize, type DateRange, type PageResult } from './operationsApi'
 
 const messages: Record<string, string> = {
@@ -36,12 +37,7 @@ export function operationToast(error: unknown) { toast.error(operationError(erro
 export function optionalText(value: string) { return value.trim() || null }
 export function fieldText(form: FormData, key: string) { return String(form.get(key) ?? '').trim() }
 export function mealLabel(value: string) {
-  switch (value.toLowerCase()) {
-    case 'breakfast': return 'Bữa sáng'
-    case 'lunch': return 'Bữa trưa'
-    case 'snack': return 'Bữa phụ'
-    default: return value
-  }
+  return mealTypeLabel(value)
 }
 export function dateLabel(value: string) {
   return schoolDate(value)

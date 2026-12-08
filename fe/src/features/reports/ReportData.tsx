@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { Pagination } from '../../components/Pagination'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { schoolDate } from '../../lib/schoolTime'
+import { mealTypeLabel } from '../../lib/mealTypes'
 import type { Comparison, IngredientUse, Issue, ReportMeal, ReportPayload, ReportPreview } from './monthlyReportApi'
 
 export const mealTypes = [
   ['Breakfast', 'Bữa sáng'], ['Lunch', 'Bữa trưa'], ['Snack', 'Bữa phụ'],
 ] as const
-export const mealName = (value: string) => mealTypes.find(([id]) => id === value)?.[1] ?? value
+export const mealName = mealTypeLabel
 export const stateName = (value: string) => ({
   DRAFT: 'Bản nháp', REJECTED: 'Đã từ chối', APPROVED: 'Đã duyệt',
   COMPLETE: 'Đầy đủ', INCOMPLETE: 'Thiếu dữ liệu', UNCALCULATED: 'Chưa tính',

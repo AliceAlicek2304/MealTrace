@@ -9,6 +9,7 @@ import { Modal } from '../../components/Modal'
 import { DateInput } from '../../components/DateInput'
 import { Pagination } from '../../components/Pagination'
 import { SchoolYearPicker } from '../../components/SchoolYearPicker'
+import { canonicalMealType, mealTypeLabel } from '../../lib/mealTypes'
 
 type CalendarDay = { date: string; isOpen: boolean; mealTypes: string[]; isException: boolean; reason: string | null; locked: boolean;
   sessions: { id: string; mealType: string; isCancelled: boolean; isSettled: boolean }[] }
@@ -41,16 +42,7 @@ const mealTypeOptions = [
 ]
 const actionLabel: Record<string, string> = { CREATE: 'Tạo mới', RESTORE: 'Khôi phục phiên', EXISTS: 'Đã có — bỏ qua', CLOSED: 'Ngày nghỉ — bỏ qua', LOCKED: 'Qua giờ chốt / đã khóa — bỏ qua', OTHER_YEAR: 'Phiên thuộc năm khác — bỏ qua' }
 const auditLabel: Record<string, string> = { SCHEDULE: 'Lịch tuần', OPEN: 'Ngày có ăn', CLOSED: 'Ngày nghỉ', DEFAULT: 'Trở về lịch tuần', GENERATE: 'Tạo phiên hàng loạt' }
-function canonicalMealType(value: string): string | null {
-  switch (value.trim().toLocaleLowerCase('vi-VN')) {
-    case 'breakfast': case 'bữa sáng': return 'Breakfast'
-    case 'lunch': case 'bữa trưa': return 'Lunch'
-    case 'snack': case 'bữa xế': case 'bữa phụ': return 'Snack'
-    default: return null
-  }
-}
 const normalizeMealTypes = (values: string[]) => [...new Set(values.map(canonicalMealType).filter((value): value is string => value !== null))]
-const mealTypeLabel = (value: string) => mealTypeOptions.find(option => option.value === canonicalMealType(value))?.label ?? value
 const mealTypesLabel = (values: string[]) => values.map(mealTypeLabel).join(', ')
 function matchesDayStatus(day: CalendarDay, status: string): boolean {
   if (!status) return true

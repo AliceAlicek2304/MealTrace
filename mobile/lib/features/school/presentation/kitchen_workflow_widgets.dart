@@ -6,12 +6,15 @@ import 'school_controller.dart';
 
 typedef WorkflowInput = Map<String, Object?>;
 
-String mealName(String value) => switch (value.toLowerCase()) {
-  'breakfast' => 'Bữa sáng',
-  'lunch' => 'Bữa trưa',
-  'snack' => 'Bữa phụ',
-  _ => value,
-};
+String mealName(String value) {
+  final key = value.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+  return switch (key) {
+    'breakfast' => 'Bữa sáng',
+    'lunch' => 'Bữa trưa',
+    'snack' || 'afternoonsnack' => 'Bữa phụ',
+    _ => value,
+  };
+}
 
 String menuStateLabel(String value) => switch (value) {
   'draft' => 'Bản nháp',
