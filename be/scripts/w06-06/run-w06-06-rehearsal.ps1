@@ -655,7 +655,7 @@ $jwtBytes = New-Object byte[] 48
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 try { $rng.GetBytes($jwtBytes) } finally { $rng.Dispose() }
 $jwtKey = [Convert]::ToBase64String($jwtBytes)
-$rehearsalPassword = 'Reh!' + [Guid]::NewGuid().ToString('N').Substring(0, 16) + '9z'
+$rehearsalPassword = [Guid]::NewGuid().ToString('N')
 $passwordHash = New-IdentityV3PasswordHash -Password $rehearsalPassword
 $grantExpires = (Get-Date).AddDays(30).ToString('yyyy-MM-dd')
 
