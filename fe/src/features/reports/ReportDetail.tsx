@@ -181,7 +181,7 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
   })
   const ingredientIds = trace.data ? [...new Set(trace.data.meals.flatMap(meal =>
     meal.serving?.dishes.flatMap(dish => dish.ingredientUses.map(use => use.ingredientId)) ?? []
-  ))].sort() : []
+  ))].sort((left, right) => left < right ? -1 : left > right ? 1 : 0) : []
   const ingredientNames = useQuery({
     queryKey: ['monthly-reports', 'ingredient-names', ingredientIds],
     queryFn: ({ signal }) => reports.ingredientNames(ingredientIds, signal),
@@ -213,7 +213,7 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
     {traceOpen && <Modal title={artifact ? 'Truy nguồn · Bản tính lại' : 'Truy nguồn · Bản đã duyệt'} onClose={() => setTraceOpen(false)} wide>
       <QueryState loading={trace.isPending} error={trace.isError} loadingMessage="Đang tải thông tin nguồn…" errorMessage={reportError(trace.error)} onRetry={() => void trace.refetch()}>
         {trace.data && <>
-          {ingredientNames.isError && <p role="status">Không tải được tên nguyên liệu; mã đầy đủ vẫn có trong mục đối chiếu.</p>}
+          {ingredientNames.isError && <output aria-live="polite" className="error">Không tải được tên nguyên liệu; mã đầy đủ vẫn có trong mục đối chiếu.</output>}
           <MealProjection projection={trace.data} names={names} trace ingredientNames={ingredientNames.data}
             ingredientNamesLoading={ingredientNames.isPending && ingredientIds.length > 0} />
         </>}

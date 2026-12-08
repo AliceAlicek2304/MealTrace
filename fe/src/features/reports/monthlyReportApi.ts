@@ -92,12 +92,18 @@ export const monthlyReportApi = {
     }
     addNames(first.items)
 
-    for (let page = 2; page <= pageCount && unresolved.size; page++) {
-      const result = (await api.get<IngredientNamesPage>('/kitchen/ingredients', {
-        params: { search: '', page, pageSize }, signal,
-      })).data
-      addNames(result.items)
+    const loadPages = async (pages: number[]): Promise<void> => {
+      if (!unresolved.size || pages.length === 0) return
+      const batch = pages.slice(0, 8)
+      const results = await Promise.all(batch.map(page =>
+        api.get<IngredientNamesPage>('/kitchen/ingredients', {
+          params: { search: '', page, pageSize }, signal,
+        })
+      ))
+      results.forEach(result => addNames(result.data.items))
+      await loadPages(pages.slice(batch.length))
     }
+    await loadPages(Array.from({ length: Math.max(pageCount - 1, 0) }, (_, index) => index + 2))
     return names
   },
   async download(id: string, format: 'csv' | 'pdf', artifactId: string) {
