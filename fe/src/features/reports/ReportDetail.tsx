@@ -15,6 +15,11 @@ type DetailProps = Readonly<{
 }>
 type Review = 'reject' | 'approve' | 'revise'
 const reviewNames: Record<Review, string> = { approve: 'Phê duyệt', reject: 'Từ chối', revise: 'Tạo bản mới' }
+function compareIngredientIds(left: string, right: string) {
+  if (left < right) return -1
+  if (left > right) return 1
+  return 0
+}
 
 export function ReportDetail({ id, isAdmin, names, initialArtifact, onBack, onArtifact }: DetailProps) {
   const current = useQuery({ queryKey: ['monthly-reports', 'draft', id], queryFn: ({ signal }) => reports.draft(id, signal), enabled: isAdmin })
@@ -181,7 +186,7 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
   })
   const ingredientIds = trace.data ? [...new Set(trace.data.meals.flatMap(meal =>
     meal.serving?.dishes.flatMap(dish => dish.ingredientUses.map(use => use.ingredientId)) ?? []
-  ))].sort((left, right) => left < right ? -1 : left > right ? 1 : 0) : []
+  ))].sort(compareIngredientIds) : []
   const ingredientNames = useQuery({
     queryKey: ['monthly-reports', 'ingredient-names', ingredientIds],
     queryFn: ({ signal }) => reports.ingredientNames(ingredientIds, signal),
