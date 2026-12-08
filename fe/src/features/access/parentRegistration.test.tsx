@@ -9,8 +9,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const challenge = { challengeId: 'challenge-1', expiresAt: new Date(Date.now() + 300000).toISOString(), resendAt: new Date(Date.now() + 60000).toISOString(), message: 'OTP đã gửi.' }
 async function receiveOtp() {
   vi.spyOn(authApi, 'requestParentOtp').mockResolvedValue(challenge)
-  fireEvent.click(screen.getByText('Gửi OTP qua WhatsApp'))
-  fireEvent.change(await screen.findByLabelText('Mã OTP WhatsApp'), { target: { value: '123456' } })
+  fireEvent.click(screen.getByText('Gửi mã xác thực'))
+  fireEvent.change(await screen.findByLabelText('Mã xác thực (6 chữ số)'), { target: { value: '123456' } })
 }
 // Ephemeral test input; never an application credential.
 const draft = { fullName: 'Phụ huynh', phoneNumber: '+84 901234567', password: `${crypto.randomUUID()}Aa1!` }
@@ -25,8 +25,8 @@ describe('Parent signup', () => {
     vi.spyOn(authApi, 'requestParentOtp').mockResolvedValue({ ...challenge, resendAt: new Date(Date.now() + 90000).toISOString() })
     render(<LoginPage onLogin={vi.fn()} />)
     fireEvent.click(screen.getByText('Đăng ký phụ huynh')); fill()
-    fireEvent.click(screen.getByText('Gửi OTP qua WhatsApp'))
-    const otp = await screen.findByLabelText('Mã OTP WhatsApp')
+    fireEvent.click(screen.getByText('Gửi mã xác thực'))
+    const otp = await screen.findByLabelText('Mã xác thực (6 chữ số)')
     expect(document.activeElement).toBe(otp)
     expect(screen.getByRole('button', { name: /Gửi lại sau (89|90)s/ }).hasAttribute('disabled')).toBe(true)
   })
@@ -35,11 +35,11 @@ describe('Parent signup', () => {
     vi.spyOn(authApi, 'requestParentOtp').mockImplementation(() => new Promise(resolve => { finish = resolve }))
     render(<LoginPage onLogin={vi.fn()} />)
     fireEvent.click(screen.getByText('Đăng ký phụ huynh')); fill()
-    fireEvent.click(screen.getByText('Gửi OTP qua WhatsApp'))
+    fireEvent.click(screen.getByText('Gửi mã xác thực'))
     expect(screen.getByRole('button', { name: 'Đang gửi OTP…' }).hasAttribute('disabled')).toBe(true)
     expect(screen.queryByText('Đang đăng ký…')).toBeNull()
     finish(challenge)
-    await screen.findByLabelText('Mã OTP WhatsApp')
+    await screen.findByLabelText('Mã xác thực (6 chữ số)')
   })
   it('lets a parent check both password entries without clearing their values', () => {
     render(<LoginPage onLogin={vi.fn()} />)
@@ -55,9 +55,9 @@ describe('Parent signup', () => {
     expect(authApi.requestParentOtp).toHaveBeenCalledExactlyOnceWith('0901234567')
     expect(screen.getByText(/Gửi lại sau/).hasAttribute('disabled')).toBe(true)
     fireEvent.change(screen.getByLabelText('Số điện thoại'), { target: { value: '0905555555' } })
-    expect(screen.queryByLabelText('Mã OTP WhatsApp')).toBeNull()
+    expect(screen.queryByLabelText('Mã xác thực (6 chữ số)')).toBeNull()
     fireEvent.click(screen.getByText('Tạo tài khoản phụ huynh'))
-    expect(screen.getByRole('alert').textContent).toContain('OTP')
+    expect(screen.getByRole('alert').textContent).toContain('mã xác thực')
     expect(register).not.toHaveBeenCalled()
   })
   it('validates phone, password strength and confirmation', () => {
