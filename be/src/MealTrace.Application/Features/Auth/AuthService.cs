@@ -2,6 +2,7 @@ using MealTrace.Application.Abstractions.Repositories;
 using MealTrace.Application.Dtos.Auth;
 using MealTrace.Application.Abstractions;
 using MealTrace.Domain.Security;
+using MealTrace.Domain.Time;
 using MealTrace.Application.Dtos.Identity;
 using System.Data;
 
@@ -69,7 +70,7 @@ public sealed class AuthService(IAuthRepository repository, IIdentityService use
             return Result.Unauthenticated();
         var roles = (await users.GetRolesAsync(user)).ToArray();
         var grant = await repository.FindInspectorGrantAsync(user);
-        if (roles.Length == 0 && (grant is null || grant.ExpiresOn < DateOnly.FromDateTime(DateTime.UtcNow)))
+        if (roles.Length == 0 && (grant is null || grant.ExpiresOn < SchoolTime.Today(clock.GetUtcNow())))
             return Result.Unauthenticated();
         var (token, expiresAt) = await tokens.CreateAsync(user);
         return Result.Success(new LoginResponse(token, expiresAt, new CurrentUser(user.Id, user.FullName, user.Email ?? "", roles, grant?.ExpiresOn, user.PhoneNumber)));

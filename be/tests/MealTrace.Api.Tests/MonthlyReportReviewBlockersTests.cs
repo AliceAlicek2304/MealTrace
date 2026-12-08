@@ -297,6 +297,56 @@ public sealed class MonthlyReportReviewBlockersTests
     }
 
     [Fact]
+    public void PdfExport_ApprovedAndRecomputed_MultiPageSamples()
+    {
+        var payload = BuildPayload(Id(31), Id(20), servedPortions: 10, useQuantity: 1000m, useUnit: "g",
+            alloc1Qty: 600m, alloc2Qty: 400m, nutrientVersionId: Id(91), reverseOrder: false);
+        var meal = payload.Projection.Meals.Single();
+        var longSupplier = "Nhà cung cấp " + new string('Á', 180);
+        var meals = Enumerable.Range(0, 12).Select(i => meal with
+        {
+            Date = meal.Date.AddDays(i),
+            Serving = meal.Serving! with
+            {
+                Dishes = meal.Serving.Dishes.Select(d => d with
+                {
+                    IngredientUses = d.IngredientUses.Select(u => u with
+                    {
+                        Allocations = u.Allocations.Select(a => a with
+                        {
+                            Source = a.Source is null ? null : a.Source with { SupplierName = longSupplier }
+                        }).ToArray()
+                    }).ToArray()
+                }).ToArray()
+            }
+        }).ToArray();
+        var sample = payload with { Projection = payload.Projection with { Meals = meals } };
+        var at = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.FromHours(7));
+        var approved = MonthlyReportPdfExport.Write("AS_APPROVED", new string('a', 64),
+            "admin-id", at, sample, "Đã kiểm tra", approvedHash: new string('a', 64),
+            roundingVersion: "monthly-sum-away-from-zero-v1");
+        var comparison = new MonthlyReportComparison(
+            [new MonthlyReportNutrientDelta("kcal", 1000, 1200, 200)],
+            [new MonthlyReportInputDifference(Id(51), "INGREDIENT_QUANTITY", "1000 g", "1200 g",
+                "Điều chỉnh theo chứng từ")]);
+        var recomputed = MonthlyReportPdfExport.Write("RECOMPUTED", new string('b', 64),
+            "recomputer-id", at, sample, "Tính lại theo dữ liệu lịch sử", at, at,
+            "UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE", "admin-id", at.AddDays(-1),
+            new string('a', 64), comparison, "monthly-sum-away-from-zero-v1");
+        foreach (var bytes in new[] { approved, recomputed })
+        {
+            using var stream = new MemoryStream(bytes);
+            using var parsed = PdfSharp.Pdf.IO.PdfReader.Open(stream, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+            Assert.True(parsed.PageCount > 1);
+        }
+        var output = Environment.GetEnvironmentVariable("MEALTRACE_PDF_SAMPLE_DIR");
+        if (string.IsNullOrWhiteSpace(output)) return;
+        Directory.CreateDirectory(output);
+        File.WriteAllBytes(Path.Combine(output, "as-approved.pdf"), approved);
+        File.WriteAllBytes(Path.Combine(output, "recomputed.pdf"), recomputed);
+    }
+
+    [Fact]
     public void CsvExport_IncludesBr061TraceabilityAndBr064RecomputedComparison()
     {
         var v1 = BuildPayload(Id(31), Id(20), servedPortions: 10, useQuantity: 1000m, useUnit: "g",

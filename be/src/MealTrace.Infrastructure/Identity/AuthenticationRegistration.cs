@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using MealTrace.Domain.Security;
+using MealTrace.Domain.Time;
 using MealTrace.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -41,7 +42,9 @@ public static class AuthenticationRegistration
                     if (!RoleNames.All.Any(context.Principal!.IsInRole))
                     {
                         var db = context.HttpContext.RequestServices.GetRequiredService<MealTraceDbContext>();
-                        var activeGrant = await db.InspectorGrants.AnyAsync(x => x.UserId == user.Id && x.ExpiresOn >= DateOnly.FromDateTime(DateTime.UtcNow));
+                        var clock = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>();
+                        var today = SchoolTime.Today(clock.GetUtcNow());
+                        var activeGrant = await db.InspectorGrants.AnyAsync(x => x.UserId == user.Id && x.ExpiresOn >= today);
                         if (!activeGrant) context.Fail("Inspector grant has expired.");
                     }
                 },
