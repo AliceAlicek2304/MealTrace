@@ -37,7 +37,7 @@ class ParentRegistration {
     }
     if (requireOtp &&
         (challengeId == null || !RegExp(r'^\d{6}$').hasMatch(otpCode ?? ''))) {
-      return 'Vui lòng nhận và nhập 6 chữ số OTP từ WhatsApp.';
+      return 'Vui lòng yêu cầu mã xác thực và nhập đủ 6 chữ số.';
     }
     return null;
   }

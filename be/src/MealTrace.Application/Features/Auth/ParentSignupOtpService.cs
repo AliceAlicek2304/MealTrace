@@ -11,14 +11,16 @@ using MealTrace.Domain.Security;
 
 namespace MealTrace.Application.Features.Auth;
 
+public sealed record ParentSignupOtpOptions(bool UseMockOtp = false);
+
 public sealed class ParentSignupOtpService(IAuthRepository repository, IUnitOfWork unitOfWork,
-    IRegistrationOtpSender sender, NotificationPolicy policy, TimeProvider clock)
+    IRegistrationOtpSender sender, NotificationPolicy policy, TimeProvider clock, ParentSignupOtpOptions options)
 {
     public async Task<Result<ParentOtpResponse>> RequestAsync(RequestParentOtp request)
     {
         var phone = PhoneNumbers.Normalize(request.PhoneNumber);
         if (phone is null) return Result.Invalid("SĐT Việt Nam không hợp lệ.");
-        if (!policy.Enabled || phone != PhoneNumbers.Normalize(policy.TestNumber))
+        if (!options.UseMockOtp && (!policy.Enabled || phone != PhoneNumbers.Normalize(policy.TestNumber)))
             return Result.Invalid("Chưa thể gửi mã xác nhận tới số điện thoại này. Vui lòng liên hệ nhà trường.");
         var now = clock.GetUtcNow();
         var code = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
@@ -42,6 +44,9 @@ public sealed class ParentSignupOtpService(IAuthRepository repository, IUnitOfWo
             await unitOfWork.SaveChangesAsync();
             await transaction.CommitAsync();
         }
+        if (options.UseMockOtp)
+            return Result.Success(new ParentOtpResponse(otp.ChallengeId, otp.ExpiresAt, now.AddSeconds(60),
+                "Chế độ OTP giả lập đang bật: không gửi tin nhắn. Nhập 6 chữ số bất kỳ trong 5 phút để tiếp tục."));
         // Send after reservation commits; disconnects cannot create an unbounded resend loop.
         NotificationSendResult result;
         try { result = await sender.SendAsync("84" + phone[1..], code, CancellationToken.None); }

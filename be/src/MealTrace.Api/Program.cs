@@ -22,7 +22,9 @@ byte[] jwtKey;
 try { jwtKey = Convert.FromBase64String(jwtKeyText); }
 catch (FormatException) { throw new InvalidOperationException("Jwt:Key must be a Base64-encoded random key."); }
 if (jwtKey.Length < 32) throw new InvalidOperationException("Jwt:Key must contain at least 32 random bytes.");
-builder.Services.AddApplication();
+var useMockParentSignupOtp = builder.Environment.IsDevelopment() &&
+    string.Equals(builder.Configuration["Authentication:ParentRegistration:OtpMode"], "Mock", StringComparison.OrdinalIgnoreCase);
+builder.Services.AddApplication(useMockParentSignupOtp);
 builder.Services.AddScoped<MealTrace.Application.Abstractions.ICurrentActor, MealTrace.Api.Authentication.HttpCurrentActor>();
 builder.Services.AddInfrastructure(connectionString, builder.Environment.IsDevelopment());
 builder.Services.AddPhotoStorage(builder.Configuration, builder.Environment.ContentRootPath);

@@ -322,4 +322,59 @@ void main() {
       ]);
     },
   );
+
+  testWidgets('serving corrections send the current settlement snapshot', (
+    tester,
+  ) async {
+    Map<String, Object?>? posted;
+    final repository = SchoolRepositoryImpl(
+      MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/kitchen/servings/$servingId/versions');
+        posted = jsonDecode(request.body) as Map<String, Object?>;
+        return json({
+          'id': servingId,
+          'versionId': versionId,
+          'version': 2,
+        }, 201);
+      }),
+      'https://mealtrace.test/api',
+      () => 'fixture-session',
+    );
+    final school = SchoolController(repository, ['KITCHEN_STAFF'], () async {});
+    addTearDown(repository.dispose);
+    addTearDown(school.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ServingEditor(
+          controller: school,
+          title: 'A1 · Bữa trưa',
+          date: '2026-12-02',
+          current: SchoolRecord({'id': servingId, 'version': 1}),
+          currentSettlementId: 'current-settlement',
+          currentSnapshotToken: 'b' * 64,
+          dishes: const [
+            ServingDishDraft('Trứng hấp', {
+              'plannedRecipeVersionId': 'recipe',
+              'actualRecipeVersionId': 'recipe',
+              'servedPortions': 20,
+            }),
+          ],
+        ),
+      ),
+    );
+
+    await tester.enterText(
+      find.byType(TextField),
+      'Cập nhật sau điều chỉnh suất',
+    );
+    await tester.tap(find.text('Lưu bản phục vụ'));
+    await tester.pumpAndSettle();
+
+    expect(posted, containsPair('expectedVersion', 1));
+    expect(posted, containsPair('reason', 'Cập nhật sau điều chỉnh suất'));
+    expect(posted, containsPair('settlementId', 'current-settlement'));
+    expect(posted, containsPair('snapshotToken', 'b' * 64));
+  });
 }

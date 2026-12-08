@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 const servingPhotoMaxBytes = 10 * 1024 * 1024;
+const monthlyReportMaxExportBytes = 16 * 1024 * 1024;
 
 enum SchoolOperation {
   suppliers,
@@ -46,6 +47,21 @@ enum SchoolOperation {
   recipeVersion,
   nutrition,
   reportLineage,
+  monthlyReports,
+  monthlyReportDraft,
+  monthlyReportVersion,
+  previewMonthlyReport,
+  createMonthlyReport,
+  reviseMonthlyReport,
+  rejectMonthlyReport,
+  approveMonthlyReport,
+  recomputeMonthlyReport,
+  monthlyReportView,
+  monthlyReportTrace,
+  monthlyReportCsv,
+  monthlyReportPdf,
+  grantMonthlyReportScope,
+  revokeMonthlyReportScope,
   userDetail,
   sendTestNotification,
   kitchenSettlements,
@@ -273,14 +289,35 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   _ => adminRoles,
 };
 
-bool canExecute(SchoolOperation op, List<String> roles) =>
+bool canExecute(
+  SchoolOperation op,
+  List<String> roles, {
+  String? inspectorUntil,
+}) =>
     !(rolesFor(op).length == 1 &&
         rolesFor(op).first == 'KITCHEN_STAFF' &&
         roles.contains('ADMIN')) &&
-    (rolesFor(op).isEmpty || rolesFor(op).any(roles.contains));
+    (rolesFor(op).isEmpty ||
+        rolesFor(op).any(roles.contains) ||
+        (roles.isEmpty &&
+            _inspectorReportReads.contains(op) &&
+            inspectorUntil != null &&
+            inspectorUntil.compareTo(schoolToday()) >= 0));
+
+const _inspectorReportReads = {
+  SchoolOperation.monthlyReportView,
+  SchoolOperation.monthlyReportTrace,
+  SchoolOperation.monthlyReportCsv,
+  SchoolOperation.monthlyReportPdf,
+};
 
 String schoolToday() => DateTime.now()
     .toUtc()
     .add(const Duration(hours: 7))
     .toIso8601String()
     .substring(0, 10);
+
+String schoolDateDisplay(String value) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return value;
+  return '${value.substring(8)}/${value.substring(5, 7)}/${value.substring(0, 4)}';
+}

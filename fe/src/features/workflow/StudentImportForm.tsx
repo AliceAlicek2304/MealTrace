@@ -1,23 +1,40 @@
 import { displayBirth, displayGender } from './StudentProfileFields'
-import { useState, type FormEvent } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClassPicker } from '../../components/ClassPicker'
+import { DateInput } from '../../components/DateInput'
+import { SchoolYearPicker } from '../../components/SchoolYearPicker'
 import { api, apiErrorMessage } from '../../lib/api'
 import { toast } from 'sonner'
 import { Modal } from '../../components/Modal'
 
 type Preview = { sheetName: string; ignoredColumns: string[]; canImport: boolean; rows: { row: number; fullName: string; dateOfBirth?: string | null; gender?: string | null; parentPhoneNumber?: string | null; error: string | null }[] }
 type ImportRow = Preview['rows'][number]
+type Year = { code: string; startDate: string | null; endDate: string | null }
+type Room = { id: string; name: string; schoolYear: string }
 
 export function StudentImportForm({ initialClassId = '', onDone, onBusy }: Readonly<{ initialClassId?: string; onDone: () => void; onBusy: (busy: boolean) => void }>) {
   const client = useQueryClient()
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())
-  const [classId, setClassId] = useState(initialClassId)
-  const [startDate, setStartDate] = useState(today)
+  const years = useQuery({ queryKey: ['admin-academic-years'], queryFn: async () => (await api.get<Year[]>('/admin/academic-years')).data })
+  const rooms = useQuery({ queryKey: ['classes'], queryFn: async () => (await api.get<Room[]>('/classes')).data, enabled: !!initialClassId })
+  const [schoolYear, setSchoolYear] = useState('')
+  const [classId, setClassId] = useState('')
+  const [startDate, setStartDate] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [confirmed, setConfirmed] = useState(false)
   const [detail, setDetail] = useState<ImportRow | null>(null)
+  const selectedYear = years.data?.find(year => year.code === schoolYear)
+  useEffect(() => {
+    if (!initialClassId || !rooms.data || !years.data) return
+    const room = rooms.data.find(item => item.id === initialClassId)
+    if (!room) return
+    const roomYear = years.data.find(year => year.code === room.schoolYear && year.startDate && year.endDate && year.endDate >= today)
+    if (!roomYear) return
+    setSchoolYear(current => current || room.schoolYear)
+    setStartDate(current => current || effectiveStartDate(roomYear.startDate, today))
+  }, [initialClassId, rooms.data, years.data, today])
   const upload = useMutation({
     mutationFn: async (commit: boolean) => {
       const form = new FormData()
@@ -39,6 +56,13 @@ export function StudentImportForm({ initialClassId = '', onDone, onBusy }: Reado
     onSettled: () => onBusy(false),
   })
   function reset() { setPreview(null); setConfirmed(false); setDetail(null) }
+  function chooseYear(code: string) {
+    setSchoolYear(code)
+    setClassId('')
+    const year = years.data?.find(item => item.code === code)
+    setStartDate(effectiveStartDate(year?.startDate, today))
+    reset()
+  }
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!file || !classId || !startDate || upload.isPending) return
@@ -46,11 +70,13 @@ export function StudentImportForm({ initialClassId = '', onDone, onBusy }: Reado
     upload.mutate(false)
   }
   return <form className="workflow-form" onSubmit={submit}>
-    <ClassPicker compact required assignedOnly showSchoolYear disabled={upload.isPending} value={classId} onChange={value => { setClassId(value); reset() }} />
-    <label className="field">Ngày bắt đầu học<input type="date" required min={today} disabled={upload.isPending} value={startDate} onChange={event => { setStartDate(event.target.value); reset() }} /></label>
+    <p className="form-help">Chọn niên khóa trước, rồi chọn lớp trong niên khóa đó. Ngày bắt đầu mặc định là ngày đầu niên khóa hoặc hôm nay, tùy ngày nào đến sau.</p>
+    <SchoolYearPicker configuredOnly excludeEnded disabled={upload.isPending} value={schoolYear} onChange={chooseYear} />
+    <ClassPicker compact required assignedOnly schoolYear={schoolYear} disabled={upload.isPending} value={classId} onChange={value => { setClassId(value); reset() }} />
+    <label className="field">Ngày bắt đầu học<DateInput required min={selectedYear?.startDate && selectedYear.startDate > today ? selectedYear.startDate : today} max={selectedYear?.endDate ?? undefined} disabled={upload.isPending || !selectedYear?.startDate || !selectedYear?.endDate || selectedYear.endDate < today} value={startDate} onChange={value => { setStartDate(value); reset() }} /></label>
     <label className="field">File danh sách XLSX<input type="file" required accept=".xlsx" disabled={upload.isPending} onChange={event => { setFile(event.target.files?.[0] ?? null); reset() }} /></label>
     <p className="form-help">Một sheet, tối đa 500 trẻ, 5 MB. Cần cột “Họ tên” hoặc “Họ tên trẻ”; có thể có tiêu đề phía trên. Dòng lỗi/trùng phải sửa trước khi nhập.</p>
-    <button className="button secondary" type="submit" disabled={upload.isPending || !file || !classId}>Xem trước danh sách</button>
+    <button className="button secondary" type="submit" disabled={upload.isPending || !file || !classId || !startDate || startDate < today || !selectedYear?.endDate || startDate > selectedYear.endDate}>Xem trước danh sách</button>
     {preview && <Modal wide title="Kiểm tra danh sách trẻ" description={`${preview.rows.length} trẻ · ${preview.sheetName} · Ngày bắt đầu: ${displayBirth(startDate)}`} busy={upload.isPending} onClose={reset}><section aria-label="Danh sách nhập thử" className="student-import-preview">
       <details className="student-import-help"><summary>Hướng dẫn kiểm tra</summary><p className="form-help">Kiểm tra thông tin trẻ trước khi nhập. SĐT chỉ dùng để đối chiếu; liên kết phụ huynh sau khi nhập trẻ.</p>
       {preview.ignoredColumns.length > 0 && <p className="form-help">Các cột không nhập: {preview.ignoredColumns.join(', ')}.</p>}
@@ -68,4 +94,10 @@ export function StudentImportForm({ initialClassId = '', onDone, onBusy }: Reado
     </section></Modal>}
     {detail && <Modal title="Chi tiết trẻ nhập từ Excel" onClose={() => setDetail(null)}><dl className="student-import-detail"><div><dt>Họ tên trẻ</dt><dd>{detail.fullName || 'Chưa có'}</dd></div><div><dt>Dòng trong file</dt><dd>{detail.row}</dd></div><div><dt>Ngày sinh</dt><dd>{displayBirth(detail.dateOfBirth)}</dd></div><div><dt>Giới tính</dt><dd>{displayGender(detail.gender)}</dd></div><div><dt>SĐT phụ huynh</dt><dd>{detail.parentPhoneNumber || 'Chưa có'}</dd></div><div><dt>Kiểm tra</dt><dd>{detail.error || 'Hợp lệ'}</dd></div></dl><div className="student-import-detail-actions"><button type="button" className="button secondary" onClick={() => setDetail(null)}>Quay lại danh sách</button></div></Modal>}
   </form>
+}
+
+function effectiveStartDate(startDate: string | null | undefined, today: string) {
+  if (!startDate) return ''
+  if (startDate < today) return today
+  return startDate
 }

@@ -375,10 +375,10 @@ final schoolForms = <SchoolOperation, SchoolForm>{
       ),
       SchoolField('fromDate', 'Từ ngày', kind: FieldKind.date),
       SchoolField('toDate', 'Đến ngày', kind: FieldKind.date),
-      SchoolField('reason', 'Lý do vắng ăn', maxLength: 200),
+      SchoolField('reason', 'Lý do vắng ăn', maxLength: 500),
     ],
     help:
-        'Tính cả ngày bắt đầu và kết thúc. Không thay đổi ghi danh hoặc suất đã chốt.',
+        'Tính cả ngày bắt đầu và kết thúc; áp dụng cho các bữa có phục vụ trong khoảng ngày. Sáng chốt 21:00 hôm trước; trưa và bữa phụ chốt 07:00 trong ngày. Không đổi suất đã chốt.',
   ),
   SchoolOperation.replaceAbsence: const SchoolForm(
     SchoolOperation.replaceAbsence,
@@ -389,7 +389,8 @@ final schoolForms = <SchoolOperation, SchoolForm>{
       reasonField,
     ],
     bound: ['studentId'],
-    help: 'Bản cũ giữ trong lịch sử. Suất đã qua giờ chốt không thay đổi.',
+    help:
+        'Bản cũ giữ trong lịch sử. Đăng ký áp dụng cho các bữa có phục vụ trong khoảng ngày; phiên đã qua giờ chốt giữ nguyên số suất.',
   ),
   SchoolOperation.cancelAbsence: const SchoolForm(
     SchoolOperation.cancelAbsence,
@@ -399,12 +400,24 @@ final schoolForms = <SchoolOperation, SchoolForm>{
     help:
         'Hủy khoảng không ăn đã chọn? Lịch sử và suất đã chốt được giữ nguyên.',
   ),
-  SchoolOperation.createMealDay:
-      const SchoolForm(SchoolOperation.createMealDay, 'Tạo phiên ăn', [
-        SchoolField('date', 'Ngày ăn', kind: FieldKind.date),
-        SchoolField('mealType', 'Bữa ăn', initial: 'Bữa trưa'),
-        yearField,
-      ]),
+  SchoolOperation.createMealDay: const SchoolForm(
+    SchoolOperation.createMealDay,
+    'Tạo phiên ăn',
+    [
+      SchoolField('date', 'Ngày ăn', kind: FieldKind.date),
+      SchoolField(
+        'mealType',
+        'Bữa ăn',
+        kind: FieldKind.choice,
+        options: {
+          'Breakfast': 'Bữa sáng',
+          'Lunch': 'Bữa trưa',
+          'Snack': 'Bữa phụ',
+        },
+      ),
+      yearField,
+    ],
+  ),
   SchoolOperation.settle: const SchoolForm(
     SchoolOperation.settle,
     'Chốt suất',
@@ -504,13 +517,19 @@ final schoolForms = <SchoolOperation, SchoolForm>{
       ),
       SchoolField(
         'mealTypes',
-        'Tên bữa ăn (mỗi dòng một bữa)',
-        kind: FieldKind.lines,
-        initial: ['Bữa trưa'],
+        'Các bữa có phục vụ',
+        kind: FieldKind.multiple,
+        options: {
+          'Breakfast': 'Bữa sáng',
+          'Lunch': 'Bữa trưa',
+          'Snack': 'Bữa phụ',
+        },
       ),
       reasonField,
     ],
     bound: ['expectedRevision'],
+    help:
+        'Chọn ít nhất một bữa có phục vụ; có thể chọn nhiều bữa. Giờ chốt: sáng 21:00 hôm trước; trưa và bữa phụ 07:00 trong ngày.',
   ),
   SchoolOperation.calendarDay: const SchoolForm(
     SchoolOperation.calendarDay,
@@ -529,10 +548,15 @@ final schoolForms = <SchoolOperation, SchoolForm>{
       ),
       SchoolField(
         'mealTypes',
-        'Tên bữa ăn (mỗi dòng một bữa)',
-        kind: FieldKind.lines,
+        'Các bữa có phục vụ',
+        kind: FieldKind.multiple,
         required: false,
-        initial: ['Bữa trưa'],
+        options: {
+          'Breakfast': 'Bữa sáng',
+          'Lunch': 'Bữa trưa',
+          'Snack': 'Bữa phụ',
+        },
+        initial: ['Lunch'],
       ),
       reasonField,
     ],

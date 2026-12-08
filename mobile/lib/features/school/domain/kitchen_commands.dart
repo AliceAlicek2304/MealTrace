@@ -79,12 +79,23 @@ String? validateRecipe(Map<String, Object?> values, {required bool creating}) {
     if (!['g', 'ml'].contains(item['unit'])) {
       return 'Đơn vị nguyên liệu chưa hợp lệ.';
     }
+    final weightBasis = item['weightBasis'] ?? 'gross';
+    if (!['gross', 'edible'].contains(weightBasis)) {
+      return 'Chọn cách tính định lượng hợp lệ.';
+    }
   }
+  final reason = values['reason']?.toString() ?? '';
+  if (!creating && reason.length > 500) return 'Lý do tối đa 500 ký tự.';
   return null;
 }
 
-Map<String, Object?> recipeLine(SchoolRecord ingredient, String quantity) => {
+Map<String, Object?> recipeLine(
+  SchoolRecord ingredient,
+  String quantity, {
+  String weightBasis = 'gross',
+}) => {
   'ingredientId': ingredient['id'],
   'quantity': kitchenNumber(quantity),
   'unit': ingredient['unit'],
+  'weightBasis': weightBasis,
 };

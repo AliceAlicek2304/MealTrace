@@ -27,10 +27,10 @@ export function RegisterParentForm({ onSuccess, onBack }: Readonly<{ onSuccess: 
   }, [resendAt, challenge])
   useEffect(() => { if (challenge) otpRef.current?.focus() }, [challenge])
   const resendSeconds = Math.max(0, Math.ceil((resendAt - now) / 1000))
-  let otpButtonLabel = 'Gửi OTP qua WhatsApp'
-  if (challenge) otpButtonLabel = 'Gửi lại OTP WhatsApp'
+  let otpButtonLabel = 'Gửi mã xác thực'
+  if (challenge) otpButtonLabel = 'Gửi lại mã xác thực'
   if (resendSeconds > 0) otpButtonLabel = `Gửi lại sau ${resendSeconds}s`
-  if (sendingOtp) otpButtonLabel = 'Đang gửi OTP…'
+  if (sendingOtp) otpButtonLabel = 'Đang yêu cầu mã…'
   async function sendOtp() {
     if (pending || resendSeconds > 0) return
     const phone = normalizePhone(draft.phoneNumber)
@@ -50,7 +50,7 @@ export function RegisterParentForm({ onSuccess, onBack }: Readonly<{ onSuccess: 
     if (pending) return
     const invalid = validateParentRegistration(draft, confirmation)
     if (invalid) { setError(invalid); return }
-    if (!challenge || !/^\d{6}$/.test(otpCode)) { setError('Vui lòng nhận và nhập 6 chữ số OTP từ WhatsApp.'); return }
+    if (!challenge || !/^\d{6}$/.test(otpCode)) { setError('Vui lòng yêu cầu mã xác thực và nhập đủ 6 chữ số.'); return }
     if (Date.parse(challenge.expiresAt) <= Date.now()) { setError('OTP đã hết hạn. Vui lòng gửi lại mã.'); return }
     setPending(true); setError('')
     try {
@@ -66,7 +66,7 @@ export function RegisterParentForm({ onSuccess, onBack }: Readonly<{ onSuccess: 
     <label className="field">Họ tên<input required maxLength={120} autoComplete="name" disabled={pending} value={draft.fullName} onChange={e => setDraft({ ...draft, fullName: e.target.value })} /></label>
     <label className="field">Số điện thoại<input required type="tel" maxLength={30} autoComplete="tel" disabled={pending} value={draft.phoneNumber} onChange={e => { setDraft({ ...draft, phoneNumber: e.target.value }); setChallenge(null); setOtpCode(''); setResendAt(0) }} /></label>
     <button type="button" className="button login-button" disabled={pending || resendSeconds > 0} onClick={sendOtp}>{otpButtonLabel}</button>
-    {challenge && <><output aria-live="polite">{challenge.message}</output><label className="field">Mã OTP WhatsApp<input ref={otpRef} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={pending} value={otpCode} onChange={e => setOtpCode(e.target.value.replace(/\D/g, ''))} /></label><small>{Date.parse(challenge.expiresAt) <= now ? 'Mã đã hết hạn. Vui lòng gửi lại OTP.' : 'Nhập mã trong 5 phút. Gửi lại sẽ vô hiệu mã cũ.'}</small></>}
+    {challenge && <><output aria-live="polite">{challenge.message}</output><label className="field">Mã xác thực (6 chữ số)<input ref={otpRef} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={pending} value={otpCode} onChange={e => setOtpCode(e.target.value.replace(/\D/g, ''))} /></label><small>{Date.parse(challenge.expiresAt) <= now ? 'Mã đã hết hạn. Vui lòng yêu cầu mã mới.' : 'Mã có hiệu lực trong 5 phút. Yêu cầu mã mới sẽ vô hiệu mã cũ.'}</small></>}
     <label className="field">Mật khẩu<input required type={showPassword ? 'text' : 'password'} maxLength={128} autoComplete="new-password" disabled={pending} value={draft.password} onChange={e => setDraft({ ...draft, password: e.target.value })} /><small>Ít nhất 12 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.</small></label>
     <label className="field">Nhập lại mật khẩu<input required type={showPassword ? 'text' : 'password'} maxLength={128} autoComplete="new-password" disabled={pending} value={confirmation} onChange={e => setConfirmation(e.target.value)} /></label>
     <label className="switch-line password-visibility"><input type="checkbox" disabled={pending} checked={showPassword} onChange={event => setShowPassword(event.target.checked)} />Hiện mật khẩu</label>

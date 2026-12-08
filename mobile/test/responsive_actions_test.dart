@@ -8,6 +8,7 @@ import 'package:mealtrace_mobile/app/theme.dart';
 import 'package:mealtrace_mobile/core/presentation/meal_widgets.dart';
 import 'package:mealtrace_mobile/features/school/domain/school_models.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_widgets.dart';
+import 'support/flutter_assets.dart';
 
 void main() {
   for (final width in [320.0, 390.0, 768.0]) {
@@ -105,7 +106,7 @@ void main() {
           ))
           .load();
       final icon = File(
-        'C:/Flutter/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+        materialIconsFontPath(),
       );
       await (FontLoader('MaterialIcons')..addFont(
             icon.readAsBytes().then((bytes) => ByteData.sublistView(bytes)),

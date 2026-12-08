@@ -135,6 +135,9 @@ const valueLabels = {
   'APPROVED': 'Đã duyệt',
   'REJECTED': 'Đã từ chối',
   'DEFAULT': 'Mặc định',
+  'Breakfast': 'Bữa sáng',
+  'Lunch': 'Bữa trưa',
+  'Snack': 'Bữa phụ',
   'PARENT_ABSENCE': 'Phụ huynh báo không ăn',
   'STAFF_EAT': 'Ngoại lệ có suất',
   'STAFF_ABSENT': 'Ngoại lệ không có suất',
@@ -174,10 +177,26 @@ String displayValue(Object? value) {
     return '${time.day.toString().padLeft(2, '0')}/${time.month.toString().padLeft(2, '0')}/${time.year} ${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
   }
   if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)) {
-    return '${text.substring(8)}/${text.substring(5, 7)}/${text.substring(0, 4)}';
+    return schoolDateDisplay(text);
   }
   return valueLabels[text] ?? text;
 }
+
+String? schoolDateInputToIso(String value) {
+  final match = RegExp(r'^(\d{2})/(\d{2})/(\d{4})$').firstMatch(value.trim());
+  if (match == null) return null;
+  final day = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final year = int.parse(match.group(3)!);
+  if (month < 1 || month > 12 || day < 1) return null;
+  final daysInMonth = DateTime.utc(year, month + 1, 0).day;
+  if (day > daysInMonth) return null;
+  return '${match.group(3)}-${match.group(2)}-${match.group(1)}';
+}
+
+String schoolRecordTitle(SchoolRecord record) => record.text('mealType').isEmpty
+    ? record.title
+    : displayValue(record.text('mealType'));
 
 class RecordDetails extends StatelessWidget {
   const RecordDetails({super.key, required this.record, this.compact = false});
@@ -316,7 +335,7 @@ class RecordDetails extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      record.title,
+                      schoolRecordTitle(record),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     RecordDetails(record: record),
@@ -628,7 +647,7 @@ class _ReferencePickerState extends State<ReferencePicker> {
                     ),
                   for (final record in records)
                     CheckboxListTile(
-                      title: Text(record.title),
+                      title: Text(schoolRecordTitle(record)),
                       subtitle: record.text('schoolYear').isNotEmpty
                           ? Text(record.text('schoolYear'))
                           : record.text('className').isNotEmpty
@@ -641,7 +660,7 @@ class _ReferencePickerState extends State<ReferencePicker> {
                               if (!multi) {
                                 widget.onSelected?.call(
                                   [id(record)],
-                                  [record.title],
+                                  [schoolRecordTitle(record)],
                                 );
                                 widget.onSelectRecord?.call(record);
                                 Navigator.pop(context, <String>[id(record)]);

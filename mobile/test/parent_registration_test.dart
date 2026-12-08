@@ -41,7 +41,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Số điện thoại'),
       '123',
     );
-    final send = find.text('Gửi OTP qua WhatsApp');
+    final send = find.text('Gửi mã xác thực');
     await tester.ensureVisible(send);
     await tester.tap(send);
     await tester.pumpAndSettle();
@@ -68,11 +68,11 @@ void main() {
       find.widgetWithText(TextFormField, 'Số điện thoại'),
       input.phoneNumber,
     );
-    final send = find.text('Gửi OTP qua WhatsApp');
+    final send = find.text('Gửi mã xác thực');
     await tester.ensureVisible(send);
     await tester.tap(send);
     await tester.pump();
-    expect(find.text('Đang gửi OTP…'), findsOneWidget);
+    expect(find.text('Đang yêu cầu mã…'), findsOneWidget);
     expect(find.text('Đang đăng ký…'), findsNothing);
     reply.complete(
       jsonResponse({
@@ -83,13 +83,14 @@ void main() {
         'resendAt': DateTime.now()
             .add(const Duration(seconds: 90))
             .toIso8601String(),
-        'message': 'OTP đã gửi.',
+        'message': 'Chế độ OTP giả lập đang bật: không gửi tin nhắn.',
       }),
     );
     await tester.pumpAndSettle();
+    expect(find.textContaining('OTP giả lập'), findsOneWidget);
     final field = tester.widget<TextField>(
       find.descendant(
-        of: find.widgetWithText(TextFormField, 'Mã OTP WhatsApp'),
+        of: find.widgetWithText(TextFormField, 'Mã xác thực (6 chữ số)'),
         matching: find.byType(TextField),
       ),
     );
@@ -147,12 +148,12 @@ void main() {
           ),
         );
         await tester.enterText(phone, input.phoneNumber);
-        final send = find.text('Gửi OTP qua WhatsApp');
+        final send = find.text('Gửi mã xác thực');
         await tester.ensureVisible(send);
         await tester.pumpAndSettle();
         await tester.tap(send);
         await tester.pumpAndSettle();
-        final otp = find.widgetWithText(TextFormField, 'Mã OTP WhatsApp');
+        final otp = find.widgetWithText(TextFormField, 'Mã xác thực (6 chữ số)');
         await tester.ensureVisible(otp);
         await tester.pumpAndSettle();
         await tester.enterText(otp, '123456');
@@ -222,7 +223,7 @@ void main() {
       false,
     );
     expect(requests, 0);
-    expect(auth.message, contains('OTP'));
+    expect(auth.message, contains('mã xác thực'));
     auth.dispose();
   });
   test('OTP delivery errors keep the parent signed out', () async {
@@ -376,12 +377,12 @@ void main() {
 
       await fill('Họ tên', input.fullName);
       await fill('Số điện thoại', input.phoneNumber);
-      final send = find.text('Gửi OTP qua WhatsApp');
+      final send = find.text('Gửi mã xác thực');
       await tester.ensureVisible(send);
       await tester.pumpAndSettle();
       await tester.tap(send);
       await tester.pumpAndSettle();
-      await fill('Mã OTP WhatsApp', input.otpCode!);
+      await fill('Mã xác thực (6 chữ số)', input.otpCode!);
       await fill('Mật khẩu', input.password);
       await fill('Nhập lại mật khẩu', input.password);
       await tester.ensureVisible(find.text('Tạo tài khoản phụ huynh'));

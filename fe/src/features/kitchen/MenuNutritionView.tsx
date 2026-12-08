@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
+import { DateTimeInput } from '../../components/DateTimeInput'
 import { DataState, fieldText, numberLabel } from './OperationsControls'
 import { operationsApi as ops, type Totals } from './operationsApi'
 
@@ -41,8 +42,8 @@ export function MenuNutritionView({ id, publishedVersion }: Readonly<{ id: strin
       <form className="workflow-form" onSubmit={calculate}>
         <label className="field"><span>Nhóm tuổi (tùy chọn)</span><input name="ageGroup" maxLength={50} /></label>
         <div className="form-grid">
-          <label className="field"><span>Thời điểm áp dụng (giờ Việt Nam)</span><input type="datetime-local" name="validAt" /></label>
-          <label className="field"><span>Dữ liệu ghi nhận đến (giờ Việt Nam)</span><input type="datetime-local" name="knownAt" /></label>
+          <label className="field"><span>Thời điểm áp dụng (dd/mm/yyyy HH:mm, giờ Việt Nam)</span><DateTimeInput name="validAt" /></label>
+          <label className="field"><span>Dữ liệu ghi nhận đến (dd/mm/yyyy HH:mm, giờ Việt Nam)</span><DateTimeInput name="knownAt" /></label>
         </div>
         <div className="form-actions"><button type="button" className="button secondary" disabled={!recompute} onClick={() => setRecompute(null)}>Xem bản công bố</button><button type="submit" className="button primary" disabled={query.isFetching}>Tính lại</button></div>
       </form>

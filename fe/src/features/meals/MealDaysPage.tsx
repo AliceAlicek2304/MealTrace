@@ -1,7 +1,8 @@
 import { FilterPanel } from '../../components/FilterPanel'
+import { DateInput } from '../../components/DateInput'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { MealSettlementTables, type MealSettlement } from './MealSettlementTables'
-import { schoolDateTime } from '../../lib/schoolTime'
+import { schoolDate, schoolDateTime } from '../../lib/schoolTime'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { SearchFeedback } from '../../components/SearchFeedback'
 import { useQuery } from '@tanstack/react-query'
@@ -13,7 +14,7 @@ import { QueryState } from '../../components/QueryState'
 
 type MealDay = { id: string; date: string; mealType: string; publishedAt: string | null; isCancelled: boolean; cancellationReason: string | null; settledPortions: number | null; dishes: { id: string; name: string; recipeVersionId: string }[] }
 type Detail = MealDay & { cutoffAt: string; settlements: MealSettlement[]; evidence: { id: string; kind: string; description: string; capturedAt: string; syncedAt: string; photoUrl: string | null }[] }
-const formatDate = (value: string) => new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' }).format(new Date(`${value}T00:00:00`))
+const formatDate = schoolDate
 function mealStatusLabel(day: MealDay): string {
   if (day.isCancelled) return 'Đã hủy'
   if (day.settledPortions === null) return 'Chưa chốt'
@@ -40,7 +41,7 @@ export function MealDaysPage() {
     <p className="lead">Theo dõi thực đơn, số suất đã chốt và hồ sơ thực hiện bữa ăn.</p>
     <section className="panel"><div className="panel-head"><h2>Danh sách ngày ăn</h2><p>{days.data?.total ?? 0} phiên ăn · phân trang toàn bộ lịch</p></div>
       <FilterPanel activeCount={[searchTerm, filterDate, status].filter(Boolean).length}><div className="list-toolbar"><label className="field">Tìm kiếm<input placeholder="Bữa ăn hoặc tên món" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }} /></label>
-        <label className="field">Ngày ăn<input type="date" value={filterDate} onChange={e => { setFilterDate(e.target.value); setPage(1) }} /></label>
+        <label className="field">Ngày ăn<DateInput value={filterDate} onChange={value => { setFilterDate(value); setPage(1) }} /></label>
         <label className="field">Trạng thái<select value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}><option value="">Tất cả</option><option value="SETTLED">Đã chốt</option><option value="PENDING">Chưa chốt</option><option value="CANCELLED">Đã hủy</option></select></label></div></FilterPanel>
       <SearchFeedback waiting={searchWaiting} fetching={days.isFetching} />
     <QueryState loading={days.isPending} error={days.isError} loadingMessage="Đang tải dữ liệu…" errorMessage="Không tải được ngày ăn." onRetry={() => void days.refetch()}><div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">Ngày</th><th scope="col">Bữa ăn</th><th scope="col">Thực đơn</th><th scope="col">Số suất</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead><tbody>

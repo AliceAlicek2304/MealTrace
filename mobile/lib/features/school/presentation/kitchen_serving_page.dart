@@ -373,6 +373,26 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
       if (DateTime.tryParse(date) == null) {
         throw const SchoolFailure('Chưa tải được ngày của phiên ăn.');
       }
+      final settlementResults = await Future.wait([
+        widget.school.execute(
+          SchoolOperation.portions,
+          context: {'dayId': detail.text('mealDayId')},
+        ),
+        widget.school.execute(
+          SchoolOperation.kitchenDiff,
+          context: {'id': detail.text('mealDayId')},
+        ),
+      ]);
+      final currentPortion = settlementResults[0].records
+          .where((item) => item.text('classId') == detail.text('classId'))
+          .firstOrNull;
+      final settlementId = currentPortion?.text('settlementId') ?? '';
+      final snapshotToken = settlementResults[1].summary.text('snapshotToken');
+      if (settlementId.isEmpty || snapshotToken.isEmpty) {
+        throw const SchoolFailure(
+          'Bản chốt suất đã thay đổi hoặc chưa được áp dụng. Tải lại phiên ăn rồi thử lại.',
+        );
+      }
       final menus = await widget.school.execute(
         SchoolOperation.menus,
         input: {'from': date, 'to': date},
@@ -404,6 +424,8 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
           title: label,
           date: date,
           current: detail,
+          currentSettlementId: settlementId,
+          currentSnapshotToken: snapshotToken,
           dishes: [
             for (final (index, dish) in detail.records('dishes').indexed)
               ServingDishDraft(

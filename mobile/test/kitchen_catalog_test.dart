@@ -14,6 +14,7 @@ import 'package:mealtrace_mobile/features/school/domain/kitchen_commands.dart';
 import 'package:mealtrace_mobile/features/school/domain/school_models.dart';
 import 'package:mealtrace_mobile/features/school/presentation/kitchen_catalog_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/kitchen_editor_page.dart';
+import 'support/flutter_assets.dart';
 import 'package:mealtrace_mobile/features/school/presentation/recipe_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/report_lookup_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/notification_test_page.dart';
@@ -204,7 +205,7 @@ void main() {
         );
         await enter(tester, 'Mã công thức', schoolId);
         await tap(tester, find.text('Xem dinh dưỡng'));
-        await tap(tester, find.text('Căn cứ tính toán'));
+        await tap(tester, find.text('Mốc dữ liệu và phiên bản'));
         expect(tester.takeException(), isNull);
         await mount(
           tester,
@@ -554,6 +555,7 @@ void main() {
           roles: ['KITCHEN_STAFF'],
           onUnauthorized: () async {},
         ),
+        width: 320,
       );
       await tap(tester, find.text('Tạo công thức'));
       await enter(tester, 'Tên công thức', 'Cơm trắng');
@@ -570,7 +572,12 @@ void main() {
         'name': 'Cơm trắng',
         'servingBasis': 30,
         'lines': [
-          {'ingredientId': schoolId, 'quantity': 3000.5, 'unit': 'g'},
+          {
+            'ingredientId': schoolId,
+            'quantity': 3000.5,
+            'unit': 'g',
+            'weightBasis': 'gross',
+          },
         ],
       });
       expect(find.text('Dinh dưỡng mỗi suất'), findsOneWidget);
@@ -600,6 +607,7 @@ void main() {
           roles: ['ADMIN'],
           onUnauthorized: () async {},
         ),
+        width: 320,
       );
       await tap(tester, find.text('Chọn nguyên liệu'));
       await tap(tester, find.text('Gạo tẻ'));
@@ -632,7 +640,36 @@ void main() {
       );
       await enter(tester, 'Mã công thức', otherId);
       await tap(tester, find.text('Xem dinh dưỡng'));
+      expect(
+        repo.calls.any((call) => call.operation == SchoolOperation.nutrition),
+        isTrue,
+        reason: 'Nutrition lookup must reach the repository.',
+      );
+      expect(find.text('Dinh dưỡng mỗi suất'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.text('Thêm bản công thức'),
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            )
+            .last,
+      );
       expect(find.text('Thêm bản công thức'), findsOneWidget);
+      await tester.drag(
+        find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            )
+            .last,
+        const Offset(0, 1200),
+      );
+      await tester.pumpAndSettle();
       await enter(tester, 'Mã công thức', schoolId);
       expect(find.text('Thêm bản công thức'), findsNothing);
       expect(find.text('Dinh dưỡng mỗi suất'), findsNothing);
@@ -643,8 +680,8 @@ void main() {
     (tester) async {
       var failed = true;
       final repo = FakeSchoolRepository();
-      repo.handler = (_, context, input) async {
-        if (failed) {
+      repo.handler = (operation, context, input) async {
+        if (operation == SchoolOperation.nutrition && failed) {
           throw const SchoolFailure('Không tìm thấy công thức.', status: 404);
         }
         return SchoolResult(summary: nutrition(), records: []);
@@ -761,39 +798,28 @@ void main() {
     ) async {
       final auth = await mountApp(tester, FakeSchoolRepository(), role);
       await tap(tester, find.text('Xem tất cả chức năng'));
-      if (role == 'ADMIN' || role == 'KITCHEN_STAFF') {
-        await tester.scrollUntilVisible(
-          find.descendant(
-            of: find.byType(BottomSheet),
-            matching: find.text(
-              role == 'ADMIN' ? 'Kiểm tra gửi tin' : 'Công thức & dinh dưỡng',
-            ),
-          ),
-          250,
-          scrollable: find.byType(Scrollable).last,
+      final hasKitchenAccess = role == 'ADMIN' || role == 'KITCHEN_STAFF';
+      for (final entry in {
+        'Nguyên liệu': hasKitchenAccess,
+        'Công thức & dinh dưỡng': hasKitchenAccess,
+        'Truy vết báo cáo': role == 'ADMIN',
+        'Báo cáo tháng': role == 'ADMIN',
+        'Kiểm tra gửi tin': role == 'ADMIN',
+      }.entries) {
+        final item = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(entry.key),
         );
-        await tester.pumpAndSettle();
+        if (entry.value) {
+          await tester.scrollUntilVisible(
+            item,
+            180,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(item, entry.value ? findsOneWidget : findsNothing);
       }
-      expect(
-        find.text('Nguyên liệu'),
-        role == 'ADMIN' || role == 'KITCHEN_STAFF'
-            ? findsWidgets
-            : findsNothing,
-      );
-      expect(
-        find.text('Công thức & dinh dưỡng'),
-        role == 'ADMIN' || role == 'KITCHEN_STAFF'
-            ? findsWidgets
-            : findsNothing,
-      );
-      expect(
-        find.text('Truy vết báo cáo'),
-        role == 'ADMIN' ? findsOneWidget : findsNothing,
-      );
-      expect(
-        find.text('Kiểm tra gửi tin'),
-        role == 'ADMIN' ? findsOneWidget : findsNothing,
-      );
       await tester.pumpWidget(const SizedBox());
       auth.dispose();
     });
@@ -803,7 +829,7 @@ void main() {
     addTearDown(() => debugDisableShadows = true);
     await tester.runAsync(() async {
       final icons = File(
-        'C:/Flutter/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+        materialIconsFontPath(),
       );
       await (FontLoader('MaterialIcons')
             ..addFont(icons.readAsBytes().then((b) => b.buffer.asByteData())))

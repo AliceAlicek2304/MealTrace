@@ -1,4 +1,4 @@
-import { schoolDateTime } from '../lib/schoolTime'
+import { schoolDate, schoolDateTime } from '../lib/schoolTime'
 
 const labels: Record<string, string> = {
   fullName: 'Họ tên',
@@ -43,6 +43,7 @@ function scalarText(value: unknown): string {
   if (typeof value === 'boolean') return value ? 'Có' : 'Không'
   if (typeof value === 'string') {
     if (/^\d{4}-\d{2}-\d{2}T/.test(value)) return schoolDateTime(value)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return schoolDate(value)
     return value
   }
   if (typeof value === 'number' || typeof value === 'bigint')

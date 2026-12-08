@@ -17,6 +17,8 @@ class ServingEditor extends StatefulWidget {
     required this.dishes,
     this.creation,
     this.current,
+    this.currentSettlementId,
+    this.currentSnapshotToken,
   });
 
   final SchoolController controller;
@@ -25,6 +27,8 @@ class ServingEditor extends StatefulWidget {
   final List<ServingDishDraft> dishes;
   final ServingFields? creation;
   final SchoolRecord? current;
+  final String? currentSettlementId;
+  final String? currentSnapshotToken;
 
   @override
   State<ServingEditor> createState() => _ServingEditorState();
@@ -66,11 +70,22 @@ class _ServingEditorState extends State<ServingEditor> {
       );
       return;
     }
+    if (widget.current != null &&
+        (widget.currentSettlementId?.isNotEmpty != true ||
+            widget.currentSnapshotToken?.isNotEmpty != true)) {
+      workflowNotice(
+        context,
+        'Chưa tải được bản chốt suất mới nhất. Tải lại phiên ăn rồi thử lại.',
+      );
+      return;
+    }
     final payload = <String, Object?>{
       ...?widget.creation,
       if (widget.current case final current?) ...{
         'expectedVersion': current.number('version'),
         'reason': reason.text.trim(),
+        'settlementId': widget.currentSettlementId,
+        'snapshotToken': widget.currentSnapshotToken,
       },
       'dishes': entered
           .map((dish) => _dishPayload(SchoolRecord(dish.fields)))

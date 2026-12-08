@@ -44,12 +44,13 @@ class _SchoolFormPageState extends State<SchoolFormPage> {
     final child = children
         .where((record) => record.text('studentId') == studentId)
         .firstOrNull;
-    var from = editors['fromDate']?.text ?? '';
+    var from = schoolDateInputToIso(editors['fromDate']?.text ?? '') ?? '';
     if (widget.form.operation == SchoolOperation.replaceAbsence &&
         from.compareTo(schoolToday()) < 0) {
       from = schoolToday();
     }
-    return isUnavailableMealPeriod(from, editors['toDate']?.text ?? '', child);
+    final to = schoolDateInputToIso(editors['toDate']?.text ?? '') ?? '';
+    return isUnavailableMealPeriod(from, to, child);
   }
 
   @override
@@ -76,7 +77,9 @@ class _SchoolFormPageState extends State<SchoolFormPage> {
         FieldKind.choice,
       ].contains(field.kind)) {
         editors[field.key] = TextEditingController(
-          text: field.kind == FieldKind.lines
+          text: field.kind == FieldKind.date
+              ? schoolDateDisplay(value?.toString() ?? '')
+              : field.kind == FieldKind.lines
               ? (value as List<Object?>? ?? []).join('\n')
               : value?.toString() ?? '',
         );
@@ -156,6 +159,7 @@ class _SchoolFormPageState extends State<SchoolFormPage> {
           : editor.text.trim();
       values[field.key] = switch (field.kind) {
         FieldKind.integer => text.isEmpty ? null : int.tryParse(text),
+        FieldKind.date => text.isEmpty ? null : schoolDateInputToIso(text),
         FieldKind.lines =>
           text
               .split('\n')
@@ -266,6 +270,32 @@ class _SchoolFormPageState extends State<SchoolFormPage> {
               FilledButton(
                 onPressed: () => Navigator.pop(context),
                 child: const Text('Đã lưu, đóng'),
+              ),
+            ],
+          ),
+        );
+      }
+      if (!mounted) return;
+      if (widget.form.operation == SchoolOperation.reportAbsence ||
+          widget.form.operation == SchoolOperation.replaceAbsence ||
+          widget.form.operation == SchoolOperation.cancelAbsence) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(
+              widget.form.operation == SchoolOperation.reportAbsence
+                  ? 'Đã lưu đăng ký không ăn'
+                  : widget.form.operation == SchoolOperation.replaceAbsence
+                  ? 'Đã cập nhật đăng ký không ăn'
+                  : 'Đã hủy đăng ký không ăn',
+            ),
+            content: const Text(
+              'Phiên đã qua giờ chốt giữ nguyên số suất chốt trước đó. Phiên chưa qua giờ chốt sẽ tính theo trạng thái báo vắng hiện tại.',
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Đã hiểu'),
               ),
             ],
           ),
@@ -455,8 +485,9 @@ class _SchoolFormPageState extends State<SchoolFormPage> {
                         : () async {
                             final date = await showDatePicker(
                               context: context,
-                              initialDate:
-                                  DateTime.tryParse(editor.text) ??
+                              initialDate: DateTime.tryParse(
+                                    schoolDateInputToIso(editor.text) ?? '',
+                                  ) ??
                                   DateTime.now(),
                               firstDate: DateTime(1900),
                               lastDate: field.key == 'dateOfBirth'
@@ -464,10 +495,11 @@ class _SchoolFormPageState extends State<SchoolFormPage> {
                                   : DateTime(2100),
                             );
                             if (date != null && mounted) {
-                              setState(
-                                () => editor.text =
-                                    '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
-                              );
+                              setState(() {
+                                final iso = '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+                                  editor.text = schoolDateDisplay(iso);
+                                values[field.key] = iso;
+                              });
                             }
                           },
                     icon: const Icon(Icons.calendar_month),
@@ -479,6 +511,11 @@ class _SchoolFormPageState extends State<SchoolFormPage> {
       validator: (text) {
         if (field.required && (text == null || text.trim().isEmpty)) {
           return 'Vui lòng nhập thông tin.';
+        }
+        if (field.kind == FieldKind.date &&
+            text?.isNotEmpty == true &&
+            schoolDateInputToIso(text!.trim()) == null) {
+          return 'Nhập ngày hợp lệ theo định dạng dd/mm/yyyy.';
         }
         if (text?.isNotEmpty == true &&
             field.kind == FieldKind.integer &&
@@ -593,13 +630,18 @@ class _SchoolFormPageState extends State<SchoolFormPage> {
                                           .isEmpty) {
                                     return;
                                   }
+                                  final from = schoolDateInputToIso(
+                                    editors['fromDate']!.text,
+                                  );
+                                  if (from == null) return;
+                                  final end = absencePeriodEnd(
+                                    from,
+                                    period.key,
+                                    matching.first.text('yearEndDate'),
+                                  );
                                   setState(
                                     () => editors['toDate']!.text =
-                                        absencePeriodEnd(
-                                          editors['fromDate']!.text,
-                                          period.key,
-                                          matching.first.text('yearEndDate'),
-                                        ),
+                                        schoolDateDisplay(end),
                                   );
                                 },
                         ),

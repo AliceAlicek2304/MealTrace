@@ -473,16 +473,21 @@ public sealed class AuthenticationTests
         private readonly MealTrace.Application.Abstractions.Notifications.IRegistrationOtpSender? _otpSender;
         private readonly TimeProvider? _clock;
         private readonly Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor? _commands;
+        private readonly bool _mockOtp;
+        private readonly string _environment;
 
         public string PhotoStorageRoot => _photoStorageRoot;
 
         public AuthTestFactory(bool postgres = false, TimeProvider? clock = null,
             Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor? commands = null,
-            MealTrace.Application.Abstractions.Notifications.IRegistrationOtpSender? otpSender = null)
+            MealTrace.Application.Abstractions.Notifications.IRegistrationOtpSender? otpSender = null,
+            bool mockOtp = false, string? environment = null)
         {
             _otpSender = otpSender;
             _clock = clock;
             _commands = commands;
+            _mockOtp = mockOtp;
+            _environment = environment ?? (mockOtp ? "Development" : "Testing");
             if (postgres)
             {
                 var connection = Environment.GetEnvironmentVariable("MEALTRACE_TEST_CONNECTION")
@@ -496,14 +501,17 @@ public sealed class AuthenticationTests
                 _postgresConnection = new Npgsql.NpgsqlConnectionStringBuilder(connection) { SearchPath = _schema }.ConnectionString;
             }
             else _connection.Open();
-            foreach (var setting in new Dictionary<string, string>
+            var settings = new Dictionary<string, string>
             {
                 ["ConnectionStrings__MealTrace"] = _postgresConnection ?? "Host=localhost;Database=unused;Username=unused;Password=unused",
                 ["Jwt__Key"] = _key,
                 ["Jwt__Issuer"] = "MealTrace.Api.Tests",
                 ["Jwt__Audience"] = "MealTrace.Api.Tests",
                 ["PhotoStorage__RootPath"] = _photoStorageRoot,
-            })
+                ["Seed__Enabled"] = "false",
+            };
+            if (mockOtp) settings["Authentication__ParentRegistration__OtpMode"] = "Mock";
+            foreach (var setting in settings)
             {
                 _previousEnvironment[setting.Key] = Environment.GetEnvironmentVariable(setting.Key);
                 Environment.SetEnvironmentVariable(setting.Key, setting.Value);
@@ -512,7 +520,7 @@ public sealed class AuthenticationTests
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseEnvironment("Testing");
+            builder.UseEnvironment(_environment);
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:MealTrace"] = _postgresConnection ?? "Host=localhost;Database=unused;Username=unused;Password=unused",
@@ -520,6 +528,8 @@ public sealed class AuthenticationTests
                 ["Jwt:Issuer"] = "MealTrace.Api.Tests",
                 ["Jwt:Audience"] = "MealTrace.Api.Tests",
                 ["PhotoStorage:RootPath"] = _photoStorageRoot,
+                ["Seed:Enabled"] = "false",
+                ["Authentication:ParentRegistration:OtpMode"] = _mockOtp ? "Mock" : null,
             }));
             builder.ConfigureServices(services =>
             {
