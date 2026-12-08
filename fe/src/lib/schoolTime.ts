@@ -15,6 +15,24 @@ export function laterSchoolDate(left: string, right: string): string {
   return right
 }
 
+export function schoolDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return '—'
+  return `${match[3]}/${match[2]}/${match[1]}`
+}
+
+export function parseSchoolDate(value: string): string | null {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value)
+  if (!match) return null
+  const [, dayText, monthText, yearText] = match
+  const day = Number(dayText)
+  const month = Number(monthText)
+  const year = Number(yearText)
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth) return null
+  return `${yearText}-${monthText}-${dayText}`
+}
+
 export function schoolToday(now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: schoolTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now)
   const part = (type: string) => parts.find(value => value.type === type)!.value
@@ -23,7 +41,14 @@ export function schoolToday(now: Date = new Date()): string {
 
 export function schoolDateTime(value: string): string {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN', { timeZone: schoolTimeZone })
+  if (Number.isNaN(date.getTime())) return '—'
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: schoolTimeZone,
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date)
+  const part = (type: string) => parts.find(value => value.type === type)!.value
+  return `${part('day')}/${part('month')}/${part('year')} ${part('hour')}:${part('minute')}`
 }
 
 export function schoolTime(value: string): string {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Pagination } from '../../components/Pagination'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
+import { schoolDate } from '../../lib/schoolTime'
 import type { Comparison, IngredientUse, Issue, ReportMeal, ReportPayload, ReportPreview } from './monthlyReportApi'
 
 export const mealTypes = [
@@ -14,7 +15,7 @@ export const stateName = (value: string) => ({
 } as Record<string, string>)[value] ?? value
 const numbers = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 6 })
 export const metric = (value: number | null | undefined) => value == null ? 'Chưa có đủ dữ liệu' : numbers.format(value)
-export const day = (value: string) => value.split('-').reverse().join('/')
+export const day = schoolDate
 export type ClassNames = ReadonlyMap<string, string>
 export const className = (names: ClassNames, id: string) => names.get(id) ?? id
 const nutrientNames: Record<string, string> = { kcal: 'Năng lượng (kcal)', proteinG: 'Đạm (g)', fatG: 'Chất béo (g)', carbG: 'Carbohydrate (g)' }

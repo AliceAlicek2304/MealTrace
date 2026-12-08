@@ -54,6 +54,13 @@ h1 { color: #28374e; }
 .field { color: #4f5d73; font-weight: 900; }
 .field input, .field select, .field textarea, .toolbar select, .workflow-form > select, .workflow-exception select, .workflow-exception input { border: 2px solid #e8e0d8; background: #fff; border-radius: 11px; color: #334058; }
 .field input:focus, .field select:focus, .field textarea:focus { outline: 3px solid #e0d2ff; border-color: #b9a2e8; }
+.date-input-control { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+.date-input-control > input[type='text'] { flex: 1; width: 100%; min-width: 0; }
+.date-input-control > input.date-input-native { position: fixed; left: -10000px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.date-input-control > input[type='hidden'] { display: none; }
+.date-input-button { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 2px solid #e8e0d8; border-radius: 11px; background: #fff; color: #644c9c; cursor: pointer; }
+.date-input-button:focus-visible { outline: 3px solid #e0d2ff; border-color: #b9a2e8; }
+.date-input-button:disabled { opacity: .55; cursor: not-allowed; }
 .meal-type-field select { appearance: none; cursor: pointer; padding-right: 42px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23334058' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
 .row { background: #fffefa; border-color: #f2e8dd; }
 .row:hover { background: #fff2e4; }

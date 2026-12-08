@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { Check, CircleAlert, ClipboardCheck, Pencil, Plus, Search } from 'lucide-react'
 import { Modal } from '../../components/Modal'
+import { DateInput } from '../../components/DateInput'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { SectionSwitcher } from '../../components/SectionSwitcher'
+import { schoolDate } from '../../lib/schoolTime'
 
 type KitchenSection = 'suppliers' | 'receiving' | 'nutrition'
 type SupplierStatus = 'ACTIVE' | 'PAUSED'
@@ -199,7 +201,7 @@ function ReceivingSection() {
 
   return <>
     <section className="stats kitchen-stats" aria-label="Tình hình kiểm phẩm">
-      <div><span>Phiếu trong ngày</span><strong>{dayRows.length}</strong><small>Ngày {date}</small></div>
+      <div><span>Phiếu trong ngày</span><strong>{dayRows.length}</strong><small>Ngày {schoolDate(date)}</small></div>
       <div><span>Đạt, chờ ký phiếu</span><strong>{waitingSignatureCount}</strong><small>Chưa ghi nhận hoàn tất</small></div>
       <div><span>Cần kiểm phẩm / xử lý</span><strong>{pendingCount + reviewCount}</strong><small>{pendingCount} chờ kiểm phẩm · {reviewCount} cần xử lý</small></div>
     </section>
@@ -209,7 +211,7 @@ function ReceivingSection() {
         <span className="kitchen-demo-chip"><ClipboardCheck size={16} /> Bản xem trước phiếu</span>
       </div>
       <div className="list-toolbar kitchen-toolbar">
-        <label className="field"><span>Ngày tiếp nhận</span><input type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
+        <label className="field"><span>Ngày tiếp nhận</span><DateInput value={date} onChange={setDate} /></label>
       </div>
       <div className="table-wrap"><ResponsiveTable aria-label="Danh sách tiếp nhận thực phẩm">
         <thead><tr><th>Mã phiếu</th><th>Thực phẩm</th><th>Đơn vị cung cấp</th><th>Dự kiến</th><th>Thực nhận</th><th>Lô / hạn dùng</th><th>Trạng thái phiếu</th><th>Thao tác</th></tr></thead>

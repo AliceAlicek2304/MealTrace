@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileChartColumn, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { FilterPanel } from '../../components/FilterPanel'
+import { DateInput } from '../../components/DateInput'
 import { Modal } from '../../components/Modal'
 import { Pagination } from '../../components/Pagination'
 import { QueryState } from '../../components/QueryState'
@@ -102,8 +103,8 @@ function AdminReports({ selection, open }: Readonly<{ selection: Selection; open
         <FilterPanel activeCount={Object.values(filters).filter(Boolean).length}>
           <form className="report-stack" onSubmit={filter}>
             <div className="report-fields">
-              <label className="field"><span>Ngày bắt đầu kỳ</span><input type="date" value={values.periodStart} onChange={event => update('periodStart', event.target.value)} /></label>
-              <label className="field"><span>Ngày kết thúc kỳ</span><input type="date" value={values.periodEnd} onChange={event => update('periodEnd', event.target.value)} /></label>
+              <label className="field"><span>Ngày bắt đầu kỳ</span><DateInput value={values.periodStart} onChange={value => update('periodStart', value)} /></label>
+              <label className="field"><span>Ngày kết thúc kỳ</span><DateInput value={values.periodEnd} onChange={value => update('periodEnd', value)} /></label>
               <label className="field"><span>Lớp</span><select value={values.classId} onChange={event => update('classId', event.target.value)}>
                 <option value="">Tất cả lớp</option>
                 {classes.data?.map(item => <option value={item.id} key={item.id}>{item.name} · {item.schoolYear}</option>)}
@@ -189,8 +190,8 @@ function DraftForm({ classes, classesError, attempts, onClose, onCreated }: Read
     <form className="report-stack" onSubmit={event => { event.preventDefault(); void submit('create') }}>
       <fieldset disabled={pending} className="report-stack report-fieldset">
         <div className="report-fields">
-          <label className="field">Từ ngày<input required type="date" value={scope.periodStart} onChange={event => update({ ...scope, periodStart: event.target.value })} /></label>
-          <label className="field">Đến ngày<input required type="date" value={scope.periodEnd} onChange={event => update({ ...scope, periodEnd: event.target.value })} /></label>
+          <label className="field">Từ ngày<DateInput required value={scope.periodStart} onChange={periodStart => update({ ...scope, periodStart })} /></label>
+          <label className="field">Đến ngày<DateInput required value={scope.periodEnd} onChange={periodEnd => update({ ...scope, periodEnd })} /></label>
         </div>
         <label className="field">Tìm lớp<input value={classSearch} onChange={event => setClassSearch(event.target.value)} placeholder="Tên lớp hoặc năm học" /></label>
         <fieldset className="report-fieldset"><legend>Lớp · Đã chọn {scope.classIds.length}</legend><div className="report-options">

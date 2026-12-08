@@ -4,6 +4,7 @@ import { Check, CircleAlert, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { QueryState } from '../../components/QueryState'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
+import { DateInput } from '../../components/DateInput'
 import { api, apiErrorMessage } from '../../lib/api'
 
 type AttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'UNMARKED'
@@ -124,7 +125,7 @@ export function AttendancePage() {
           </div>
           <div className="list-toolbar attendance-toolbar">
             <label className="field"><span>Lớp được phân công</span><select value={classId} onChange={event => setClassId(event.target.value)}>{classOptions.map(item => <option key={item.id} value={item.id}>{item.name} · {item.schoolYear}</option>)}</select></label>
-            <label className="field"><span>Ngày học</span><input type="date" value={date} max={schoolToday()} onChange={event => setDate(event.target.value)} /></label>
+            <label className="field"><span>Ngày học</span><DateInput value={date} max={schoolToday()} onChange={setDate} /></label>
             <label className="field attendance-search"><span>Tìm trẻ</span><span className="attendance-input"><Search size={16} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Họ tên hoặc mã trẻ" /></span></label>
           </div>
           <QueryState loading={attendance.isPending || !draftReady} error={attendance.isError} loadingMessage="Đang tải danh sách trẻ và điểm danh…" errorMessage={apiErrorMessage(attendance.error)} onRetry={() => { void attendance.refetch() }}>

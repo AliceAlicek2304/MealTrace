@@ -365,7 +365,7 @@ class _KitchenEditorPageState extends State<KitchenEditorPage> {
                   onPressed: busy ? null : pickTime,
                   icon: const Icon(Icons.schedule),
                   label: Text(
-                    'Áp dụng (UTC+7): ${validFrom.day}/${validFrom.month}/${validFrom.year} ${validFrom.hour.toString().padLeft(2, '0')}:${validFrom.minute.toString().padLeft(2, '0')}',
+                    'Áp dụng (UTC+7): ${validFrom.day.toString().padLeft(2, '0')}/${validFrom.month.toString().padLeft(2, '0')}/${validFrom.year.toString().padLeft(4, '0')} ${validFrom.hour.toString().padLeft(2, '0')}:${validFrom.minute.toString().padLeft(2, '0')}',
                   ),
                 ),
                 const SizedBox(height: 16),

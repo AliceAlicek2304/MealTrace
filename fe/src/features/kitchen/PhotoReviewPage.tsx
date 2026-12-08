@@ -6,6 +6,7 @@ import { apiErrorMessage } from '../../lib/api'
 import { DataState, dateLabel, mealLabel } from './OperationsControls'
 import { photoEvidenceApi, type PhotoDetail } from './photoEvidenceApi'
 import { PrivatePhoto } from './PrivatePhoto'
+import { schoolDateTime } from '../../lib/schoolTime'
 
 const recordId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const reviewLabels = {
@@ -13,14 +14,7 @@ const reviewLabels = {
   APPROVED: 'Đã duyệt',
   REJECTED: 'Đã từ chối',
 } as const
-const timeFormat = new Intl.DateTimeFormat('vi-VN', {
-  dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh',
-})
-
-function timeLabel(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.valueOf()) ? 'Chưa có' : timeFormat.format(date)
-}
+const timeLabel = schoolDateTime
 
 export function PhotoReviewPage() {
   const [input, setInput] = useState('')

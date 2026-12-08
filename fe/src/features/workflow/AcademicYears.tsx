@@ -4,7 +4,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api, apiErrorMessage } from '../../lib/api'
-import { schoolToday } from '../../lib/schoolTime'
+import { schoolDate, schoolToday } from '../../lib/schoolTime'
+import { DateInput } from '../../components/DateInput'
 import { Modal } from '../../components/Modal'
 import { QueryState } from '../../components/QueryState'
 
@@ -58,7 +59,7 @@ export function AcademicYears() {
     <button type="button" className="button primary" disabled={preview.isPending || years.isPending || years.isError} onClick={() => open({ code: '', startDate: null, endDate: null })}>Tạo năm học</button></div>
     <FilterPanel activeCount={search ? 1 : 0}><div className="list-toolbar"><label className="field">Tìm năm học<input placeholder="Ví dụ: 2026-2027" value={search} onChange={e => setSearch(e.target.value)} /></label></div></FilterPanel>
     <QueryState loading={years.isPending} error={years.isError} loadingMessage="Đang tải…" errorMessage={years.isError ? apiErrorMessage(years.error) : ''} onRetry={() => void years.refetch()}><div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">Năm học</th><th scope="col">Bắt đầu</th><th scope="col">Kết thúc</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead><tbody>
-      {years.data?.filter(year => year.code.includes(search.trim())).map(year => <tr key={year.code}><td><strong>{year.code}</strong></td><td>{year.startDate ?? '—'}</td><td>{year.endDate ?? '—'}</td><td>{year.startDate ? 'Đã thiết lập' : 'Chưa thiết lập'}</td><td>
+      {years.data?.filter(year => year.code.includes(search.trim())).map(year => <tr key={year.code}><td><strong>{year.code}</strong></td><td>{year.startDate ? schoolDate(year.startDate) : '—'}</td><td>{year.endDate ? schoolDate(year.endDate) : '—'}</td><td>{year.startDate ? 'Đã thiết lập' : 'Chưa thiết lập'}</td><td>
       {!year.startDate ? <button type="button" className="button secondary" disabled={preview.isPending || Number(year.code.slice(0, 4)) < currentYear} onClick={() => open(year)}>Thiết lập ngày</button> :
         <button type="button" className="button secondary" disabled={preview.isPending || !canCreateNextYear(year, today)} onClick={() => preview.mutate(year.code)}>Tạo năm tiếp theo</button>}</td></tr>)}
       {!years.data?.some(year => year.code.includes(search.trim())) && <tr><td colSpan={5} className="empty compact">Không có năm học phù hợp.</td></tr>}
@@ -67,8 +68,8 @@ export function AcademicYears() {
       <form className="workflow-form" onSubmit={e => { e.preventDefault(); if (!save.isPending && yearCodeIsValid && datesAreValid) save.mutate() }}>
         <label className="field">Niên khóa<input required pattern="[0-9]{4}-[0-9]{4}" placeholder={`${currentYear}-${currentYear + 1}`} value={code} disabled={save.isPending} readOnly={!!target.code} onChange={e => setCode(e.target.value)} /></label>
         {code && !yearCodeIsValid && <p className="form-help">Chỉ tạo niên khóa từ năm hiện tại ({currentYear}) trở đi, theo định dạng {currentYear}-{currentYear + 1}.</p>}
-        <label className="field">Ngày bắt đầu<input type="date" required min={today} disabled={save.isPending} value={start} onChange={e => { setStart(e.target.value); if (end && end < e.target.value) setEnd('') }} /></label>
-        <label className="field">Ngày kết thúc<input type="date" required min={start && start >= today ? start : today} disabled={save.isPending} value={end} onChange={e => setEnd(e.target.value)} /></label>
+        <label className="field">Ngày bắt đầu<DateInput required min={today} disabled={save.isPending} value={start} onChange={value => { setStart(value); if (end && end < value) setEnd('') }} /></label>
+        <label className="field">Ngày kết thúc<DateInput required min={start && start >= today ? start : today} disabled={save.isPending} value={end} onChange={setEnd} /></label>
         {!datesAreValid && (start || end) && <p className="form-help">Ngày bắt đầu và kết thúc phải từ hôm nay ({today}) trở đi; ngày kết thúc không được trước ngày bắt đầu.</p>}
         {sourceCode && <label className="form-help"><input type="checkbox" required disabled={save.isPending} /> Tôi đã kiểm tra ngày bắt đầu và kết thúc theo lịch trường.</label>}
         <div className="form-actions"><button type="button" className="button secondary" disabled={save.isPending} onClick={() => setTarget(null)}>Hủy</button><button type="submit" className="button primary" data-compact-label="Lưu năm học" aria-label="Lưu mốc năm học" disabled={save.isPending || !yearCodeIsValid || !datesAreValid}>Lưu mốc năm học</button></div>

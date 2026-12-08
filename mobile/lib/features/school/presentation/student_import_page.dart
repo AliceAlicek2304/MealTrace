@@ -3,6 +3,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import '../domain/school_models.dart';
 import 'school_controller.dart';
+import 'school_widgets.dart' show displayValue;
 import 'student_import_history_page.dart';
 
 class StudentImportPage extends StatefulWidget {
@@ -91,7 +92,7 @@ class _StudentImportPageState extends State<StudentImportPage> {
               const SizedBox(height: 12),
               Text('Dòng trong file: ${row.number('row')}'),
               Text(
-                'Ngày sinh: ${row.text('dateOfBirth').isEmpty ? 'Chưa có' : row.text('dateOfBirth').split('-').reversed.join('/')}',
+                'Ngày sinh: ${row.text('dateOfBirth').isEmpty ? 'Chưa có' : displayValue(row.text('dateOfBirth'))}',
               ),
               Text(
                 'Giới tính: ${{'MALE': 'Nam', 'FEMALE': 'Nữ', 'OTHER': 'Khác'}[row.text('gender')] ?? 'Chưa có'}',
@@ -172,7 +173,7 @@ class _StudentImportPageState extends State<StudentImportPage> {
         builder: (context) => AlertDialog(
           title: const Text('Xác nhận nhập trẻ'),
           content: Text(
-            'Nhập ${preview!.records.length} trẻ vào lớp đã chọn, từ ngày $startDate? Lưu họ tên, ngày sinh, giới tính và ghi danh, không gửi tin.',
+            'Nhập ${preview!.records.length} trẻ vào lớp đã chọn, từ ngày ${schoolDateDisplay(startDate)}? Lưu họ tên, ngày sinh, giới tính và ghi danh, không gửi tin.',
           ),
           actions: [
             TextButton(
@@ -350,7 +351,7 @@ class _StudentImportPageState extends State<StudentImportPage> {
                         }
                       },
                 icon: const Icon(Icons.event),
-                label: Text('Ngày bắt đầu: $startDate'),
+                label: Text('Ngày bắt đầu: ${schoolDateDisplay(startDate)}'),
               ),
               OutlinedButton.icon(
                 onPressed: busy || !widget.roles.contains('ADMIN')
@@ -386,7 +387,7 @@ class _StudentImportPageState extends State<StudentImportPage> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-              Text('Ngày bắt đầu: ${startDate.split('-').reversed.join('/')}'),
+              Text('Ngày bắt đầu: ${schoolDateDisplay(startDate)}'),
               ExpansionTile(
                 title: const Text('Thông tin bổ sung'),
                 children: [

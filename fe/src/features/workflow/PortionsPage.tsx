@@ -2,7 +2,7 @@ import { FilterPanel } from '../../components/FilterPanel'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { SectionSwitcher } from '../../components/SectionSwitcher'
 import { useDeadline } from '../../lib/useDeadline'
-import { schoolDateTime, schoolTime } from '../../lib/schoolTime'
+import { schoolDate, schoolDateTime, schoolTime } from '../../lib/schoolTime'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, apiErrorMessage } from '../../lib/api'
@@ -12,6 +12,7 @@ import { PortionAmendments } from './PortionAmendments'
 import { SchoolYearPicker } from '../../components/SchoolYearPicker'
 import { Pagination } from '../../components/Pagination'
 import { Modal } from '../../components/Modal'
+import { DateInput } from '../../components/DateInput'
 import { QueryState } from '../../components/QueryState'
 
 type Day = { id: string; date: string; mealType: string; schoolYear: string | null; cutoffAt: string; isSettled: boolean; isCancelled: boolean; cancellationReason: string | null }
@@ -70,22 +71,22 @@ export function PortionsPage({ roles }: Readonly<{ roles: string[] }>) {
   return <><div className="eyebrow">QUẢN LÝ SUẤT ĂN</div><h1>Số suất theo phiên ăn</h1>
     <p className="lead">Tổng hợp suất ăn theo lớp từ ghi danh, báo vắng đúng hạn và các ngoại lệ. Sau giờ chốt, bản số liệu được lưu làm căn cứ chuẩn bị bữa ăn.</p>
     {createOpen && <Modal title="Tạo phiên ăn" busy={createDay.isPending} onClose={() => setCreateOpen(false)}><form className="workflow-form" onSubmit={submitDay}>
-      <label className="field">Ngày ăn<input type="date" required value={date} onChange={e => setDate(e.target.value)} /></label>
+      <label className="field">Ngày ăn<DateInput required value={date} onChange={setDate} /></label>
       <label className="field meal-type-field">Phiên ăn<select aria-label="Phiên ăn" required value={mealType} onChange={e => setMealType(e.target.value)}><option value="" disabled>Chọn bữa ăn</option>{mealTypeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
       <p className="form-help">Giờ chốt: bữa sáng 21:00 hôm trước; bữa trưa và bữa phụ 07:00 trong ngày.</p>
       <SchoolYearPicker value={schoolYear} onChange={setSchoolYear} configuredOnly />
       <button type="submit" className="button primary" disabled={createDay.isPending}>Tạo phiên</button>
     </form></Modal>}
     <section className="panel workflow-lists"><div className="panel-head"><h2>Danh sách phiên ăn</h2>{isAdmin && <button type="button" className="button primary" onClick={() => setCreateOpen(true)}>Tạo phiên ăn</button>}</div><FilterPanel activeCount={filterDate ? 1 : 0}><div className="list-toolbar">
-      <label className="field">Lọc ngày ăn<input type="date" value={filterDate} onChange={e => { setFilterDate(e.target.value); setDayPage(1) }} /></label>
+      <label className="field">Lọc ngày ăn<DateInput value={filterDate} onChange={value => { setFilterDate(value); setDayPage(1) }} /></label>
       <button type="button" className="button secondary" onClick={() => { setFilterDate(''); setDayPage(1) }}>Bỏ lọc</button></div></FilterPanel>
       <QueryState loading={days.isPending} error={days.isError} loadingMessage="Đang tải phiên ăn…" errorMessage="Không tải được phiên ăn." onRetry={() => void days.refetch()}><div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">Ngày ăn</th><th scope="col">Bữa ăn</th><th scope="col">Năm học</th><th scope="col">Giờ chốt</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead><tbody>
-        {days.data?.items.map(day => <tr key={day.id}><td>{day.date}</td><td><strong>{mealTypeLabel(day.mealType)}</strong></td><td>{day.schoolYear ?? 'Chưa gắn năm học'}</td><td>{schoolTime(day.cutoffAt)}</td><td><span className={`status ${workflowStatusClass(day)}`}>{workflowStatusLabel(day)}</span></td><td><button type="button" className="button secondary" onClick={() => { setSelected(day.id); setPicked(day); setDetailTab('portions') }}>Xem / Quản lý</button></td></tr>)}
+        {days.data?.items.map(day => <tr key={day.id}><td>{schoolDate(day.date)}</td><td><strong>{mealTypeLabel(day.mealType)}</strong></td><td>{day.schoolYear ?? 'Chưa gắn năm học'}</td><td>{schoolTime(day.cutoffAt)}</td><td><span className={`status ${workflowStatusClass(day)}`}>{workflowStatusLabel(day)}</span></td><td><button type="button" className="button secondary" onClick={() => { setSelected(day.id); setPicked(day); setDetailTab('portions') }}>Xem / Quản lý</button></td></tr>)}
         {!days.data?.items.length && <tr><td colSpan={6} className="empty compact">Không có phiên ăn phù hợp.</td></tr>}
       </tbody></ResponsiveTable></div></QueryState>
       <Pagination page={dayPage} total={days.data?.total ?? 0} pageSize={25} busy={days.isFetching} onChange={setDayPage} />
     </section>
-    {selected && <Modal wide title={`${current ? mealTypeLabel(current.mealType) : 'Phiên ăn'} · ${current?.date ?? ''}`} busy={settle.isPending} onClose={() => { setSelected(''); setPicked(null); setRoster(null); setConfirmSettle(false) }}>
+    {selected && <Modal wide title={`${current ? mealTypeLabel(current.mealType) : 'Phiên ăn'} · ${current ? schoolDate(current.date) : ''}`} busy={settle.isPending} onClose={() => { setSelected(''); setPicked(null); setRoster(null); setConfirmSettle(false) }}>
       <SectionSwitcher label="Nội dung phiên ăn" value={detailTab} onChange={setDetailTab} options={[
         { value: 'portions', label: 'Suất theo lớp' },
         ...(isAdmin || isTeacher ? [{ value: 'exceptions' as const, label: settled ? 'Nguồn trước điều chỉnh' : 'Nguồn / Ngoại lệ' }] : []),
@@ -102,6 +103,6 @@ export function PortionsPage({ roles }: Readonly<{ roles: string[] }>) {
     {detailTab === 'amendments' && settled && !cancelled && portions.data && <PortionAmendments key={selected} mealId={selected} rooms={portions.data.classes} roles={roles} />}
     </Modal>}
     {roster && <Modal title={`Danh sách trẻ có suất · ${roster.className}`} onClose={() => setRoster(null)}><p className="workflow-form">{roster.studentIds.length} trẻ có suất · tổng số suất cần chuẩn bị: {roster.count ?? roster.studentIds.length} · điều chỉnh tổng suất: {roster.kitchenAdjustment > 0 ? "+" : ""}{roster.kitchenAdjustment}</p><div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">STT</th><th scope="col">Họ tên trẻ</th></tr></thead><tbody>{roster.studentNames.map((name, index) => <tr key={roster.studentIds[index]}><td>{index + 1}</td><td>{name}</td></tr>)}{!roster.studentNames.length && <tr><td colSpan={2} className="empty compact">Không có trẻ có suất.</td></tr>}</tbody></ResponsiveTable></div></Modal>}
-    {confirmSettle && <Modal title="Xác nhận chốt suất ăn" busy={settle.isPending} onClose={() => setConfirmSettle(false)}><div className="workflow-form"><p>Chốt {total} suất cho {current ? mealTypeLabel(current.mealType) : 'phiên ăn'} ngày {current?.date}? Bản chốt được lưu làm căn cứ để nhà bếp chuẩn bị. Thay đổi sau giờ chốt cần có yêu cầu điều chỉnh được quản lý duyệt.</p><div className="form-actions"><button type="button" className="button secondary" disabled={settle.isPending} onClick={() => setConfirmSettle(false)}>Quay lại</button><button type="button" className="button primary" disabled={settle.isPending || !cutoffPassed || cancelled || settled || portions.isPending || portions.isError} onClick={() => settle.mutate()}>Xác nhận chốt</button></div></div></Modal>}
+    {confirmSettle && <Modal title="Xác nhận chốt suất ăn" busy={settle.isPending} onClose={() => setConfirmSettle(false)}><div className="workflow-form"><p>Chốt {total} suất cho {current ? mealTypeLabel(current.mealType) : 'phiên ăn'} ngày {current ? schoolDate(current.date) : '—'}? Bản chốt được lưu làm căn cứ để nhà bếp chuẩn bị. Thay đổi sau giờ chốt cần có yêu cầu điều chỉnh được quản lý duyệt.</p><div className="form-actions"><button type="button" className="button secondary" disabled={settle.isPending} onClick={() => setConfirmSettle(false)}>Quay lại</button><button type="button" className="button primary" disabled={settle.isPending || !cutoffPassed || cancelled || settled || portions.isPending || portions.isError} onClick={() => settle.mutate()}>Xác nhận chốt</button></div></div></Modal>}
   </>
 }

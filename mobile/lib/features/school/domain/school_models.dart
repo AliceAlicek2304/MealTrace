@@ -320,3 +320,8 @@ String schoolToday() => DateTime.now()
     .add(const Duration(hours: 7))
     .toIso8601String()
     .substring(0, 10);
+
+String schoolDateDisplay(String value) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return value;
+  return '${value.substring(8)}/${value.substring(5, 7)}/${value.substring(0, 4)}';
+}

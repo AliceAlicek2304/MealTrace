@@ -2,6 +2,7 @@ import { displayBirth, displayGender } from './StudentProfileFields'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClassPicker } from '../../components/ClassPicker'
+import { DateInput } from '../../components/DateInput'
 import { SchoolYearPicker } from '../../components/SchoolYearPicker'
 import { api, apiErrorMessage } from '../../lib/api'
 import { toast } from 'sonner'
@@ -68,7 +69,7 @@ export function StudentImportForm({ initialClassId = '', onDone, onBusy }: Reado
     <p className="form-help">Chọn niên khóa trước, rồi chọn lớp trong niên khóa đó. Ngày bắt đầu học mặc định là ngày bắt đầu niên khóa.</p>
     <SchoolYearPicker configuredOnly disabled={upload.isPending} value={schoolYear} onChange={chooseYear} />
     <ClassPicker compact required assignedOnly schoolYear={schoolYear} disabled={upload.isPending} value={classId} onChange={value => { setClassId(value); reset() }} />
-    <label className="field">Ngày bắt đầu học<input type="date" required min={selectedYear?.startDate ?? undefined} max={selectedYear?.endDate ?? undefined} disabled={upload.isPending || !selectedYear?.startDate} value={startDate} onChange={event => { setStartDate(event.target.value); reset() }} /></label>
+    <label className="field">Ngày bắt đầu học<DateInput required min={selectedYear?.startDate ?? undefined} max={selectedYear?.endDate ?? undefined} disabled={upload.isPending || !selectedYear?.startDate} value={startDate} onChange={value => { setStartDate(value); reset() }} /></label>
     <label className="field">File danh sách XLSX<input type="file" required accept=".xlsx" disabled={upload.isPending} onChange={event => { setFile(event.target.files?.[0] ?? null); reset() }} /></label>
     <p className="form-help">Một sheet, tối đa 500 trẻ, 5 MB. Cần cột “Họ tên” hoặc “Họ tên trẻ”; có thể có tiêu đề phía trên. Dòng lỗi/trùng phải sửa trước khi nhập.</p>
     <button className="button secondary" type="submit" disabled={upload.isPending || !file || !classId || !startDate}>Xem trước danh sách</button>

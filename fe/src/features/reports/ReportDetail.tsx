@@ -2,8 +2,9 @@ import { useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { QueryState } from '../../components/QueryState'
+import { DateTimeInput } from '../../components/DateTimeInput'
 import { Modal } from '../../components/Modal'
-import { schoolDateTime, schoolToday } from '../../lib/schoolTime'
+import { schoolDate, schoolDateTime, schoolToday } from '../../lib/schoolTime'
 import { listUsers } from '../access/authApi'
 import { className, type ClassNames, MealProjection, ReportComparison, ReportData, stateName } from './ReportData'
 import { monthlyReportApi as reports, reportError, reportErrorStatus, validReportId, type ApprovedReport, type ReportDraft, type ReportPayload, type ReportScope, type ScopeGrant } from './monthlyReportApi'
@@ -229,7 +230,7 @@ function RecomputeForm({ id, approved, latestMealDate, onRecomputed, reload }: R
       setError('Chọn thời điểm hiệu lực không sau thời điểm biết dữ liệu, không vượt giờ hiện tại, và nhập lý do.'); return
     }
     if (latestMealDate && valid.slice(0, 10) < latestMealDate) {
-      setError(`Thời điểm hiệu lực phải từ ngày bữa ăn cuối trong báo cáo (${latestMealDate}) trở đi. Mốc này chưa bảo đảm dữ liệu lịch sử đã đầy đủ.`); return
+      setError(`Thời điểm hiệu lực phải từ ngày bữa ăn cuối trong báo cáo (${schoolDate(latestMealDate)}) trở đi. Mốc này chưa bảo đảm dữ liệu lịch sử đã đầy đủ.`); return
     }
     lock.current = true
     setBusy(true); setError('')
@@ -250,9 +251,9 @@ function RecomputeForm({ id, approved, latestMealDate, onRecomputed, reload }: R
     {open && <Modal title="Tính lại báo cáo" onClose={() => setOpen(false)} busy={busy}>
       <form className="report-stack" onSubmit={event => void submit(event)}>
         <p>Thời gian theo giờ Việt Nam (UTC+7).</p>
-        {latestMealDate && <p className="form-help">Ngày bữa ăn cuối trong bản đã duyệt: {latestMealDate}. Mốc hiệu lực cần bao phủ ngày này; hệ thống vẫn kiểm tra tính đầy đủ của dữ liệu lịch sử.</p>}
-        <label className="field">Hiệu lực tại<input type="datetime-local" required value={valid} onChange={event => setValid(event.target.value)} /></label>
-        <label className="field">Dữ liệu biết đến<input type="datetime-local" required value={known} onChange={event => setKnown(event.target.value)} /></label>
+        {latestMealDate && <p className="form-help">Ngày bữa ăn cuối trong bản đã duyệt: {schoolDate(latestMealDate)}. Mốc hiệu lực cần bao phủ ngày này; hệ thống vẫn kiểm tra tính đầy đủ của dữ liệu lịch sử.</p>}
+        <label className="field">Hiệu lực tại<DateTimeInput required value={valid} onChange={setValid} /></label>
+        <label className="field">Dữ liệu biết đến<DateTimeInput required value={known} onChange={setKnown} /></label>
         <label className="field">Lý do tính lại<textarea required maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} /></label>
         {error && <p role="alert" className="error">{error}</p>}
         <div><button type="submit" disabled={busy} className="button primary">Tạo bản tính lại</button></div>

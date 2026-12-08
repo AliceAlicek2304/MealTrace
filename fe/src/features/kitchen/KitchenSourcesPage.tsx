@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { FilterPanel } from '../../components/FilterPanel'
 import { Modal } from '../../components/Modal'
+import { DateInput } from '../../components/DateInput'
 import { Pagination } from '../../components/Pagination'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { SectionSwitcher } from '../../components/SectionSwitcher'
@@ -107,6 +108,7 @@ function Receipts() {
 
 function ReceiptDialog({ item, onClose }: Readonly<{ item: Receipt | null; onClose: () => void }>) {
   const [editing, setEditing] = useState(!item)
+  const [referenceDate, setReferenceDate] = useState(item?.referenceDate ?? schoolToday())
   const [ingredient, setIngredient] = useState<IngredientChoice | null>(item ? { id: item.ingredientId, name: item.ingredientName, unit: item.unit } : null)
   const [supplier, setSupplier] = useState<{ id: string; label: string } | null>(item ? { id: item.supplierVersionId, label: item.supplierName } : null)
   const cache = useQueryClient()
@@ -114,7 +116,7 @@ function ReceiptDialog({ item, onClose }: Readonly<{ item: Receipt | null; onClo
   const save = useMutation({
     mutationFn: (form: FormData) => {
       const values = {
-        supplierVersionId: supplier!.id, referenceDate: fieldText(form, 'date'), quantity: Number(form.get('quantity')),
+        supplierVersionId: supplier!.id, referenceDate, quantity: Number(form.get('quantity')),
         unit: ingredient!.unit, deliveryRef: optionalText(fieldText(form, 'delivery')), lotRef: optionalText(fieldText(form, 'lot')),
       }
       return item ? ops.reviseReceipt(item.id, { ...values, expectedVersion: item.version, reason: fieldText(form, 'reason') }) : ops.createReceipt({ ...values, ingredientId: ingredient!.id })
@@ -137,7 +139,7 @@ function ReceiptDialog({ item, onClose }: Readonly<{ item: Receipt | null; onClo
       {item ? <p>Nguyên liệu: <strong>{item.ingredientName}</strong></p> : <CatalogPicker label="Nguyên liệu" prefix={['ops-ingredients']} value={ingredient && ingredientChoice(ingredient)} options={ops.ingredients} toChoice={ingredientChoice} onChange={setIngredient} />}
       <CatalogPicker label="Nhà cung cấp" prefix={['ops-suppliers']} value={supplier} options={ops.suppliers} toChoice={supplierChoice} onChange={value => setSupplier(value && supplierChoice(value))} />
       <div className="form-grid">
-        <label className="field"><span>Ngày nhận</span><input name="date" type="date" required defaultValue={item?.referenceDate ?? schoolToday()} /></label>
+        <label className="field"><span>Ngày nhận</span><DateInput required value={referenceDate} onChange={setReferenceDate} /></label>
         <label className="field"><span>Số lượng {ingredient ? `(${ingredient.unit})` : ''}</span><input name="quantity" type="number" step="any" min="0" required defaultValue={item?.quantity} /></label>
         <label className="field"><span>Mã phiếu giao</span><input name="delivery" maxLength={100} defaultValue={item?.deliveryRef ?? ''} /></label>
         <label className="field"><span>Mã lô</span><input name="lot" maxLength={100} defaultValue={item?.lotRef ?? ''} /></label>

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, apiErrorMessage } from '../../lib/api'
 import { Modal } from '../../components/Modal'
+import { DateInput } from '../../components/DateInput'
 import { ClassPicker } from '../../components/ClassPicker'
 import { StudentDirectory } from './StudentDirectory'
 import { AcademicYears } from './AcademicYears'
@@ -98,7 +99,7 @@ export function ClassesPage({ isAdmin = true }: Readonly<{ isAdmin?: boolean }>)
         <label className="field">Họ tên trẻ<input required maxLength={150} value={studentName} onChange={e => setStudentName(e.target.value)} /></label>
         <StudentProfileFields birth={birth} gender={gender} onBirth={setBirth} onGender={setGender} />
         <label className="field">Mã trẻ (bỏ trống để tự tạo)<input maxLength={40} value={studentCode} onChange={e => setStudentCode(e.target.value)} placeholder="HS-2026-0012" /></label>
-        <label className="field">Ngày bắt đầu học<input type="date" required min={today} value={startDate} onChange={e => setStartDate(e.target.value)} /></label>
+        <label className="field">Ngày bắt đầu học<DateInput required min={today} value={startDate} onChange={setStartDate} /></label>
         <button type="submit" className="button primary" disabled={addStudent.isPending}>Lưu trẻ</button>
       </form></Modal>}
     {selectedStudentId && <Modal title={`Liên kết phụ huynh cho ${selectedStudentName || 'trẻ vừa tạo'}`} busy={linkParent.isPending} onClose={() => { setSelectedStudentId(''); setParentPhone(''); setParentName(''); setTemporaryPassword('') }}>

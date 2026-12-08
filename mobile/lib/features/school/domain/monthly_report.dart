@@ -119,7 +119,7 @@ String? monthlyRecomputeValidationMessage({
         '${schoolTime.day.toString().padLeft(2, '0')}';
     if (date.compareTo(latestMealDate) < 0) {
       return 'Thời điểm hiệu lực phải từ ngày bữa ăn cuối trong báo cáo '
-          '($latestMealDate) trở đi. Mốc này chưa bảo đảm dữ liệu lịch sử đã đầy đủ.';
+          '(${schoolDateDisplay(latestMealDate)}) trở đi. Mốc này chưa bảo đảm dữ liệu lịch sử đã đầy đủ.';
     }
   }
   return null;
