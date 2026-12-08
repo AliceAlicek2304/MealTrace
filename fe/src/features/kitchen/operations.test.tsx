@@ -55,7 +55,7 @@ it('creates a source receipt from the selected supplier revision and ingredient 
   const dialog = within(screen.getByRole('dialog'))
   fireEvent.change(await dialog.findByLabelText('Nguyên liệu'), { target: { value: 'ingredient-1' } })
   fireEvent.change(await dialog.findByLabelText('Nhà cung cấp'), { target: { value: 'supplier-v2' } })
-  fireEvent.change(dialog.getByLabelText('Ngày nhận'), { target: { value: date } })
+  fireEvent.change(dialog.getByLabelText('Ngày nhận'), { target: { value: '27/11/2026' } })
   fireEvent.change(dialog.getByLabelText('Số lượng (g)'), { target: { value: '600' } })
   fireEvent.click(dialog.getByRole('button', { name: 'Lưu' }))
   await waitFor(() => expect(post).toHaveBeenCalledExactlyOnceWith('/kitchen/ingredient-source-entries', {
@@ -224,7 +224,7 @@ it('uses the published nutrition even when a newer draft exists and displays rec
   expect(await screen.findByText('240 kcal')).toBeTruthy()
   expect(get).toHaveBeenCalledWith('/kitchen/menus/menu-1/nutrition', expect.objectContaining({ params: { version: 2, mode: 'pinned' } }))
   fireEvent.change(screen.getByLabelText('Nhóm tuổi (tùy chọn)'), { target: { value: '4–5 tuổi' } })
-  fireEvent.change(screen.getByLabelText('Thời điểm áp dụng (giờ Việt Nam)'), { target: { value: '2026-11-27T07:00' } })
+  fireEvent.change(screen.getAllByLabelText('Thời điểm (dd/mm/yyyy HH:mm)')[0], { target: { value: '27/11/2026 07:00' } })
   fireEvent.click(screen.getByRole('button', { name: /^Tính lại$/ }))
   expect(await screen.findByText('260 kcal')).toBeTruthy()
   expect(screen.getByText('Chưa có khoảng tham chiếu cho nhóm tuổi này.')).toBeTruthy()

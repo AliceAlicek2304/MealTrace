@@ -327,7 +327,7 @@ h1 { color: #28374e; }
 .kitchen-toolbar .field { flex: 1 1 220px; max-width: 360px; }
 .kitchen-search { flex-basis: 320px !important; }
 .kitchen-search > span:first-child { display: block; }
-.kitchen-input-icon { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 2px solid #e8e0d8; border-radius: 11px; background: #fff; color: #8a779b; }
+.kitchen-input-icon { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 2px solid #e8e0d8; border-radius: 11px; background: #fff; color: #62536f; }
 .kitchen-input-icon:focus-within { outline: 3px solid #e0d2ff; border-color: #b9a2e8; }
 .kitchen-input-icon input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #334058; font: inherit; }
 .kitchen-input-icon input:focus-visible { outline: 0; }
@@ -335,7 +335,7 @@ h1 { color: #28374e; }
 .kitchen-status-passed { color: #28735f; background: #e2f6e9; }
 .kitchen-status-pending, .kitchen-status-review, .kitchen-status-waiting { color: #855f22; background: #fff2d3; }
 .kitchen-status-rejected { color: #a04439; background: #ffe8e2; }
-.kitchen-status-paused { color: #697288; background: #edf0f5; }
+.kitchen-status-paused { color: #465166; background: #edf0f5; }
 .kitchen-action { gap: 6px; padding: 8px 11px; white-space: nowrap; font-size: 12px; }
 .kitchen-demo-chip { display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 8px 11px; border: 1px solid #d8ebdf; border-radius: 999px; background: #eff9f1; color: #36765f; font-size: 12px; font-weight: 900; }
 .kitchen-group-select { width: min(100%, 210px); }
@@ -603,11 +603,11 @@ h1 { color: #28374e; }
 .attendance-toolbar .field { flex: 1 1 190px; max-width: 320px; }
 .attendance-search { flex-basis: 300px !important; }
 .attendance-search > span:first-child { display: block; }
-.attendance-input { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 2px solid #e8e0d8; border-radius: 11px; background: #fff; color: #8a779b; }
+.attendance-input { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 2px solid #e8e0d8; border-radius: 11px; background: #fff; color: #62536f; }
 .attendance-input:focus-within { outline: 3px solid #e0d2ff; border-color: #b9a2e8; }
 .attendance-input input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #334058; font: inherit; }
 .attendance-status { width: 100%; min-width: 160px; min-height: 42px; padding: 8px 11px; border: 1px solid #e8e0d8; border-radius: 10px; font: 800 13px 'Nunito', sans-serif; }
-.attendance-status-UNMARKED { color: #657184; background: #f3f4f6; }
+.attendance-status-UNMARKED { color: #4c5668; background: #f3f4f6; }
 .attendance-status-PRESENT { color: #28735f; background: #e2f6e9; }
 .attendance-status-LATE { color: #855f22; background: #fff2d3; }
 .attendance-status-ABSENT { color: #a04439; background: #ffe8e2; }

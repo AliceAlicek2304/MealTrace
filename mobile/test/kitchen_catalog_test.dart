@@ -205,7 +205,7 @@ void main() {
         );
         await enter(tester, 'Mã công thức', schoolId);
         await tap(tester, find.text('Xem dinh dưỡng'));
-        await tap(tester, find.text('Căn cứ tính toán'));
+        await tap(tester, find.text('Mốc dữ liệu và phiên bản'));
         expect(tester.takeException(), isNull);
         await mount(
           tester,
@@ -640,7 +640,36 @@ void main() {
       );
       await enter(tester, 'Mã công thức', otherId);
       await tap(tester, find.text('Xem dinh dưỡng'));
+      expect(
+        repo.calls.any((call) => call.operation == SchoolOperation.nutrition),
+        isTrue,
+        reason: 'Nutrition lookup must reach the repository.',
+      );
+      expect(find.text('Dinh dưỡng mỗi suất'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.text('Thêm bản công thức'),
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            )
+            .last,
+      );
       expect(find.text('Thêm bản công thức'), findsOneWidget);
+      await tester.drag(
+        find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            )
+            .last,
+        const Offset(0, 1200),
+      );
+      await tester.pumpAndSettle();
       await enter(tester, 'Mã công thức', schoolId);
       expect(find.text('Thêm bản công thức'), findsNothing);
       expect(find.text('Dinh dưỡng mỗi suất'), findsNothing);
@@ -651,8 +680,8 @@ void main() {
     (tester) async {
       var failed = true;
       final repo = FakeSchoolRepository();
-      repo.handler = (_, context, input) async {
-        if (failed) {
+      repo.handler = (operation, context, input) async {
+        if (operation == SchoolOperation.nutrition && failed) {
           throw const SchoolFailure('Không tìm thấy công thức.', status: 404);
         }
         return SchoolResult(summary: nutrition(), records: []);

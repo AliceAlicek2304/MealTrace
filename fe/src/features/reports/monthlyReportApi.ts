@@ -89,23 +89,41 @@ export const monthlyReportApi = {
 }
 
 export const reportErrorStatus = (error: unknown) => isAxiosError(error) ? error.response?.status : undefined
+const conflictMessages: Record<string, string> = {
+  UNCHANGED_INPUTS: 'Dữ liệu nguồn chưa thay đổi. Chưa tạo phiên bản mới.',
+}
+const incompleteMessages: Record<string, string> = {
+  REPORT_SOURCE_INCOMPLETE: 'Báo cáo thiếu dữ liệu nguồn. Kiểm tra phiếu nguồn trước khi phê duyệt.',
+  REPORT_NUTRITION_INCOMPLETE: 'Báo cáo thiếu dữ liệu dinh dưỡng. Kiểm tra dữ liệu nguyên liệu trước khi phê duyệt.',
+  HISTORICAL_INPUTS_INCOMPLETE: 'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.',
+  HISTORICAL_MEAL_SCOPE_UNAVAILABLE: 'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.',
+  HISTORICAL_SETTLEMENT_STALE: 'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.',
+}
+
+function reportErrorCode(error: unknown) {
+  return isAxiosError(error) ? error.response?.data?.code as string | undefined : undefined
+}
+
+function reportConflictMessage(code: string | undefined) {
+  return conflictMessages[code ?? ''] ?? 'Dữ liệu, phiên bản hoặc trạng thái đã thay đổi. Hãy đọc lại báo cáo trước khi thử lại.'
+}
+
+function reportIncompleteMessage(code: string | undefined) {
+  return incompleteMessages[code ?? ''] ?? 'Thiếu dữ liệu cần thiết cho thao tác này. Kiểm tra các mục chưa đầy đủ.'
+}
+
+function reportBadRequestMessage(code: string | undefined) {
+  if (code === 'INSPECTOR_GRANT_INACTIVE') return 'Tài khoản thanh tra chưa có quyền hoặc quyền đã hết hạn.'
+  return 'Kiểm tra bộ lọc, phạm vi hoặc thông tin đã nhập.'
+}
+
 export function reportError(error: unknown, notFound = 'Không tìm thấy báo cáo hoặc phiên bản được yêu cầu.'): string {
-  const status = reportErrorStatus(error)
-  const code = isAxiosError(error) ? error.response?.data?.code : undefined
+  if (!isAxiosError(error)) return apiErrorMessage(error)
+  const status = error.response?.status
+  const code = reportErrorCode(error)
   if (status === 404) return notFound
-  if (status === 409) {
-    if (code === 'UNCHANGED_INPUTS') return 'Dữ liệu nguồn chưa thay đổi. Chưa tạo phiên bản mới.'
-    return 'Dữ liệu, phiên bản hoặc trạng thái đã thay đổi. Hãy đọc lại báo cáo trước khi thử lại.'
-  }
-  if (status === 422) {
-    if (code === 'REPORT_SOURCE_INCOMPLETE') return 'Báo cáo thiếu dữ liệu nguồn. Kiểm tra phiếu nguồn trước khi phê duyệt.'
-    if (code === 'REPORT_NUTRITION_INCOMPLETE') return 'Báo cáo thiếu dữ liệu dinh dưỡng. Kiểm tra dữ liệu nguyên liệu trước khi phê duyệt.'
-    if (code === 'HISTORICAL_INPUTS_INCOMPLETE') return 'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.'
-    if (code === 'HISTORICAL_MEAL_SCOPE_UNAVAILABLE') return 'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.'
-    if (code === 'HISTORICAL_SETTLEMENT_STALE') return 'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.'
-    return 'Thiếu dữ liệu cần thiết cho thao tác này. Kiểm tra các mục chưa đầy đủ.'
-  }
-  if (status === 400 && code === 'INSPECTOR_GRANT_INACTIVE') return 'Tài khoản thanh tra chưa có quyền hoặc quyền đã hết hạn.'
-  if (status === 400) return 'Kiểm tra bộ lọc, phạm vi hoặc thông tin đã nhập.'
+  if (status === 409) return reportConflictMessage(code)
+  if (status === 422) return reportIncompleteMessage(code)
+  if (status === 400) return reportBadRequestMessage(code)
   return apiErrorMessage(error)
 }

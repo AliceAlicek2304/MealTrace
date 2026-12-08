@@ -8,10 +8,22 @@ using Microsoft.OpenApi.Models;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+MonthlyReportPdfExport.EnsureFontResolver();
 if (builder.Environment.IsDevelopment())
 {
+    var configuredConnectionString = builder.Configuration.GetConnectionString("MealTrace");
+    var configuredSeedEnabled = builder.Configuration["Seed:Enabled"];
     builder.Configuration.AddJsonFile("appsettings.Development.local.json", optional: true, reloadOnChange: false);
+    // Keep per-machine database selection and the migration guard ahead of the
+    // ignored local file, so an old localhost setting cannot shadow User Secrets.
+    var protectedDevelopmentSettings = new Dictionary<string, string?>();
+    if (configuredConnectionString is not null)
+        protectedDevelopmentSettings["ConnectionStrings:MealTrace"] = configuredConnectionString;
+    if (configuredSeedEnabled is not null)
+        protectedDevelopmentSettings["Seed:Enabled"] = configuredSeedEnabled;
+    builder.Configuration.AddInMemoryCollection(protectedDevelopmentSettings);
     builder.Configuration.AddEnvironmentVariables();
+    builder.Configuration.AddCommandLine(args);
 }
 var connectionString = builder.Configuration.GetConnectionString("MealTrace")
     ?? throw new InvalidOperationException("ConnectionStrings:MealTrace is required.");
@@ -57,6 +69,7 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.OperationFilter<AuditOpenApiFilter>();
     options.OperationFilter<EvidenceOpenApiFilter>();
+    options.OperationFilter<MonthlyReportOpenApiFilter>();
     options.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "MealTrace API",
@@ -116,6 +129,8 @@ app.MapAccountEndpoints();
 app.MapNotificationEndpoints();
 app.MapMealEndpoints();
 app.MapReportDraftEndpoints();
+app.MapMonthlyReportDiscoveryEndpoints();
+app.MapMonthlyReportReadEndpoints();
 app.MapWorkflowEndpoints();
 app.MapTeacherAttendanceEndpoints();
 app.MapMealExceptionEndpoints();

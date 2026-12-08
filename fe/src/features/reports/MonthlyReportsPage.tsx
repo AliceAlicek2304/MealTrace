@@ -115,7 +115,7 @@ function AdminReports({ selection, open }: Readonly<{ selection: Selection; open
               </select></label>
             </div>
             {filterError && <p className="error" role="alert">{filterError}</p>}
-            {classes.isError && <p role="status">Chưa tải được danh sách lớp. <button type="button" className="button secondary" onClick={() => void classes.refetch()}>Tải lại lớp</button></p>}
+            {classes.isError && <div aria-live="polite">Chưa tải được danh sách lớp. <button type="button" className="button secondary" onClick={() => void classes.refetch()}>Tải lại lớp</button></div>}
             <div className="report-actions report-actions-pair">
               <button type="submit" className="button primary">Áp dụng bộ lọc</button>
               <button type="button" className="button secondary" onClick={() => { setValues(emptyFilters); setFilters(emptyFilters); setPage(1); setFilterError('') }}>Xóa bộ lọc</button>
@@ -165,12 +165,12 @@ function DraftForm({ classes, classesError, attempts, onClose, onCreated }: Read
 
   async function submit(mode: 'preview' | 'create') {
     if (locked.current) return
-    const types = [...new Set([...scope.mealTypes, ...extraMealTypes.split(',').map(value => value.trim()).filter(Boolean)])].sort()
+    const types = [...new Set([...scope.mealTypes, ...extraMealTypes.split(',').map(value => value.trim()).filter(Boolean)])].sort(compareText)
     const days = (Date.parse(scope.periodEnd) - Date.parse(scope.periodStart)) / 86400000
     if (!Number.isFinite(days) || days < 0 || days > 30 || !scope.classIds.length || scope.classIds.length > 50 || !types.length || types.length > 10 || types.some(type => type.length > 60)) {
       setError('Chọn kỳ từ 1 đến 31 ngày, 1–50 lớp và 1–10 loại bữa ăn hợp lệ.'); return
     }
-    const input = { ...scope, classIds: [...scope.classIds].sort(), mealTypes: types }
+    const input = { ...scope, classIds: [...scope.classIds].sort(compareText), mealTypes: types }
     locked.current = true
     setPending(true); setError('')
     try {
@@ -182,7 +182,7 @@ function DraftForm({ classes, classesError, attempts, onClose, onCreated }: Read
       attempts.delete(key)
       toast.success('Đã tạo bản nháp.')
       onCreated(draft.id)
-    } catch (failure) { toast.error(reportError(failure), { toasterId: 'edit-modal' }) }
+    } catch (error_) { toast.error(reportError(error_), { toasterId: 'edit-modal' }) }
     finally { setPending(false); locked.current = false }
   }
 
@@ -217,4 +217,8 @@ function DraftForm({ classes, classesError, attempts, onClose, onCreated }: Read
         <button type="submit" disabled={pending} className="button primary">Tạo bản nháp</button></div>
     </form>
   </Modal>
+}
+
+function compareText(left: string, right: string) {
+  return left < right ? -1 : left > right ? 1 : 0
 }

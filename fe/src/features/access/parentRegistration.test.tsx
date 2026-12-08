@@ -21,6 +21,17 @@ function fill() {
   fireEvent.change(screen.getByLabelText('Nhập lại mật khẩu'), { target: { value: draft.password } })
 }
 describe('Parent signup', () => {
+  it('shows the server notice when Development mock OTP is active', async () => {
+    vi.spyOn(authApi, 'requestParentOtp').mockResolvedValue({
+      ...challenge,
+      message: 'Chế độ OTP giả lập đang bật: không gửi tin nhắn.',
+    })
+    render(<LoginPage onLogin={vi.fn()} />)
+    fireEvent.click(screen.getByText('Đăng ký phụ huynh')); fill()
+    fireEvent.click(screen.getByText('Gửi mã xác thực'))
+    expect((await screen.findByRole('status')).textContent).toContain('OTP giả lập')
+    expect(screen.getByLabelText('Mã xác thực (6 chữ số)')).toBeTruthy()
+  })
   it('uses the server resend deadline and focuses the received OTP field', async () => {
     vi.spyOn(authApi, 'requestParentOtp').mockResolvedValue({ ...challenge, resendAt: new Date(Date.now() + 90000).toISOString() })
     render(<LoginPage onLogin={vi.fn()} />)
@@ -36,7 +47,7 @@ describe('Parent signup', () => {
     render(<LoginPage onLogin={vi.fn()} />)
     fireEvent.click(screen.getByText('Đăng ký phụ huynh')); fill()
     fireEvent.click(screen.getByText('Gửi mã xác thực'))
-    expect(screen.getByRole('button', { name: 'Đang gửi OTP…' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Đang yêu cầu mã…' }).hasAttribute('disabled')).toBe(true)
     expect(screen.queryByText('Đang đăng ký…')).toBeNull()
     finish(challenge)
     await screen.findByLabelText('Mã xác thực (6 chữ số)')

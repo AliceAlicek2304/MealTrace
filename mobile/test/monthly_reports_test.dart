@@ -93,7 +93,7 @@ void main() {
         latestMealDate: latest,
         now: DateTime.utc(2026, 12, 8),
       );
-      expect(beforeLastMeal, contains('2026-11-19'));
+      expect(beforeLastMeal, contains('19/11/2026'));
 
       expect(
         monthlyRecomputeValidationMessage(

@@ -19,6 +19,15 @@ type Plan = { date: string; mealType: string; action: string }
 type Preview = { items: Plan[]; previewToken: string; createCount: number; restoreCount: number; existingCount: number }
 type Edit = { code: string; revision: number; kind: 'schedule' | 'day'; date?: string }
 type Audit = { id: string; date: string | null; kind: string; reason: string; actorName: string; recordedAt: string }
+function requiresMealSelection(kind: Edit['kind'], mode: string) {
+  return kind === 'schedule' || mode === 'OPEN'
+}
+function isCalendarEditValid(edit: Edit, mode: string, reason: string, selectedMealTypes: string[], unsupportedMealTypes: string[], replaceUnsupportedMealTypes: boolean) {
+  if (!reason.trim()) return false
+  if (!requiresMealSelection(edit.kind, mode)) return true
+  if (!selectedMealTypes.length) return false
+  return unsupportedMealTypes.length === 0 || replaceUnsupportedMealTypes
+}
 function CalendarLoadState({ loading, error, onRetry, children }: Readonly<{ loading: boolean; error: string | null; onRetry: () => void; children: ReactNode }>) {
   if (loading) return <p>Đang tải lịch…</p>
   if (error) return <div role="alert" className="error"><p>{error}</p><button type="button" className="button secondary" onClick={onRetry}>Thử lại lịch bữa ăn</button></div>
@@ -91,6 +100,7 @@ export function MealCalendarPage() {
   const data = calendar.data
   const currentRange = range ?? (data ? { from: data.from, to: data.to } : { from: '', to: '' })
   const visibleDays = data?.days.filter(day => matchesDayStatus(day, dayStatus)) ?? []
+  const canSaveEdit = edit ? isCalendarEditValid(edit, mode, reason, selectedMealTypes, unsupportedMealTypes, replaceUnsupportedMealTypes) : false
   async function refresh() {
     await Promise.all(['meal-calendar', 'calendar-history', 'workflow-days', 'meal-days', 'portions', 'meal-decisions', 'meal-day'].map(key => cache.invalidateQueries({ queryKey: [key] })))
   }
@@ -145,12 +155,12 @@ export function MealCalendarPage() {
         </tr>)}{!visibleDays.length && <tr><td colSpan={6} className="empty compact">Không có ngày phù hợp.</td></tr>}</tbody></ResponsiveTable></div><Pagination page={dayPage} total={visibleDays.length} pageSize={31} busy={calendar.isFetching} onChange={setDayPage} /></section>
     }</CalendarLoadState>}
     {edit && <Modal title={edit.kind === 'schedule' ? 'Thiết lập lịch tuần' : `Chỉnh ngày ${schoolDate(edit.date ?? '')}`} description="Bắt buộc lý do. Phiên đã chốt hoặc qua giờ chốt giữ nguyên; lỗi lưu giữ dữ liệu bạn nhập." busy={save.isPending} onClose={() => setEdit(null)}>
-      <form className="workflow-form" onSubmit={e => { e.preventDefault(); if (!save.isPending && reason.trim() && (!(edit.kind === 'schedule' || mode === 'OPEN') || selectedMealTypes.length > 0) && (!(edit.kind === 'schedule' || mode === 'OPEN') || unsupportedMealTypes.length === 0 || replaceUnsupportedMealTypes)) save.mutate() }}>
+      <form className="workflow-form" onSubmit={e => { e.preventDefault(); if (!save.isPending && canSaveEdit) save.mutate() }}>
         {edit.kind === 'schedule' ? <fieldset className="calendar-weekdays"><legend>Các thứ có tổ chức ăn</legend>{[1, 2, 3, 4, 5, 6, 0].map(value => <label key={value}><input type="checkbox" disabled={save.isPending} checked={checkedDays.includes(value)} onChange={e => setCheckedDays(previous => e.target.checked ? [...previous, value] : previous.filter(x => x !== value))} />{weekdays[value]}</label>)}</fieldset> :
           <label className="field">Lịch ngày<select disabled={save.isPending} value={mode} onChange={e => setMode(e.target.value)}><option value="CLOSED">Ngày nghỉ — không tổ chức ăn</option><option value="OPEN">Có tổ chức ăn / học bù</option><option value="DEFAULT">Trở về lịch tuần</option></select></label>}
         {(edit.kind === 'schedule' || mode === 'OPEN') && <><fieldset className="calendar-weekdays"><legend>Các bữa có phục vụ</legend>{mealTypeOptions.map(option => <label key={option.value}><input type="checkbox" disabled={save.isPending} checked={selectedMealTypes.includes(option.value)} onChange={e => setSelectedMealTypes(previous => e.target.checked ? [...previous, option.value] : previous.filter(value => value !== option.value))} />{option.label}</label>)}</fieldset><p className="form-help">Chọn ít nhất một bữa; có thể chọn nhiều bữa. Giờ chốt: sáng 21:00 hôm trước; trưa và bữa phụ 07:00 trong ngày.</p>{unsupportedMealTypes.length > 0 && <div className="form-error" role="alert"><p>Lịch cũ có bữa chưa được hỗ trợ: {mealTypesLabel(unsupportedMealTypes)}. Chọn các bữa hợp lệ ở trên để thay thế.</p><label><input type="checkbox" disabled={save.isPending} checked={replaceUnsupportedMealTypes} onChange={e => setReplaceUnsupportedMealTypes(e.target.checked)} />Tôi xác nhận thay thế các bữa cũ này.</label></div>}</>}
         <label className="field">Lý do<textarea required maxLength={500} disabled={save.isPending} value={reason} onChange={e => setReason(e.target.value)} /></label>
-        <div className="form-actions"><button type="button" className="button secondary" disabled={save.isPending} onClick={() => setEdit(null)}>Hủy</button><button type="submit" className="button primary" disabled={save.isPending || !reason.trim() || ((edit.kind === 'schedule' || mode === 'OPEN') && (selectedMealTypes.length === 0 || (unsupportedMealTypes.length > 0 && !replaceUnsupportedMealTypes)))}>Lưu lịch</button></div>
+        <div className="form-actions"><button type="button" className="button secondary" disabled={save.isPending} onClick={() => setEdit(null)}>Hủy</button><button type="submit" className="button primary" disabled={save.isPending || !canSaveEdit}>Lưu lịch</button></div>
       </form></Modal>}
     {previewDialog && <Modal wide title={`Xem trước · ${previewDialog.code}`} description={`${previewDialog.input.from} đến ${previewDialog.input.to}. Chưa tạo dữ liệu trước khi xác nhận.`} busy={generate.isPending} onClose={() => setPreviewDialog(null)}>
       <div className="workflow-form"><p><strong>{previewDialog.data.createCount} phiên mới · {previewDialog.data.restoreCount} khôi phục · {previewDialog.data.existingCount} phiên đã có</strong></p>

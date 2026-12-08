@@ -172,7 +172,7 @@ void main() {
       final phone = find.widgetWithText(TextFormField, 'Số điện thoại');
       await tester.ensureVisible(phone);
       await tester.enterText(phone, '0901234567');
-      final send = find.text('Gửi OTP qua WhatsApp');
+      final send = find.text('Gửi mã xác thực');
       await tester.ensureVisible(send);
       await tester.pumpAndSettle();
       await tester.tap(send);

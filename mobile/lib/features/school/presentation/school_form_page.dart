@@ -630,13 +630,18 @@ class _SchoolFormPageState extends State<SchoolFormPage> {
                                           .isEmpty) {
                                     return;
                                   }
+                                  final from = schoolDateInputToIso(
+                                    editors['fromDate']!.text,
+                                  );
+                                  if (from == null) return;
+                                  final end = absencePeriodEnd(
+                                    from,
+                                    period.key,
+                                    matching.first.text('yearEndDate'),
+                                  );
                                   setState(
                                     () => editors['toDate']!.text =
-                                        absencePeriodEnd(
-                                          editors['fromDate']!.text,
-                                          period.key,
-                                          matching.first.text('yearEndDate'),
-                                        ),
+                                        schoolDateDisplay(end),
                                   );
                                 },
                         ),

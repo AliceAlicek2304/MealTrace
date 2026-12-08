@@ -57,6 +57,9 @@ public sealed class ReportDraftPreviewTests
     {
         public Task<DraftReadData> ReadAsync(ReportDraftRequest request, CancellationToken ct) =>
             Task.FromResult(Data());
+
+        public Task<DraftReadData> ReadTemporalAsync(ReportDraftRequest request, DateTimeOffset validAt,
+            DateTimeOffset knownAt, CancellationToken ct) => Task.FromResult(Data());
     }
 
     [Fact]
@@ -165,6 +168,21 @@ public sealed class ReportDraftPreviewTests
         var first = JsonSerializer.Serialize(ReportDraftCalculator.Calculate(Scope, data));
         var reordered = data with { Days = data.Days.Reverse().ToArray(), Settlements = data.Settlements.Reverse().ToArray() };
         Assert.Equal(first, JsonSerializer.Serialize(ReportDraftCalculator.Calculate(Scope, reordered)));
+    }
+
+    [Fact]
+    public void EmptyServingAndMissingMealsNeverLookComplete()
+    {
+        var data = Data();
+        data.Servings[0].Versions[0].Dishes.Clear();
+        var payload = MonthlyReportCalculator.Calculate(Scope, data);
+        Assert.Equal("INCOMPLETE", payload.CompletenessStatus);
+        Assert.Equal("INCOMPLETE", payload.Projection.NutritionStatus);
+        Assert.Contains(payload.Issues, x => x.Code == "MISSING_SERVED_DISH");
+        Assert.Null(payload.Totals.SettledPortions);
+        Assert.Equal(3, payload.Totals.MissingSettlementMeals);
+        Assert.Null(payload.Totals.ServedDishPortions);
+        Assert.Null(payload.Totals.Kcal.UnroundedTotalIfKnown);
     }
 
     [Fact]

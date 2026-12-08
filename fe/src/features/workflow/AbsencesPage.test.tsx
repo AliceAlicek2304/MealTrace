@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
-import { schoolToday } from '../../lib/schoolTime'
+import { schoolDate, schoolToday } from '../../lib/schoolTime'
 import { AbsencesPage } from './AbsencesPage'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() }, Toaster: () => null }))
@@ -73,7 +73,7 @@ it('prevents submitting a closed school day while allowing a period with another
   expect(dialog.getByRole('status').textContent).toContain('Nhà trường không phục vụ ăn')
   fireEvent.submit(dialog.getByLabelText('Lý do').closest('form')!)
   expect(post).not.toHaveBeenCalled()
-  fireEvent.change(dialog.getByLabelText('Đến ngày'), { target: { value: tomorrow } })
+  fireEvent.change(dialog.getByLabelText('Đến ngày'), { target: { value: schoolDate(tomorrow) } })
   expect((dialog.getByRole('button', { name: 'Gửi đăng ký' }) as HTMLButtonElement).disabled).toBe(false)
   expect(dialog.queryByRole('status')).toBeNull()
 })

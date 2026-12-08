@@ -47,7 +47,6 @@ public sealed class ParentSignupOtpService(IAuthRepository repository, IUnitOfWo
         if (options.UseMockOtp)
             return Result.Success(new ParentOtpResponse(otp.ChallengeId, otp.ExpiresAt, now.AddSeconds(60),
                 "Chế độ OTP giả lập đang bật: không gửi tin nhắn. Nhập 6 chữ số bất kỳ trong 5 phút để tiếp tục."));
-        // Keep provider-backed verification for environments that do not opt into the Development mock.
         // Send after reservation commits; disconnects cannot create an unbounded resend loop.
         NotificationSendResult result;
         try { result = await sender.SendAsync("84" + phone[1..], code, CancellationToken.None); }

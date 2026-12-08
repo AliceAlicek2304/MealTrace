@@ -30,7 +30,7 @@ export function RegisterParentForm({ onSuccess, onBack }: Readonly<{ onSuccess: 
   let otpButtonLabel = 'Gửi mã xác thực'
   if (challenge) otpButtonLabel = 'Gửi lại mã xác thực'
   if (resendSeconds > 0) otpButtonLabel = `Gửi lại sau ${resendSeconds}s`
-  if (sendingOtp) otpButtonLabel = 'Đang gửi OTP…'
+  if (sendingOtp) otpButtonLabel = 'Đang yêu cầu mã…'
   async function sendOtp() {
     if (pending || resendSeconds > 0) return
     const phone = normalizePhone(draft.phoneNumber)

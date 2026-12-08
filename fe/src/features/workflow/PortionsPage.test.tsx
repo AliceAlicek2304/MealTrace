@@ -63,7 +63,7 @@ describe('Meal session creation', () => {
       'Chọn bữa ăn', 'Bữa sáng', 'Bữa trưa', 'Bữa phụ',
     ])
     fireEvent.change(mealPicker, { target: { value: mealType } })
-    fireEvent.change(screen.getByLabelText('Ngày ăn'), { target: { value: '2026-12-08' } })
+    fireEvent.change(screen.getByLabelText('Ngày ăn'), { target: { value: '08/12/2026' } })
     await screen.findByRole('option', { name: '2026-2027' })
     fireEvent.change(screen.getByLabelText('Niên khóa'), { target: { value: '2026-2027' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tạo phiên' }))

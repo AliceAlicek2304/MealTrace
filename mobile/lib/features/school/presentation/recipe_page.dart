@@ -369,16 +369,25 @@ class _RecipePageState extends State<RecipePage> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: calculationMode,
               decoration: const InputDecoration(labelText: 'Dữ liệu tính'),
               items: const [
                 DropdownMenuItem(
                   value: 'recompute',
-                  child: Text('Tính theo dữ liệu hiện hành'),
+                  child: Text(
+                    'Tính theo dữ liệu hiện hành',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
                 DropdownMenuItem(
                   value: 'pinned',
-                  child: Text('Theo phiên bản đã lưu'),
+                  child: Text(
+                    'Theo phiên bản đã lưu',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
               onChanged: busy

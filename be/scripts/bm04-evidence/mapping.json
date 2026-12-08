@@ -31,6 +31,7 @@
       "owner": "Đạt",
       "workflow": "WF-01",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "Pending link→assigned reviewer approve→Parent child200; reject/cancel/revoke giữ history và access denied",
       "requirements": "FR-02/10 / M1",
@@ -39,11 +40,13 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ParentLinkTests.PostgreSqlApprovalRequiresSchoolReviewBeforeChildAccess"
+          "identity": "MealTrace.Api.Tests.ParentLinkTests.PostgreSqlApprovalRequiresSchoolReviewBeforeChildAccess",
+          "backing": "postgres"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.ParentLinkTests.DecisionsPreserveOwnershipAndEligibility"
+          "identity": "MealTrace.Api.Tests.ParentLinkTests.DecisionsPreserveOwnershipAndEligibility",
+          "backing": "sqlite"
         },
         {
           "job": "mobile",
@@ -73,6 +76,7 @@
       "owner": "Đạt",
       "workflow": "WF-01",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "XLSX invalid/duplicate rows preview có errors, confirm bị chặn không partial writes; valid import tạo đúng enrollment/history",
       "requirements": "FR-01 / M1",
@@ -81,11 +85,13 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.StudentImportTests.InvalidOrUnauthorizedImportsNeverWrite"
+          "identity": "MealTrace.Api.Tests.StudentImportTests.InvalidOrUnauthorizedImportsNeverWrite",
+          "backing": "sqlite"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.StudentImportTests.PostgreSqlImportsOnlyChildrenWithEnrollmentAndCannotReplay"
+          "identity": "MealTrace.Api.Tests.StudentImportTests.PostgreSqlImportsOnlyChildrenWithEnrollmentAndCannotReplay",
+          "backing": "postgres"
         },
         {
           "job": "frontend",
@@ -115,12 +121,29 @@
       "owner": "Hùng",
       "workflow": "WF-02",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "K draft/submit→A approve/publish200; reject có reason/resubmit new version; published v1 retained",
       "requirements": "FR-05/13/23 / M3",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenMenuAndEstimatePostgresTests.MenuLifecycleDraftSubmitRejectResubmitPublishPreservesHistoryOnPostgreSql",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.MenuVersionsFollowDraftSubmitReviewPublishAndKeepRejectedHistory",
+          "backing": "fake"
+        },
+        {
+          "job": "frontend",
+          "identity": "fe/src/features/kitchen/operations.test.tsx :: requires a rejection reason and publishes only an approved version through admin routes",
+          "backing": "frontend"
+        }
+      ]
     },
     {
       "id": "W02-02",
@@ -152,24 +175,63 @@
       "owner": "Hùng",
       "workflow": "WF-02",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "Egg2 suppliers/2 receipts + correction v2 →distinct IDs/history preserved; nutrient SourceRef không bị thay",
       "requirements": "FR-11/23 / M3",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenSourceHttpTests.SimultaneousSourceCorrectionsFromTheSamePriorVersionCommitOnlyOne",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenSourceHttpTests.AStaleSourceCorrectionConflictsAndLeavesSourceAndMenuHistoryIntactOnPostgreSql",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.OneIngredientCanHaveTwoSourcesAndCorrectionsKeepHistory",
+          "backing": "fake"
+        }
+      ]
     },
     {
       "id": "W02-04",
       "owner": "Hùng",
       "workflow": "WF-02",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "Published recipe100g ×latest30 portions→estimate3000g/CSV; stale token409, old estimate unchanged",
       "requirements": "FR-16/14/24 / M3",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenMenuAndEstimatePostgresTests.IngredientEstimateUsesLatestPortionsRejectsUnpublishedAndStaleTokensAndSanitizesCsvOnPostgreSql",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.EstimateUsesLatestClassCountsRejectsStaleTokensAndNeverChangesAfterwards",
+          "backing": "fake"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.EstimateRequiresPublishedMenusAndConfirmedConversions",
+          "backing": "fake"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenBe1Tests.CsvExportNeutralisesFormulasAndQuotesSpecialCharacters",
+          "backing": "fake"
+        }
+      ]
     },
     {
       "id": "W02-05",
@@ -214,6 +276,7 @@
       "owner": "Nam",
       "workflow": "WF-03",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "PG worker delayed/restart/multi-instance + late absence/transfer →one original snapshot, decisions trước cutoff",
       "requirements": "FR-03/04/19 / M2",
@@ -222,11 +285,13 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.MealSettlementWorkerTests.Worker_DelayedRecovery_AppliesAbsencesBeforeCutoff_AndIgnoresAbsencesAfterCutoff"
+          "identity": "MealTrace.Api.Tests.MealSettlementWorkerTests.Worker_DelayedRecovery_AppliesAbsencesBeforeCutoff_AndIgnoresAbsencesAfterCutoff",
+          "backing": "sqlite"
         },
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.PostgresConcurrencyTests.SimultaneousAbsencesAndSettlementsDoNotDuplicateRows"
+          "identity": "MealTrace.Api.Tests.PostgresConcurrencyTests.SimultaneousAbsencesAndSettlementsDoNotDuplicateRows",
+          "backing": "postgres"
         }
       ]
     },
@@ -285,6 +350,7 @@
       "owner": "Nam",
       "workflow": "WF-04",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": false,
       "description": "PG2 approvals cùng source version →one applied/one409, no partial or duplicate rows",
       "requirements": "FR-04/09/23 / M2",
@@ -293,7 +359,8 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.PortionAmendmentTests.ConcurrentApprovalsOfDifferentRequestsOnSameSourceHaveOneWinner"
+          "identity": "MealTrace.Api.Tests.PortionAmendmentTests.ConcurrentApprovalsOfDifferentRequestsOnSameSourceHaveOneWinner",
+          "backing": "postgres"
         }
       ]
     },
@@ -302,6 +369,7 @@
       "owner": "Nam",
       "workflow": "WF-04",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "Amendment làm token đổi→old ack409/new ack201/retry same ID; Admin ack403, old ack retained",
       "requirements": "FR-14/22 / M2",
@@ -310,7 +378,8 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenSettlementRegressionTests.PostgreSqlNewSettlementVersionMustRequireFreshKitchenAcknowledgement"
+          "identity": "MealTrace.Api.Tests.KitchenSettlementRegressionTests.PostgreSqlNewSettlementVersionMustRequireFreshKitchenAcknowledgement",
+          "backing": "postgres"
         },
         {
           "job": "mobile",
@@ -323,6 +392,7 @@
       "owner": "Nam",
       "workflow": "WF-04",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "A18→20,B10 latest total30, history sum48 không dùng; missing legacy roster không invent children",
       "requirements": "FR-04/07/14 / M2",
@@ -331,7 +401,8 @@
       "tests": [
         {
           "job": "backend",
-          "identity": "MealTrace.Api.Tests.KitchenSettlementRegressionTests.PostgreSqlMissingHistoricRosterMustNotInventAddedChildren"
+          "identity": "MealTrace.Api.Tests.KitchenSettlementRegressionTests.PostgreSqlMissingHistoricRosterMustNotInventAddedChildren",
+          "backing": "postgres"
         }
       ]
     },
@@ -340,12 +411,29 @@
       "owner": "Cường",
       "workflow": "WF-05",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "API serving1000g split600/400, substitution có reason→201 đúng actor/class/session; v2 không overwrite v1",
       "requirements": "FR-15/23 / M4",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ServingIntegrationTests.SplitAllocations_600And400_PersistAcrossScopeAndNewClient_Postgres",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ServingIntegrationTests.CorrectionVersion2_PreservesVersion1Immutably_Postgres",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MigratedPublicServing_HttpV1V2AndPreview",
+          "backing": "postgres"
+        }
+      ]
     },
     {
       "id": "W05-02",
@@ -357,31 +445,55 @@
       "requirements": "FR-17 / M4",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "mobile",
+          "identity": "mobile/test/serving_evidence_test.dart :: a lost upload response survives restart and replays the same photo"
+        }
+      ]
     },
     {
       "id": "W05-03",
       "owner": "Cường",
       "workflow": "WF-05",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": false,
       "description": "Response lost sau server commit, retry3 lần→same photo ID200, one final object; khác hash409",
       "requirements": "FR-17 / M4",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.PhotoEvidenceTests.Acceptance1_UploadRetryOffsetClockSkewAndConcurrentRace_Postgres",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MigratedPublicPhoto_UploadReplayReviewAndPrivateContent",
+          "backing": "postgres"
+        }
+      ]
     },
     {
       "id": "W05-04",
       "owner": "Cường",
       "workflow": "WF-05",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": false,
       "description": "Approved+linked image bytes200; pending/rejected/unlinked/revoked403, anonymous401, private object không public",
       "requirements": "FR-05/20/22 / M4",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.PhotoEvidenceTests.Acceptance2_ReviewAndPrivateGuardianRetrievalWithStrictAuthorization_Postgres",
+          "backing": "postgres"
+        }
+      ]
     },
     {
       "id": "W05-05",
@@ -412,60 +524,120 @@
       "owner": "Bảo",
       "workflow": "WF-06",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "Monthly draft→approve→replay frozen inputs; later correction không đổi hash/totals/as-approved",
       "requirements": "FR-06/24 / M5",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlyDraft_FrozenAggregationLifecycleAndConflicts",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlyApproval_ValidationRbacImmutableDocumentAndCorrections",
+          "backing": "postgres"
+        }
+      ]
     },
     {
       "id": "W06-02",
       "owner": "Bảo",
       "workflow": "WF-06",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "Trace serving→ingredient use→two source entries→suppliers; thiếu400g trả explicit gap, approval theo policy được reviewer chốt",
       "requirements": "FR-06/15/23 / M5",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MigratedPublicPreview_AuthorizationLineageSourcesAndSnapshot",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlyApproval_ValidationRbacImmutableDocumentAndCorrections",
+          "backing": "postgres"
+        }
+      ]
     },
     {
       "id": "W06-03",
       "owner": "Bảo",
       "workflow": "WF-06",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": false,
       "description": "Nutrient100→110 trên1000g→delta+100; supplier-only correction→numeric delta0+source diff; old report intact",
       "requirements": "FR-06/24 / M5",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlySlice3_RecomputeFrozenExportsAndInspectorScope",
+          "backing": "postgres"
+        }
+      ]
     },
     {
       "id": "W06-04",
       "owner": "Bảo",
       "workflow": "WF-06",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
-      "description": "CSV/PDF approved200 cùng frozen figures; quotes/newline/formula safe; reject/stale approval giữ history, export unapproved409",
+      "description": "CSV/PDF approved200 cùng frozen figures; quotes/newline/formula safe; reject/stale approval giữ history, export unapproved 404 (actual MonthlyReportReadEndpoints API; P3 §7 ledger cited 409 — reconcile before confirm)",
       "requirements": "FR-06/23/24 / M5",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlySlice3_RecomputeFrozenExportsAndInspectorScope",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ReportCsvWriterTests.KeepsMaliciousSupplierNamesAndSourceReferencesInsideTheirOwnFields",
+          "backing": "fake"
+        }
+      ]
     },
     {
       "id": "W06-05",
       "owner": "Bảo",
       "workflow": "WF-06",
       "ci": true,
+      "requiresPostgres": true,
       "mandatoryMainPath": true,
       "description": "Admin/report-grant scope/expiry và wrong roles; audit redaction+source history; malicious field không lộ secret/child data",
       "requirements": "FR-22/23 / M5",
       "evidenceSource": "ci",
       "mappingState": "unresolved",
-      "tests": []
+      "tests": [
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.ReportDraftMigratedPostgresTests.MonthlySlice3_RecomputeFrozenExportsAndInspectorScope",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.KitchenVersionAuditTests.IngredientAndRecipeAuditUsesPersistedVersionsOnPostgres",
+          "backing": "postgres"
+        },
+        {
+          "job": "backend",
+          "identity": "MealTrace.Api.Tests.AuditTests.ExportRangeEncodingInjectionMaskingAndNestedRedaction",
+          "backing": "fake"
+        }
+      ]
     },
     {
       "id": "W06-06",

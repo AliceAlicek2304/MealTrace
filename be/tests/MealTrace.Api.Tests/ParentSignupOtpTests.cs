@@ -69,11 +69,88 @@ public sealed class ParentSignupOtpTests
         var password = $"Aa1!{Guid.NewGuid():N}";
         var registration = new RegisterParentRequest("Phụ huynh demo", "0905555555", password, challenge.ChallengeId, "000000");
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/auth/register", registration)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/auth/register", registration)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/auth/login", new { identifier = registration.PhoneNumber, password })).StatusCode);
+        Assert.Equal(0, sender.Calls);
 
         using var scope = factory.Services.CreateScope();
         var account = await scope.ServiceProvider.GetRequiredService<MealTraceDbContext>().Users.SingleAsync(x => x.PhoneNumber == registration.PhoneNumber);
         Assert.False(account.PhoneNumberConfirmed);
+        var savedChallenge = await scope.ServiceProvider.GetRequiredService<MealTraceDbContext>().ParentSignupOtps.SingleAsync();
+        Assert.True(savedChallenge.Used);
+        Assert.Empty(savedChallenge.CodeHash);
+    }
+
+    [Fact]
+    public async Task DevelopmentMockOtpStillEnforcesChallengeExpiry()
+    {
+        var clock = new Clock();
+        var sender = new RecordingOtpSender();
+        using var factory = new AuthTestFactory(clock: clock, otpSender: sender, mockOtp: true);
+        await factory.SeedUsersAsync();
+        using var client = factory.CreateClient();
+
+        var challengeResponse = await client.PostAsJsonAsync("/api/auth/register/otp", new { phoneNumber = "0905555555" });
+        var challenge = await challengeResponse.Content.ReadFromJsonAsync<ParentOtpResponse>();
+        Assert.NotNull(challenge);
+        clock.Now += TimeSpan.FromMinutes(5);
+
+        var registration = new RegisterParentRequest("Phụ huynh demo", "0905555555", $"Aa1!{Guid.NewGuid():N}", challenge.ChallengeId, "000000");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/auth/register", registration)).StatusCode);
+        Assert.Equal(0, sender.Calls);
+        using var scope = factory.Services.CreateScope();
+        Assert.Equal(2, await scope.ServiceProvider.GetRequiredService<MealTraceDbContext>().Users.CountAsync());
+    }
+
+    [Fact]
+    public async Task DevelopmentMockOtpStillEnforcesHourlyPhoneLimit()
+    {
+        var clock = new Clock();
+        var sender = new RecordingOtpSender();
+        using var factory = new AuthTestFactory(clock: clock, otpSender: sender, mockOtp: true);
+        await factory.SeedUsersAsync();
+
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            using var scope = factory.Services.CreateScope();
+            var service = scope.ServiceProvider.GetRequiredService<ParentSignupOtpService>();
+            var result = await service.RequestAsync(new("0905555555"));
+            Assert.Equal(attempt < 5, result.IsSuccess);
+            clock.Now += TimeSpan.FromSeconds(61);
+        }
+
+        Assert.Equal(0, sender.Calls);
+    }
+
+    [Fact]
+    public async Task DevelopmentMockOtpStillEnforcesRequestRateLimit()
+    {
+        var sender = new RecordingOtpSender();
+        using var factory = new AuthTestFactory(otpSender: sender, mockOtp: true);
+        await factory.SeedUsersAsync();
+        using var client = factory.CreateClient();
+
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            var phone = $"09055555{attempt:D2}";
+            var response = await client.PostAsJsonAsync("/api/auth/register/otp", new { phoneNumber = phone });
+            Assert.Equal(attempt < 5 ? HttpStatusCode.OK : HttpStatusCode.TooManyRequests, response.StatusCode);
+        }
+
+        Assert.Equal(0, sender.Calls);
+    }
+
+    [Fact]
+    public async Task MockOtpModeIsIgnoredOutsideDevelopment()
+    {
+        var sender = new RecordingOtpSender();
+        using var factory = new AuthTestFactory(otpSender: sender, mockOtp: true, environment: "Production");
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/auth/register/otp", new { phoneNumber = "0905555555" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(0, sender.Calls);
     }
 
     [Fact]

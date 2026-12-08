@@ -902,6 +902,320 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ClientRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("CurrentVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ScopeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ScopeJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientRequestId")
+                        .IsUnique();
+
+                    b.HasIndex("ScopeHash")
+                        .IsUnique()
+                        .HasDatabaseName("IX_MonthlyReports_ScopeHash_Approved")
+                        .HasFilter("\"State\" = 'APPROVED'");
+
+                    b.ToTable("MonthlyReports", t =>
+                        {
+                            t.HasCheckConstraint("CK_MonthlyReports_CurrentVersion", "\"CurrentVersion\" >= 1");
+
+                            t.HasCheckConstraint("CK_MonthlyReports_State", "\"State\" IN ('DRAFT', 'APPROVED')");
+                        });
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportApproval", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AlgorithmVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ApprovedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("ApprovedHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CanonicalPayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("DraftVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("DraftVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("InputsHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("MonthlyReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("RoundingVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DraftVersionId")
+                        .IsUnique();
+
+                    b.HasIndex("MonthlyReportId")
+                        .IsUnique();
+
+                    b.ToTable("MonthlyReportApprovals", t =>
+                        {
+                            t.HasCheckConstraint("CK_MonthlyReportApprovals_DraftVersion", "\"DraftVersion\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportDraftEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorUserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid>("MonthlyReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MonthlyReportId", "Version", "Kind")
+                        .IsUnique();
+
+                    b.ToTable("MonthlyReportDraftEvents");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportDraftVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CanonicalPayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("CompletenessStatus")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("InputsHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("MonthlyReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NutritionStatus")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("PriorVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PriorVersionId");
+
+                    b.HasIndex("MonthlyReportId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("MonthlyReportDraftVersions", t =>
+                        {
+                            t.HasCheckConstraint("CK_MonthlyReportDraftVersions_Version", "\"Version\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportInspectorScope", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("FromDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("GrantedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MonthlyReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("ThroughDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClassId");
+
+                    b.HasIndex("MonthlyReportId");
+
+                    b.HasIndex("UserId", "MonthlyReportId", "ClassId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_MonthlyReportInspectorScopes_Active_User_Report_Class")
+                        .HasFilter("\"RevokedAt\" IS NULL");
+
+                    b.ToTable("MonthlyReportInspectorScopes");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportRecomputation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorUserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid>("ApprovalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ApprovedHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CanonicalPayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("KnownAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MonthlyReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("RecomputedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ValidAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovalId");
+
+                    b.HasIndex("MonthlyReportId");
+
+                    b.ToTable("MonthlyReportRecomputations");
+                });
+
             modelBuilder.Entity("MealTrace.Domain.Entities.NutrientReferenceRange", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2619,6 +2933,84 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportApproval", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.MonthlyReportDraftVersion", null)
+                        .WithOne()
+                        .HasForeignKey("MealTrace.Domain.Entities.MonthlyReportApproval", "DraftVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.MonthlyReport", null)
+                        .WithOne()
+                        .HasForeignKey("MealTrace.Domain.Entities.MonthlyReportApproval", "MonthlyReportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportDraftEvent", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.MonthlyReport", "MonthlyReport")
+                        .WithMany("Events")
+                        .HasForeignKey("MonthlyReportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("MonthlyReport");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportDraftVersion", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.MonthlyReport", "MonthlyReport")
+                        .WithMany("Versions")
+                        .HasForeignKey("MonthlyReportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.MonthlyReportDraftVersion", null)
+                        .WithMany()
+                        .HasForeignKey("PriorVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("MonthlyReport");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportInspectorScope", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.SchoolClass", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.MonthlyReport", null)
+                        .WithMany()
+                        .HasForeignKey("MonthlyReportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.InspectorGrant", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReportRecomputation", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.MonthlyReportApproval", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.MonthlyReport", null)
+                        .WithMany()
+                        .HasForeignKey("MonthlyReportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MealTrace.Domain.Entities.NutrientReferenceRange", b =>
                 {
                     b.HasOne("MealTrace.Infrastructure.Identity.ApplicationUser", null)
@@ -3136,6 +3528,13 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.Navigation("Registrations");
 
                     b.Navigation("Settlements");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.MonthlyReport", b =>
+                {
+                    b.Navigation("Events");
+
+                    b.Navigation("Versions");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.PortionAmendment", b =>

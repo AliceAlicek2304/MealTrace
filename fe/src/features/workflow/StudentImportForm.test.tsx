@@ -14,6 +14,7 @@ Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true
 vi.mock('../../components/ClassPicker', () => ({ ClassPicker: ({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled: boolean }) =>
   <label>Lớp<select value={value} disabled={disabled} onChange={event => onChange(event.target.value)}><option value="">Chọn</option><option value="class-1">A3</option><option value="class-2">A4</option></select></label> }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+function displayDate(value: string) { return value.split('-').reverse().join('/') }
 function defaultStartDate(yearStart: string) {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())
   return yearStart < today ? today : yearStart
@@ -29,8 +30,9 @@ async function mount(initialClassId = 'class-1') {
   const done = vi.fn()
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><StudentImportForm initialClassId={initialClassId} onDone={done} onBusy={() => {}} /></QueryClientProvider>)
   const file = new File(['xlsx sample'], 'DanhSach.xlsx')
+  if (initialClassId) fireEvent.change(screen.getByLabelText('Lớp'), { target: { value: initialClassId } })
   fireEvent.change(screen.getByLabelText('File danh sách XLSX'), { target: { files: [file] } })
-  if (initialClassId) await waitFor(() => expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe(defaultStartDate('2026-09-01')))
+  if (initialClassId) await waitFor(() => expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe(displayDate(defaultStartDate('2026-09-01'))))
   return { done, file }
 }
 it('previews multipart upload and requires confirmation before importing; changing class clears preview', async () => {
@@ -89,10 +91,10 @@ it('selects year first and defaults enrollment to the later of today or academic
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><StudentImportForm onDone={() => {}} onBusy={() => {}} /></QueryClientProvider>)
   await waitFor(() => expect((screen.getByLabelText('Niên khóa') as HTMLSelectElement).disabled).toBe(false))
   fireEvent.change(screen.getByLabelText('Niên khóa'), { target: { value: '2027-2028' } })
-  expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe(defaultStartDate('2027-09-01'))
+  expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe(displayDate(defaultStartDate('2027-09-01')))
   expect((screen.getByLabelText('Lớp') as HTMLSelectElement).value).toBe('')
   fireEvent.change(screen.getByLabelText('Niên khóa'), { target: { value: '2026-2027' } })
-  expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe(defaultStartDate('2026-09-01'))
+  expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe(displayDate(defaultStartDate('2026-09-01')))
 })
 
 it('returns to the upload dialog and restores scrolling when both dialogs close after import', async () => {
@@ -105,8 +107,9 @@ it('returns to the upload dialog and restores scrolling when both dialogs close 
   }
   const previousOverflow = document.body.style.overflow
   render(<QueryClientProvider client={new QueryClient()}><Harness /></QueryClientProvider>)
-  await waitFor(() => expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe(defaultStartDate('2026-09-01')))
-  fireEvent.change(screen.getByLabelText('File danh sách XLSX'), { target: { files: [new File(['sample'], 'test.xlsx')] } })
+  await waitFor(() => expect((screen.getByLabelText('Ngày bắt đầu học') as HTMLInputElement).value).toBe(displayDate(defaultStartDate('2026-09-01'))))
+  fireEvent.change(screen.getByLabelText('Lớp'), { target: { value: 'class-1' } })
+fireEvent.change(screen.getByLabelText('File danh sách XLSX'), { target: { files: [new File(['sample'], 'test.xlsx')] } })
   fireEvent.submit(screen.getByLabelText('File danh sách XLSX').closest('form')!)
   await screen.findByRole('dialog', { name: 'Kiểm tra danh sách trẻ' })
   expect(document.body.style.overflow).toBe('hidden')
