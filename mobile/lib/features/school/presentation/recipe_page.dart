@@ -710,7 +710,7 @@ class _NutritionLineDetails extends StatelessWidget {
           quantity == null
               ? '${_nutritionNumber(line['gramsPerPortion'])} g mỗi suất'
               : '${_nutritionNumber(quantity)} ${input!.text('unit')} '
-                    'cho ${input!.text('servingBasis')} suất',
+                    'cho ${input.text('servingBasis')} suất',
         ),
         children: [
           if (line.flag('changedFromPinned'))
