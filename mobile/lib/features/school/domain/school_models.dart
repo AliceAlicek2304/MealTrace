@@ -31,6 +31,9 @@ enum SchoolOperation {
   servingHistory,
   uploadServingPhoto,
   servingPhoto,
+  adminPhotos,
+  adminPhotoContent,
+  reviewServingPhoto,
   parentPhotos,
   parentPhotoContent,
   createEstimate,
@@ -225,7 +228,10 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.children ||
   SchoolOperation.parentMenus ||
   SchoolOperation.parentPhotos ||
-  SchoolOperation.parentPhotoContent ||
+  SchoolOperation.parentPhotoContent => adminRoles,
+  SchoolOperation.adminPhotos ||
+  SchoolOperation.adminPhotoContent ||
+  SchoolOperation.reviewServingPhoto => adminRoles,
   SchoolOperation.absences ||
   SchoolOperation.reportAbsence ||
   SchoolOperation.replaceAbsence ||

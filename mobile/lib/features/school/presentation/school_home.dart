@@ -5,6 +5,7 @@ import 'kitchen_sources_page.dart';
 import 'kitchen_menus_page.dart';
 import 'parent_menus_page.dart';
 import 'parent_photos_page.dart';
+import 'admin_photo_review_page.dart';
 import 'kitchen_serving_page.dart';
 import 'photo_sync_controller.dart';
 import 'recipe_page.dart';
@@ -134,6 +135,11 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
         title: 'Tiếp nhận suất ăn',
         icon: Icons.fact_check_outlined,
       ),
+      (
+        operation: SchoolOperation.adminPhotos,
+        title: 'Duyệt ảnh minh chứng',
+        icon: Icons.photo_camera_back_outlined,
+      ),
       if (photoSync != null)
         (
           operation: SchoolOperation.createServing,
@@ -239,6 +245,8 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
           ? ParentMenusPage(controller: controller)
           : section.operation == SchoolOperation.parentPhotos
           ? ParentPhotosPage(controller: controller)
+          : section.operation == SchoolOperation.adminPhotos
+          ? AdminPhotoReviewPage(controller: controller)
           : section.operation == SchoolOperation.createServing &&
                 photoSync != null
           ? KitchenServingPage(school: controller, sync: photoSync!)
@@ -360,6 +368,7 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
     SchoolOperation.meals ||
     SchoolOperation.kitchenSettlements => 'Bữa ăn & suất ăn',
     SchoolOperation.createServing ||
+    SchoolOperation.adminPhotos ||
     SchoolOperation.ingredients ||
     SchoolOperation.sourceReceipts ||
     SchoolOperation.menus ||

@@ -74,6 +74,15 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
     '/kitchen/servings/{id}/photos',
   ),
   SchoolOperation.servingPhoto: ApiRoute('GET', '/kitchen/photos/{id}'),
+  SchoolOperation.adminPhotos: ApiRoute('GET', '/admin/photos'),
+  SchoolOperation.adminPhotoContent: ApiRoute(
+    'GET',
+    '/admin/photos/{id}/content',
+  ),
+  SchoolOperation.reviewServingPhoto: ApiRoute(
+    'POST',
+    '/admin/photos/{id}/review',
+  ),
   SchoolOperation.parentPhotos: ApiRoute(
     'GET',
     '/parent/students/{studentId}/photos',
@@ -345,6 +354,7 @@ const arrayOperations = {
   SchoolOperation.calendarHistory,
 };
 const pagedOperations = {
+  SchoolOperation.adminPhotos,
   SchoolOperation.monthlyReports,
   SchoolOperation.suppliers,
   SchoolOperation.sourceReceipts,
@@ -368,6 +378,7 @@ const pagedOperations = {
 };
 
 List<String> queryFields(SchoolOperation operation) => switch (operation) {
+  SchoolOperation.adminPhotos => ['page', 'pageSize'],
   SchoolOperation.monthlyReports => [
     'periodStart',
     'periodEnd',
@@ -552,7 +563,9 @@ class SchoolRepositoryImpl implements SchoolRepository {
       }
       request = regular;
     }
-    final imageRequest = operation == SchoolOperation.parentPhotoContent;
+    final imageRequest =
+        operation == SchoolOperation.parentPhotoContent ||
+        operation == SchoolOperation.adminPhotoContent;
     final reportMime = switch (operation) {
       SchoolOperation.monthlyReportPdf => 'application/pdf',
       SchoolOperation.monthlyReportCsv => 'text/csv',
@@ -626,6 +639,10 @@ class SchoolRepositoryImpl implements SchoolRepository {
           400 || 422 => _businessError(response.body),
           413 => 'Ảnh vượt quá 10 MB.',
           429 => 'Thao tác quá nhanh. Vui lòng chờ và thử lại.',
+          500
+              when operation == SchoolOperation.adminPhotoContent &&
+                  _errorCode(response.body) == 'PHOTO_STORAGE_MISSING' =>
+            'Không tìm thấy file ảnh trên máy chủ đang kết nối. Cần dùng chung kho ảnh với máy đã gửi ảnh.',
           _ => 'Máy chủ chưa xử lý được yêu cầu. Vui lòng thử lại.',
         }, status: response.statusCode);
       }

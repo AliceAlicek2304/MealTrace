@@ -20,7 +20,11 @@ class ServingPhotoPage extends StatefulWidget {
 
 class _ServingPhotoPageState extends State<ServingPhotoPage> {
   final picker = ImagePicker();
+  final Map<String, Future<Uint8List>> _imageBytes = {};
   bool capturing = false;
+
+  Future<Uint8List> _bytes(String id) =>
+      _imageBytes.putIfAbsent(id, () => widget.sync.store.bytes(id));
 
   @override
   void initState() {
@@ -156,12 +160,43 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
               if (photos.isEmpty)
                 const MealEmpty('Chưa có ảnh trên thiết bị này.'),
               for (final photo in photos)
-                WorkflowCard(
-                  title: schoolTimestamp(photo.capturedAt.toIso8601String()),
-                  subtitle: widget.sync.uploadingId == photo.id
-                      ? 'Đang gửi'
-                      : syncLabel(photo),
-                  onTap: () => _details(photo),
+                Card(
+                  child: ListTile(
+                    leading: FutureBuilder<Uint8List>(
+                      future: _bytes(photo.id),
+                      builder: (context, snapshot) => ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(
+                          width: 56,
+                          height: 56,
+                          child: snapshot.hasData
+                              ? Image.memory(
+                                  snapshot.data!,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 240,
+                                  errorBuilder: (context, error, stack) =>
+                                      const Icon(Icons.broken_image_outlined),
+                                )
+                              : const ColoredBox(
+                                  color: MealColors.lavender,
+                                  child: Icon(Icons.photo_outlined),
+                                ),
+                        ),
+                      ),
+                    ),
+                    title: Text(
+                      schoolTimestamp(photo.capturedAt.toIso8601String()),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      widget.sync.uploadingId == photo.id
+                          ? 'Đang gửi'
+                          : syncLabel(photo),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _details(photo),
+                  ),
                 ),
             ],
           ),
@@ -197,6 +232,32 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
+              FutureBuilder<Uint8List>(
+                future: _bytes(photo.id),
+                builder: (context, snapshot) => ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 320),
+                    child: snapshot.hasData
+                        ? Image.memory(
+                            snapshot.data!,
+                            fit: BoxFit.contain,
+                            cacheWidth: 1280,
+                            errorBuilder: (context, error, stack) =>
+                                const MealEmpty(
+                                  'Không đọc được ảnh trên thiết bị.',
+                                ),
+                          )
+                        : const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: MealEmpty(
+                              'Ảnh không còn trên thiết bị này.',
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               MealSectionTitle(
                 syncLabel(photo),
                 subtitle: schoolTimestamp(photo.capturedAt.toIso8601String()),
