@@ -32,10 +32,14 @@ function parseDateTime(value: string): string | null {
 function maskDateTime(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 12)
   const date = digits.slice(0, 8)
-  const formattedDate = date.length <= 2 ? date : date.length <= 4 ? `${date.slice(0, 2)}/${date.slice(2)}` : `${date.slice(0, 2)}/${date.slice(2, 4)}/${date.slice(4)}`
+  let formattedDate = date
+  if (date.length > 2 && date.length <= 4) formattedDate = `${date.slice(0, 2)}/${date.slice(2)}`
+  if (date.length > 4) formattedDate = `${date.slice(0, 2)}/${date.slice(2, 4)}/${date.slice(4)}`
   const time = digits.slice(8)
   if (!time) return formattedDate
-  return `${formattedDate} ${time.length <= 2 ? time : `${time.slice(0, 2)}:${time.slice(2)}`}`
+  let formattedTime = time
+  if (time.length > 2) formattedTime = `${time.slice(0, 2)}:${time.slice(2)}`
+  return `${formattedDate} ${formattedTime}`
 }
 
 export function DateTimeInput({ value, defaultValue = '', onChange, name, required = false, disabled = false }: Readonly<DateTimeInputProps>) {

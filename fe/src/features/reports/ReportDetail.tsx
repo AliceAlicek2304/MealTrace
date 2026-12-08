@@ -81,9 +81,9 @@ function ReviewActions({ draft, reload }: Readonly<{ draft: ReportDraft; reload:
       toast.success(action === 'revise' ? 'Đã tạo phiên bản mới.' : `Đã ${reviewNames[action].toLowerCase()} báo cáo.`)
       await reload()
       void cache.invalidateQueries({ queryKey: ['monthly-reports', 'list'] })
-    } catch (failure) {
-      toast.error(reportError(failure), { toasterId: 'edit-modal' })
-      if (reportErrorStatus(failure) === 409) { await reload(); void cache.invalidateQueries({ queryKey: ['monthly-reports', 'list'] }) }
+    } catch (error_) {
+      toast.error(reportError(error_), { toasterId: 'edit-modal' })
+      if (reportErrorStatus(error_) === 409) { await reload(); void cache.invalidateQueries({ queryKey: ['monthly-reports', 'list'] }) }
     } finally { setBusy(false); lock.current = false }
   }
   const options: Review[] = draft.state === 'REJECTED' ? ['revise'] : ['revise', 'reject', 'approve']
@@ -183,7 +183,7 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
     if (download) return
     setDownload(format)
     try { await reports.download(id, format, artifact) }
-    catch (failure) { toast.error(reportError(failure, 'Chưa có bản xuất tương ứng với báo cáo này.')) }
+    catch (error_) { toast.error(reportError(error_, 'Chưa có bản xuất tương ứng với báo cáo này.')) }
     finally { setDownload('') }
   }
   async function copyLink() {
@@ -241,9 +241,9 @@ function RecomputeForm({ id, approved, latestMealDate, onRecomputed, reload }: R
       })
       onRecomputed(artifact); setOpen(false)
       toast.success('Đã tạo bản tính lại.')
-    } catch (failure) {
-      toast.error(reportError(failure), { toasterId: 'edit-modal' })
-      if (reportErrorStatus(failure) === 409) await reload()
+    } catch (error_) {
+      toast.error(reportError(error_), { toasterId: 'edit-modal' })
+      if (reportErrorStatus(error_) === 409) await reload()
     } finally { setBusy(false); lock.current = false }
   }
   return <div>
@@ -268,7 +268,10 @@ function latestReportMealDate(payload: ReportPayload): string | null {
     const parsed = new Date(`${value}T00:00:00Z`)
     return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
   })
-  return dates.length ? dates.reduce((latest, value) => value > latest ? value : latest) : null
+  return dates.reduce<string | null>(
+    (latest, value) => latest === null || value > latest ? value : latest,
+    null,
+  )
 }
 
 function InspectorScopes({ id, scope, names }: Readonly<{ id: string; scope: ReportScope; names: ClassNames }>) {
@@ -303,7 +306,7 @@ function InspectorScopes({ id, scope, names }: Readonly<{ id: string; scope: Rep
         setGrants(items => items.filter(item => item.id !== target.trim()))
         setRevokeId(''); toast.success('Đã thu hồi quyền.')
       }
-    } catch (failure) { setError(reportError(failure, 'Không tìm thấy báo cáo hoặc quyền truy cập còn hiệu lực.')) }
+    } catch (error_) { setError(reportError(error_, 'Không tìm thấy báo cáo hoặc quyền truy cập còn hiệu lực.')) }
     finally { lock.current = false; setBusy(false) }
   }
   return <details className="report-line">

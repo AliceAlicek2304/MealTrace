@@ -33,7 +33,7 @@ export function StudentImportForm({ initialClassId = '', onDone, onBusy }: Reado
     const roomYear = years.data.find(year => year.code === room.schoolYear && year.startDate && year.endDate && year.endDate >= today)
     if (!roomYear) return
     setSchoolYear(current => current || room.schoolYear)
-    setStartDate(current => current || (roomYear.startDate! < today ? today : roomYear.startDate!))
+    setStartDate(current => current || effectiveStartDate(roomYear.startDate, today))
   }, [initialClassId, rooms.data, years.data, today])
   const upload = useMutation({
     mutationFn: async (commit: boolean) => {
@@ -60,7 +60,7 @@ export function StudentImportForm({ initialClassId = '', onDone, onBusy }: Reado
     setSchoolYear(code)
     setClassId('')
     const year = years.data?.find(item => item.code === code)
-    setStartDate(year?.startDate ? (year.startDate < today ? today : year.startDate) : '')
+    setStartDate(effectiveStartDate(year?.startDate, today))
     reset()
   }
   function submit(event: FormEvent) {
@@ -94,4 +94,10 @@ export function StudentImportForm({ initialClassId = '', onDone, onBusy }: Reado
     </section></Modal>}
     {detail && <Modal title="Chi tiết trẻ nhập từ Excel" onClose={() => setDetail(null)}><dl className="student-import-detail"><div><dt>Họ tên trẻ</dt><dd>{detail.fullName || 'Chưa có'}</dd></div><div><dt>Dòng trong file</dt><dd>{detail.row}</dd></div><div><dt>Ngày sinh</dt><dd>{displayBirth(detail.dateOfBirth)}</dd></div><div><dt>Giới tính</dt><dd>{displayGender(detail.gender)}</dd></div><div><dt>SĐT phụ huynh</dt><dd>{detail.parentPhoneNumber || 'Chưa có'}</dd></div><div><dt>Kiểm tra</dt><dd>{detail.error || 'Hợp lệ'}</dd></div></dl><div className="student-import-detail-actions"><button type="button" className="button secondary" onClick={() => setDetail(null)}>Quay lại danh sách</button></div></Modal>}
   </form>
+}
+
+function effectiveStartDate(startDate: string | null | undefined, today: string) {
+  if (!startDate) return ''
+  if (startDate < today) return today
+  return startDate
 }

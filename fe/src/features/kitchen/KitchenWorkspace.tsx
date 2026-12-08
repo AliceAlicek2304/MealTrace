@@ -24,7 +24,7 @@ function normalizeRecipeQuantity(value: string) {
   const decimalPart =
     decimalIndex === -1
       ? ''
-      : normalizedInput.slice(decimalIndex + 1).replace(/\./g, '')
+      : normalizedInput.slice(decimalIndex + 1).replaceAll('.', '')
   const normalizedInteger = integerPart.replace(/^0+(?=\d)/, '')
 
   return decimalIndex === -1
@@ -106,6 +106,13 @@ const nutritionMetrics = [
 
 type NutritionMetricKey = (typeof nutritionMetrics)[number]['key']
 
+function hasInvalidRecipeLines(lines: ReadonlyArray<{ quantity: string }>) {
+  return lines.some(({ quantity }) => {
+    const parsedQuantity = Number(quantity)
+    return !quantity || !Number.isFinite(parsedQuantity) || parsedQuantity <= 0
+  })
+}
+
 function nutrientNumber(value: number | null | undefined): string {
   if (value === null || value === undefined) return 'Chưa đủ dữ liệu'
   return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(value)
@@ -180,7 +187,7 @@ function NutritionResults({ result }: Readonly<{ result: Nutrition }>) {
       )}
 
       {(incomplete.length > 0 || unverified.length > 0) && (
-        <aside className="nutrition-warning" role="status">
+        <div className="nutrition-warning" aria-live="polite">
           <strong>Có dữ liệu cần kiểm tra</strong>
           {incomplete.length > 0 && (
             <ul>
@@ -198,7 +205,7 @@ function NutritionResults({ result }: Readonly<{ result: Nutrition }>) {
               {unverified.map((item) => item.name).join(', ')}.
             </p>
           )}
-        </aside>
+        </div>
       )}
 
       <details className="nutrition-breakdown">
@@ -404,13 +411,7 @@ export function KitchenWorkspace() {
         return typeof value === 'string' ? value.trim() : ''
       },
       number = (key: string) => Number(text(key))
-    if (
-      edit === 'recipe' &&
-      lines.some((line) => {
-        const quantity = Number(line.quantity)
-        return !line.quantity || !Number.isFinite(quantity) || quantity <= 0
-      })
-    ) {
+    if (edit === 'recipe' && hasInvalidRecipeLines(lines)) {
       toast.error('Tổng lượng phải lớn hơn 0.', { toasterId: 'edit-modal' })
       return
     }
