@@ -16,9 +16,10 @@ export type Room = { classId: string; className: string }
 export const statuses = { PENDING: 'Chờ xử lý', APPROVED: 'Đã duyệt', REJECTED: 'Đã từ chối' }
 export const sources: Record<string, string> = { DEFAULT: 'Mặc định', PARENT_ABSENCE: 'Phụ huynh báo không ăn', STAFF_EAT: 'Ngoại lệ có suất',
   STAFF_ABSENT: 'Ngoại lệ không có suất', APPROVED_AMENDMENT: 'Điều chỉnh đã duyệt', LEGACY_OR_CURRENT_ENROLLMENT: 'Nguồn cũ hoặc ghi danh theo ngày' }
-export type PortionAmendmentProps = Readonly<{ mealId: string; rooms: Room[]; roles: string[] }>
+export type PortionAmendmentView = 'requests' | 'candidates'
+export type PortionAmendmentProps = Readonly<{ mealId: string; rooms: Room[]; roles: string[]; initialView?: PortionAmendmentView }>
 
-export function usePortionAmendments({ mealId, rooms, roles }: PortionAmendmentProps) {
+export function usePortionAmendments({ mealId, rooms, roles, initialView }: PortionAmendmentProps) {
   const cache = useQueryClient()
   const isAdmin = roles.includes('ADMIN')
   const [pickedClass, setPickedClass] = useState('')
@@ -28,7 +29,7 @@ export function usePortionAmendments({ mealId, rooms, roles }: PortionAmendmentP
   const searchWaiting = search.trim() !== searchTerm
   const [candidatePage, setCandidatePage] = useState(1)
   const [page, setPage] = useState(1)
-  const [view, setView] = useState<'requests' | 'candidates'>('requests')
+  const [view, setView] = useState<PortionAmendmentView>(initialView ?? 'requests')
   const [snapshotDialog, setSnapshotDialog] = useState<{ title: string; snapshot: Snapshot } | null>(null)
   const [target, setTarget] = useState<{ kind: 'request'; children: Candidate[]; quantity: number; willEat: boolean; baseId: string; baseVersion: number; classId: string; beforeCount: number } | { kind: 'review'; request: Request } | null>(null)
   const [selected, setSelected] = useState<Candidate[]>([])

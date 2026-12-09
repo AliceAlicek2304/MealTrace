@@ -35,7 +35,7 @@ export function PortionAmendments(props: PortionAmendmentProps) {
     setSelectedBase, setSearch, setCandidatePage, setPage, setSnapshotDialog } = model
   if (!rooms.length) return <section className="panel"><p className="empty">Bản chốt cũ chưa có danh sách theo lớp; cần đối chiếu hồ sơ trước khi điều chỉnh.</p></section>
   return <section className="panel workflow-lists amendment-panel">
-    <div className="amendment-intro"><h2>Đối chiếu suất ăn</h2><p>Bản hiện hành chỉ cập nhật sau khi quản lý duyệt yêu cầu điều chỉnh.</p>
+    <div className="amendment-intro"><h2>{props.initialView === 'candidates' ? 'Tạo yêu cầu điều chỉnh' : 'Đối chiếu suất ăn'}</h2><p>Đây là đề xuất; số suất hiện hành chỉ thay đổi sau khi Admin duyệt.</p>
       <details><summary>Hướng dẫn điều chỉnh</summary><p>Bản gốc luôn được lưu để đối chiếu. Có thể đề xuất thay đổi theo danh sách trẻ hoặc điều chỉnh tổng số suất cần chuẩn bị. Yêu cầu đang chờ duyệt chưa làm thay đổi số liệu hiện hành.</p></details></div>
     <div className="list-toolbar"><label className="field">Lớp<select value={classId} onChange={event => { setPickedClass(event.target.value); setSelected([]); setSelectedBase(''); setSearch(''); setCandidatePage(1); setPage(1) }}>
       {rooms.map(room => <option key={room.classId} value={room.classId}>{room.className}</option>)}</select></label>
@@ -63,6 +63,7 @@ function AmendmentContent({ model, data }: ContentProps) {
       </div></details>
       {!data.hasOriginalSources && <p className="muted">Bản chốt cũ chưa lưu đầy đủ nguồn quyết định. Giữ danh sách gốc; không suy diễn lại lịch sử báo vắng.</p>}
       {!data.hasCompleteRoster && <p className="error">Bản cũ thiếu danh sách trẻ khớp tổng suất. Cần đối chiếu hồ sơ trước khi điều chỉnh theo trẻ.</p>}
+      {view === 'candidates' && !data.canRequest && <p className="error">Chưa thể gửi yêu cầu cho lớp này. Cần bản chốt có danh sách trẻ đầy đủ và Giáo viên được phân công phụ trách lớp.</p>}
       <div className="list-tabs amendment-view-switch" aria-label="Yêu cầu điều chỉnh"><button type="button" aria-pressed={view === 'requests'} onClick={() => setView('requests')}>Lịch sử</button>{data.canRequest && <button type="button" aria-pressed={view === 'candidates'} onClick={() => setView('candidates')}>Tạo yêu cầu</button>}</div>
 
     {view === 'candidates' && data.canRequest && <CandidateEditor model={model} data={data} />}
@@ -81,7 +82,7 @@ function CandidateEditor({ model, data }: ContentProps) {
           <button type="button" className="button primary" disabled={searchWaiting || query.isFetching || exceedsCurrentCount || selectionInvalid} onClick={createRequest}>Tạo yêu cầu {willEat ? 'tăng' : 'giảm'} {selectedQuantity} suất</button>
         </div>
         {exceedsCurrentCount && <p className="error">Số suất giảm vượt tổng số suất hiện hành.</p>}
-        <output className="amendment-preview" aria-label="Số suất sau khi áp dụng"><span>Số suất sau khi áp dụng</span><strong>{data.current.count} → {Number.isInteger(previewCount) ? previewCount : '—'} suất</strong><small>Chỉ cập nhật sau khi quản lý duyệt.</small></output>
+        <output className="amendment-preview" aria-label="Số suất sau khi áp dụng"><span>Số suất sau khi áp dụng</span><strong>{data.current.count} → {Number.isInteger(previewCount) ? previewCount : '—'} suất</strong><small>Chỉ cập nhật sau khi Admin duyệt.</small></output>
 
     {quantityOnly ? <p className="muted">Chỉ thay đổi tổng số suất cần chuẩn bị. Không thay đổi trạng thái ăn hoặc tiền ăn của từng trẻ.</p> : <CandidateSelection model={model} data={data} />}
   </>
