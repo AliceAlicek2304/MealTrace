@@ -233,13 +233,25 @@ function RecomputeForm({ id, approved, latestMealDate, onRecomputed, reload }: R
   const [open, setOpen] = useState(false)
   const [valid, setValid] = useState('')
   const [known, setKnown] = useState('')
+  const [validInputIsValid, setValidInputIsValid] = useState(true)
+  const [knownInputIsValid, setKnownInputIsValid] = useState(true)
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
+  function currentSchoolDateTime() {
+    return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 16)
+  }
+  function suggestedValidAt() {
+    return latestMealDate ? `${latestMealDate}T23:59` : currentSchoolDateTime()
+  }
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (lock.current) return
+    if (!validInputIsValid || !knownInputIsValid || !valid || !known) {
+      setError('Nhập đủ ngày và giờ theo định dạng dd/mm/yyyy HH:mm. Ví dụ: 30/11/2026 23:59.')
+      return
+    }
     const validAt = `${valid}+07:00`
     const knownAt = `${known}+07:00`
     const effective = Date.parse(validAt)
@@ -264,14 +276,28 @@ function RecomputeForm({ id, approved, latestMealDate, onRecomputed, reload }: R
       if (reportErrorStatus(error_) === 409) await reload()
     } finally { setBusy(false); lock.current = false }
   }
+  function openForm() {
+    setError('')
+    setValid(suggestedValidAt())
+    setKnown(currentSchoolDateTime())
+    setValidInputIsValid(true)
+    setKnownInputIsValid(true)
+    setOpen(true)
+  }
   return <div>
-    <button type="button" className="button primary" onClick={() => { setError(''); setOpen(true) }}>Tính lại báo cáo</button>
+    <button type="button" className="button primary" onClick={openForm}>Tính lại báo cáo</button>
     {open && <Modal title="Tính lại báo cáo" onClose={() => setOpen(false)} busy={busy}>
-      <form className="report-stack" onSubmit={event => void submit(event)}>
+      <form className="report-stack" noValidate onSubmit={event => void submit(event)}>
         <p>Thời gian theo giờ Việt Nam (UTC+7).</p>
         {latestMealDate && <p className="form-help">Ngày bữa ăn cuối trong bản đã duyệt: {schoolDate(latestMealDate)}. Mốc hiệu lực cần bao phủ ngày này; hệ thống vẫn kiểm tra tính đầy đủ của dữ liệu lịch sử.</p>}
-        <label className="field">Hiệu lực tại<DateTimeInput required value={valid} onChange={setValid} /></label>
-        <label className="field">Dữ liệu biết đến<DateTimeInput required value={known} onChange={setKnown} /></label>
+        <label className="field">Hiệu lực tại<DateTimeInput required validationMode="manual" value={valid} onChange={setValid} onValidityChange={setValidInputIsValid} />
+          <small className={validInputIsValid ? 'form-help' : 'form-error'}>{validInputIsValid
+            ? `Nhập đủ ngày và giờ (dd/mm/yyyy HH:mm).${latestMealDate ? ` Mốc phải từ ${schoolDate(latestMealDate)} trở đi.` : ''}`
+            : 'Ngày hoặc giờ chưa hợp lệ. Ví dụ: 30/11/2026 23:59.'}</small></label>
+        <label className="field">Dữ liệu biết đến<DateTimeInput required validationMode="manual" value={known} onChange={setKnown} onValidityChange={setKnownInputIsValid} />
+          <small className={knownInputIsValid ? 'form-help' : 'form-error'}>{knownInputIsValid
+            ? 'Nhập thời điểm hệ thống đã ghi nhận dữ liệu; không sau hiện tại và không trước mốc hiệu lực.'
+            : 'Ngày hoặc giờ chưa hợp lệ. Nhập theo dạng dd/mm/yyyy HH:mm.'}</small></label>
         <label className="field">Lý do tính lại<textarea required maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} /></label>
         {error && <p role="alert" className="error">{error}</p>}
         <div><button type="submit" disabled={busy} className="button primary">Tạo bản tính lại</button></div>

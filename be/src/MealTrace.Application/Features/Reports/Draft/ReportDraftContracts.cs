@@ -17,7 +17,8 @@ public sealed record DraftNutrientVersion(Guid Id, int Version, Guid IngredientI
 public sealed record DraftReadData(IReadOnlyList<SchoolClass> Classes, IReadOnlyList<MealDay> Days,
     IReadOnlyList<PortionSettlement> Settlements, IReadOnlyList<Serving> Servings,
     IReadOnlyDictionary<Guid, DraftSource> Sources,
-    IReadOnlyDictionary<Guid, IngredientVersion>? PinnedVersions = null);
+    IReadOnlyDictionary<Guid, IngredientVersion>? PinnedVersions = null,
+    IReadOnlyDictionary<Guid, string>? IngredientNames = null);
 public sealed record DraftAllocationLine(Guid Id, Guid SourceEntryVersionId, decimal Quantity, string Unit,
     DraftSource? Source);
 public sealed record DraftUseLine(Guid Id, Guid IngredientId, Guid? NutrientVersionId, decimal Quantity,
@@ -27,6 +28,7 @@ public sealed record DraftUseLine(Guid Id, Guid IngredientId, Guid? NutrientVers
 {
     public ActualUseNutritionResult? Nutrition { get; init; }
     public DraftNutrientVersion? NutrientVersion { get; init; }
+    public string? IngredientName { get; init; }
 }
 public sealed record DraftDishLine(Guid Id, Guid PlannedRecipeVersionId, Guid ActualRecipeVersionId,
     int ServedPortions, string? SubstitutionReason, IReadOnlyList<DraftUseLine> IngredientUses,

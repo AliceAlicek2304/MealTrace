@@ -8,6 +8,8 @@ type DateTimeInputProps = {
   name?: string
   required?: boolean
   disabled?: boolean
+  validationMode?: 'native' | 'manual'
+  onValidityChange?: (valid: boolean) => void
 }
 
 function formatDateTime(value: string): string {
@@ -42,11 +44,13 @@ function maskDateTime(value: string): string {
   return `${formattedDate} ${formattedTime}`
 }
 
-export function DateTimeInput({ value, defaultValue = '', onChange, name, required = false, disabled = false }: Readonly<DateTimeInputProps>) {
+export function DateTimeInput({ value, defaultValue = '', onChange, name, required = false, disabled = false,
+  validationMode = 'native', onValidityChange }: Readonly<DateTimeInputProps>) {
   const controlled = value !== undefined
   const [internalValue, setInternalValue] = useState(value ?? defaultValue)
   const currentValue = controlled ? value : internalValue
   const [draft, setDraft] = useState(formatDateTime(currentValue))
+  const [inputIsValid, setInputIsValid] = useState(true)
   const textInput = useRef<HTMLInputElement>(null)
   const picker = useRef<HTMLInputElement>(null)
 
@@ -60,16 +64,24 @@ export function DateTimeInput({ value, defaultValue = '', onChange, name, requir
     onChange?.(next)
   }
 
+  function reportValidity(valid: boolean) {
+    setInputIsValid(valid)
+    onValidityChange?.(valid)
+  }
+
   function changeText(raw: string, input: HTMLInputElement) {
     const next = maskDateTime(raw)
     setDraft(next)
     if (!next) {
-      input.setCustomValidity(required ? 'Vui lòng nhập thời điểm theo định dạng dd/mm/yyyy HH:mm.' : '')
+      const valid = !required
+      input.setCustomValidity(validationMode === 'native' && !valid ? 'Vui lòng nhập thời điểm theo định dạng dd/mm/yyyy HH:mm.' : '')
+      reportValidity(valid)
       update('')
       return
     }
     const parsed = parseDateTime(next)
-    input.setCustomValidity(parsed ? '' : 'Nhập thời điểm hợp lệ theo định dạng dd/mm/yyyy HH:mm.')
+    input.setCustomValidity(validationMode === 'native' && !parsed ? 'Nhập thời điểm hợp lệ theo định dạng dd/mm/yyyy HH:mm.' : '')
+    reportValidity(parsed !== null)
     if (parsed) update(parsed)
   }
 
@@ -83,16 +95,22 @@ export function DateTimeInput({ value, defaultValue = '', onChange, name, requir
   return <span className="date-input-control">
     {name && <input type="hidden" name={name} value={currentValue} disabled={disabled} />}
     <input ref={textInput} type="text" inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy HH:mm"
-      pattern="[0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2}" value={draft} required={required} disabled={disabled}
-      aria-label="Thời điểm (dd/mm/yyyy HH:mm)" onChange={event => changeText(event.target.value, event.currentTarget)}
+      pattern="[0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2}" value={draft}
+      required={required && validationMode === 'native'} disabled={disabled}
+      aria-label="Thời điểm (dd/mm/yyyy HH:mm)" aria-invalid={validationMode === 'manual' && !inputIsValid}
+      onChange={event => changeText(event.target.value, event.currentTarget)}
       onBlur={event => {
-        if (event.currentTarget.value && !parseDateTime(event.currentTarget.value)) event.currentTarget.setCustomValidity('Nhập thời điểm hợp lệ theo định dạng dd/mm/yyyy HH:mm.')
+        const valid = event.currentTarget.value ? parseDateTime(event.currentTarget.value) !== null : !required
+        event.currentTarget.setCustomValidity(validationMode === 'native' && !valid
+          ? 'Nhập thời điểm hợp lệ theo định dạng dd/mm/yyyy HH:mm.' : '')
+        reportValidity(valid)
       }} />
     <input ref={picker} className="date-input-native" type="datetime-local" value={currentValue} disabled={disabled}
       tabIndex={-1} aria-hidden="true" onChange={event => {
         const next = event.target.value
         setDraft(formatDateTime(next))
         textInput.current?.setCustomValidity('')
+        reportValidity(!!next || !required)
         update(next)
       }} />
     <button type="button" className="date-input-button" aria-label="Chọn ngày và giờ" title="Chọn ngày và giờ" disabled={disabled} onClick={openPicker}>

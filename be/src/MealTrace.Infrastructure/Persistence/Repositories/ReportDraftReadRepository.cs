@@ -125,7 +125,7 @@ internal sealed class ReportDraftReadRepository(MealTraceDbContext db) : IReport
         }
         if (tx is not null) await tx.CommitAsync(ct);
         return new DraftReadData(data.Classes, data.Days, settlements, data.Servings,
-            sourceMap, chosenNutrientsById);
+            sourceMap, chosenNutrientsById, data.IngredientNames);
     }
 
     internal static DateTimeOffset EffectiveTimeForMealDay(DateOnly mealDate, DateTimeOffset validUtc)
@@ -183,7 +183,12 @@ internal sealed class ReportDraftReadRepository(MealTraceDbContext db) : IReport
             .Select(u => u.NutrientVersionId!.Value).Distinct().ToArray();
         var pins = await db.IngredientVersions.AsNoTracking().Where(v => pinIds.Contains(v.Id))
             .ToDictionaryAsync(v => v.Id, ct);
+        var ingredientIds = servings.SelectMany(s => s.Versions).SelectMany(v => v.Dishes)
+            .SelectMany(d => d.IngredientUses).Select(u => u.IngredientId).Distinct().ToArray();
+        var ingredientNames = await db.Ingredients.AsNoTracking().Where(x => ingredientIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
         if (tx is not null) await tx.CommitAsync(ct);
-        return new(classes, days, settlements, servings, sourceRows.ToDictionary(x => x.SourceEntryVersionId), pins);
+        return new(classes, days, settlements, servings, sourceRows.ToDictionary(x => x.SourceEntryVersionId), pins,
+            ingredientNames);
     }
 }

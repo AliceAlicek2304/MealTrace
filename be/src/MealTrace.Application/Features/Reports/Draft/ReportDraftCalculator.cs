@@ -38,7 +38,8 @@ public static class ReportDraftCalculator
                     issues.Add(new("STALE_PINNED_SETTLEMENT", "Serving retains an earlier settlement; latest settlement is shown separately.", version.Id));
             }
             var dishes = version?.Dishes.OrderBy(x => x.Id)
-                .Select(d => BuildDish(d, data.Sources, includeNutrition ? data.PinnedVersions : null)).ToArray() ?? [];
+                .Select(d => BuildDish(d, data.Sources, includeNutrition ? data.PinnedVersions : null,
+                    data.IngredientNames)).ToArray() ?? [];
             if (version is not null && dishes.Length == 0)
                 issues.Add(new("MISSING_SERVED_DISH", "No actual dishes were recorded for this serving version.", version.Id));
             foreach (var dish in dishes) issues.AddRange(dish.Issues);
@@ -65,19 +66,19 @@ public static class ReportDraftCalculator
         { ClassId = s.ClassId, CutoffAt = s.CutoffAt, SupersedesId = s.SupersedesId, Reason = s.Reason };
 
     private static DraftDishLine BuildDish(MealTrace.Domain.Entities.ServedDish dish, IReadOnlyDictionary<Guid, DraftSource> sources,
-        IReadOnlyDictionary<Guid, IngredientVersion>? pins)
+        IReadOnlyDictionary<Guid, IngredientVersion>? pins, IReadOnlyDictionary<Guid, string>? ingredientNames)
     {
         var issues = new List<DraftIssue>();
         if (dish.IngredientUses.Count == 0)
             issues.Add(new("MISSING_ACTUAL_USE", "No actual ingredient uses were recorded for this dish.", dish.Id));
-        var uses = dish.IngredientUses.OrderBy(x => x.Id).Select(u => BuildUse(u, sources, pins)).ToArray();
+        var uses = dish.IngredientUses.OrderBy(x => x.Id).Select(u => BuildUse(u, sources, pins, ingredientNames)).ToArray();
         foreach (var use in uses) issues.AddRange(use.Issues);
         return new(dish.Id, dish.PlannedRecipeVersionId, dish.ActualRecipeVersionId,
             dish.ServedPortions, dish.SubstitutionReason, uses, issues);
     }
 
     private static DraftUseLine BuildUse(MealTrace.Domain.Entities.IngredientUse use, IReadOnlyDictionary<Guid, DraftSource> sources,
-        IReadOnlyDictionary<Guid, IngredientVersion>? pins)
+        IReadOnlyDictionary<Guid, IngredientVersion>? pins, IReadOnlyDictionary<Guid, string>? ingredientNames)
     {
         var issues = new List<DraftIssue>();
         var family = Normalize(use.Quantity, use.Unit);
@@ -116,6 +117,8 @@ public static class ReportDraftCalculator
         return new DraftUseLine(use.Id, use.IngredientId, use.NutrientVersionId, use.Quantity, use.Unit, use.WeightBasis,
             allocations, use.MissingQuantity, use.MissingReason, status, nutrition?.Status ?? "UNCALCULATED", issues)
         { Nutrition = nutrition,
+            IngredientName = ingredientNames is not null && ingredientNames.TryGetValue(use.IngredientId, out var ingredientName)
+                ? ingredientName : null,
             NutrientVersion = use.NutrientVersionId is { } id && pins is not null && pins.TryGetValue(id, out var version)
                 ? new DraftNutrientVersion(version.Id, version.Version, version.IngredientId,
                     version.EffectiveFrom, version.EffectiveTo, version.RecordedAt,

@@ -128,8 +128,15 @@ const incompleteMessages: Record<string, string> = {
   REPORT_SOURCE_INCOMPLETE: 'Báo cáo thiếu dữ liệu nguồn. Kiểm tra phiếu nguồn trước khi phê duyệt.',
   REPORT_NUTRITION_INCOMPLETE: 'Báo cáo thiếu dữ liệu dinh dưỡng. Kiểm tra dữ liệu nguyên liệu trước khi phê duyệt.',
   HISTORICAL_INPUTS_INCOMPLETE: 'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.',
+  HISTORICAL_NUTRIENT_PIN_MISSING: 'Bản phục vụ chưa lưu phiên bản dinh dưỡng đã dùng. Kiểm tra dữ liệu phiên bản của nguyên liệu trong bản phục vụ.',
+  HISTORICAL_NUTRIENT_UNAVAILABLE: 'Ít nhất một nguyên liệu không có phiên bản dinh dưỡng áp dụng tại ngày bữa ăn và đã được ghi nhận trước mốc “Dữ liệu biết đến”. Kiểm tra lịch sử phiên bản, ngày hiệu lực và thời điểm ghi nhận.',
   HISTORICAL_MEAL_SCOPE_UNAVAILABLE: 'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.',
   HISTORICAL_SETTLEMENT_STALE: 'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.',
+  HISTORICAL_SOURCE_UNAVAILABLE: 'Không tìm thấy phiên bản phiếu nguồn cần thiết tại mốc dữ liệu đã chọn. Kiểm tra lịch sử phiếu nguồn.',
+  HISTORICAL_SOURCE_NOT_VALID_AT: 'Phiếu nguồn chưa có hiệu lực vào ngày bữa ăn. Kiểm tra ngày tham chiếu của phiếu nguồn.',
+  HISTORICAL_SOURCE_LINEAGE_UNAVAILABLE: 'Thiếu mắt xích lịch sử của phiếu nguồn. Kiểm tra các phiên bản trước và sau của phiếu.',
+  HISTORICAL_SUPPLIER_UNAVAILABLE: 'Không tìm thấy phiên bản nhà cung cấp liên quan tại mốc dữ liệu đã chọn. Kiểm tra lịch sử nhà cung cấp.',
+  HISTORICAL_SUPPLIER_LINEAGE_UNAVAILABLE: 'Thiếu mắt xích lịch sử của nhà cung cấp. Kiểm tra các phiên bản trước và sau của nhà cung cấp.',
 }
 
 function reportErrorCode(error: unknown) {
@@ -141,7 +148,10 @@ function reportConflictMessage(code: string | undefined) {
 }
 
 function reportIncompleteMessage(code: string | undefined) {
-  return incompleteMessages[code ?? ''] ?? 'Thiếu dữ liệu cần thiết cho thao tác này. Kiểm tra các mục chưa đầy đủ.'
+  if (code && incompleteMessages[code]) return incompleteMessages[code]
+  return code
+    ? `Thiếu dữ liệu lịch sử (mã ${code}). Kiểm tra dữ liệu nguồn và phiên bản có hiệu lực tại các mốc đã chọn.`
+    : 'Thiếu dữ liệu cần thiết cho thao tác này. Kiểm tra các mục chưa đầy đủ.'
 }
 
 function reportBadRequestMessage(code: string | undefined) {
