@@ -280,13 +280,17 @@ public sealed class MenuService(
             var publishedVersion = versions.OrderByDescending(v => v.Version).FirstOrDefault(v => IsPublished(transitions, v.Id));
             if (publishedVersion is null || row.MealDay.IsCancelled) continue;
 
-            var snapshot = (await repository.ListSnapshotsAsync([publishedVersion.Id], ct)).Single();
-            var frozen = KitchenJson.Deserialize<MenuNutritionPayload>(snapshot.PayloadJson);
+            // A published menu may be missing its immutable nutrition snapshot. Keep
+            // its dishes visible instead of failing the parent's whole menu list; never
+            // recompute frozen nutrition on read.
+            var snapshot = (await repository.ListSnapshotsAsync([publishedVersion.Id], ct)).SingleOrDefault();
+            var frozen = snapshot is null ? null : KitchenJson.Deserialize<MenuNutritionPayload>(snapshot.PayloadJson);
             var dishes = (await BuildVersionViewsAsync([publishedVersion], ct)).Single().Dishes;
 
             items.Add(new ParentMenuItem(
                 row.MealDay.Id, row.MealDay.Date, row.MealDay.MealType, publishedVersion.Id, MenuStates.Published, dishes,
-                frozen.Total, snapshot.Id, frozen.ReferenceVersionIds, snapshot.AgeComparisonStatus, snapshot.AgeGroup));
+                frozen?.Total, snapshot?.Id, frozen?.ReferenceVersionIds ?? [],
+                snapshot?.AgeComparisonStatus ?? "snapshot_missing", snapshot?.AgeGroup));
         }
 
         return new ParentMenuResponse(items.OrderBy(i => i.Date).ThenBy(i => i.MealType, StringComparer.Ordinal).ToList(), items.Count);
