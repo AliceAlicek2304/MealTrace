@@ -67,11 +67,21 @@ describe('WF-06 report helpers', () => {
   })
 
   it.each([
+    ['REPORT_SOURCE_INCOMPLETE', 'Báo cáo chưa đủ dữ liệu để phê duyệt. Kiểm tra các mục cảnh báo bên trên (chốt suất, bản ghi phục vụ thực tế hoặc phân bổ phiếu nguồn).'],
+    ['REPORT_NUTRITION_INCOMPLETE', 'Báo cáo thiếu dữ liệu dinh dưỡng. Kiểm tra phiên bản dinh dưỡng của nguyên liệu trong bản phục vụ trước khi phê duyệt.'],
     ['HISTORICAL_INPUTS_INCOMPLETE', 'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.'],
     ['HISTORICAL_MEAL_SCOPE_UNAVAILABLE', 'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.'],
     ['HISTORICAL_SETTLEMENT_STALE', 'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.'],
   ])('explains historical recompute error %s', (code, message) => {
     expect(reportError(failure(422, code))).toBe(message)
+  })
+
+  it('includes server detail in 422 incomplete error messages when provided', () => {
+    const error = failure(422, 'REPORT_SOURCE_INCOMPLETE')
+    error.response!.data = { code: 'REPORT_SOURCE_INCOMPLETE', detail: 'Thiếu chốt suất ngày 19/11/2026' }
+    expect(reportError(error)).toBe(
+      'Báo cáo chưa đủ dữ liệu để phê duyệt. Kiểm tra các mục cảnh báo bên trên (chốt suất, bản ghi phục vụ thực tế hoặc phân bổ phiếu nguồn). (Thiếu chốt suất ngày 19/11/2026)',
+    )
   })
 })
 
@@ -144,7 +154,7 @@ describe('WF-06', () => {
     await dialog.findByText('Thao tác trên phiên bản 2.')
     expect(post).toHaveBeenNthCalledWith(1, `${adminDetail}/approve`, { expectedVersion: 1, inputsHash: 'hash-1', reason: 'Đã đối chiếu' })
     fireEvent.click(dialog.getByRole('button', { name: 'Phê duyệt' }))
-    await dialog.findByText(/Báo cáo thiếu dữ liệu nguồn/)
+    await dialog.findByText(/Báo cáo chưa đủ dữ liệu để phê duyệt/)
     expect(post).toHaveBeenNthCalledWith(2, `${adminDetail}/approve`, { expectedVersion: 2, inputsHash: 'hash-2', reason: 'Đã đối chiếu' })
     expect(get.mock.calls.filter(([path]) => path === adminDetail).length).toBeGreaterThanOrEqual(2)
     expect(screen.getByRole('heading', { name: 'Bản nháp · Phiên bản 2' })).toBeTruthy()

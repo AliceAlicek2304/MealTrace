@@ -75,7 +75,7 @@ td small { color: #8c9a90; margin-top: 4px; font-size: 11px; }
 .scope-cell span { display: block; margin: 3px 0; }
 .status { display: inline-block; border-radius: 20px; padding: 6px 9px; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .status.active { color: #25704a; background: #e4f4e9; }
-.status.suspended { color: #8b5b39; background: #f5eadf; }
+.status.suspended { color: #9f1239; background: #fff1f2; }
 .icon-button { border: 0; background: transparent; color: #3d7b55; padding: 8px; border-radius: 8px; }
 .icon-button:hover { background: #eaf3eb; }
 .form-panel { margin-bottom: 25px; }

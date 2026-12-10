@@ -363,42 +363,133 @@ public sealed class MonthlyReportReviewBlockersTests
             "monthly-sum-away-from-zero-v1");
         var csv = Encoding.UTF8.GetString(bytes);
 
-        Assert.Contains("\"servingVersionId\"", csv);
-        Assert.Contains("\"pinnedSettlementId\"", csv);
-        Assert.Contains("\"latestSettlementId\"", csv);
-        Assert.Contains("\"nutrientVersionId\"", csv);
-        Assert.Contains("\"weightBasis\"", csv);
-        Assert.Contains("\"referenceDate\"", csv);
-        Assert.Contains("\"lotRef\"", csv);
-        Assert.Contains("\"reason\"", csv);
-        Assert.Contains("\"validAt\"", csv);
-        Assert.Contains("\"knownAt\"", csv);
-        Assert.Contains("\"NUTRIENT_DELTA\"", csv);
-        Assert.Contains("\"INPUT_DIFFERENCE\"", csv);
-        Assert.Contains("\"Audit comparison reason\"", csv);
-        Assert.Contains(Id(32).ToString(), csv);
-        Assert.Contains(Id(21).ToString(), csv);
+        Assert.Contains("\"Loại dòng\"", csv);
+        Assert.Contains("\"Kỳ báo cáo\"", csv);
+        Assert.Contains("\"Ngày ăn\"", csv);
+        Assert.Contains("\"Lớp\"", csv);
+        Assert.Contains("\"Bữa ăn\"", csv);
+        Assert.Contains("\"Nguyên liệu / Chỉ tiêu\"", csv);
+        Assert.Contains("\"Số lượng\"", csv);
+        Assert.Contains("\"Đơn vị\"", csv);
+        Assert.Contains("\"Nhà cung cấp\"", csv);
+        Assert.Contains("\"Ngày phiếu nguồn\"", csv);
+        Assert.Contains("\"Số lô / Chứng từ\"", csv);
+        Assert.Contains("\"Kcal\"", csv);
+        Assert.Contains("\"Đạm (g)\"", csv);
+        Assert.Contains("\"Béo (g)\"", csv);
+        Assert.Contains("\"Carb (g)\"", csv);
+        Assert.Contains("\"Trạng thái / Ghi chú\"", csv);
+        Assert.Contains("\"Mã kiểm tra (SHA-256)\"", csv);
+        Assert.Contains("\"Tổng hợp\"", csv);
+        Assert.Contains("\"Bữa ăn\"", csv);
+        Assert.Contains("\"Dinh dưỡng\"", csv);
+        Assert.Contains("\"Truy xuất nguồn\"", csv);
+        Assert.Contains("\"Chênh lệch\"", csv);
+        Assert.Contains("RECOMPUTED", csv);
+        Assert.Contains("Audit comparison reason", csv);
         Assert.Contains(Id(91).ToString(), csv);
-        Assert.Contains("\"gross\"", csv);
-        Assert.Contains("\"L1\"", csv);
-        Assert.Contains("\"2026-12-01\"", csv);
+        Assert.Contains("khối lượng thô", csv);
+        Assert.Contains("Lô: L1", csv);
+        Assert.Contains("01/12/2026", csv);
         Assert.Contains(",1200,\"g\"", csv);
-        var lines = csv.TrimStart('\uFEFF').Split('\n');
-        var headers = lines[0].TrimEnd('\r').Split(',').Select(x => x.Trim('"')).ToArray();
-        var nutrientInput = lines.Single(x => x.Contains("\"NUTRIENT_INPUT\"", StringComparison.Ordinal) &&
-            x.Contains(Id(91).ToString(), StringComparison.Ordinal)).TrimEnd('\r').Split(',');
-        string Field(string name) => nutrientInput[Array.IndexOf(headers, name)].Trim('"');
-        Assert.Equal("1200", Field("quantity"));
-        Assert.Equal("g", Field("unit"));
-        Assert.Equal("gross", Field("weightBasis"));
-        Assert.Equal("100", Field("kcalPer100G"));
-        Assert.Equal("10", Field("proteinPer100G"));
-        Assert.Equal("5", Field("fatPer100G"));
-        Assert.Equal("2", Field("carbPer100G"));
-        Assert.Equal("1", Field("edibleFraction"));
-        Assert.Equal("1200", Field("kcal"));
-        Assert.Equal(v2.AlgorithmVersion, Field("algorithmVersion"));
-        Assert.Equal("monthly-sum-away-from-zero-v1", Field("roundingVersion"));
+        Assert.Contains(v2.AlgorithmVersion, csv);
+        Assert.Contains("monthly-sum-away-from-zero-v1", csv);
+
+        var lines = csv.TrimStart('\uFEFF').Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var headers = lines[0].TrimEnd('\r').Split(',');
+        Assert.Equal(17, headers.Length);
+        Assert.All(lines, line => Assert.Equal(17, SplitCsvLine(line.TrimEnd('\r')).Length));
+        var nutrientInput = SplitCsvLine(lines.Single(x => x.StartsWith("\"Dinh dưỡng\",", StringComparison.Ordinal) &&
+            x.Contains(Id(91).ToString(), StringComparison.Ordinal)).TrimEnd('\r'));
+        string Field(string name) => nutrientInput[Array.IndexOf(headers.Select(x => x.Trim('"')).ToArray(), name)];
+        Assert.Equal("1200", Field("Số lượng"));
+        Assert.Equal("g", Field("Đơn vị"));
+        Assert.Equal("1200", Field("Kcal"));
+        Assert.Equal("120", Field("Đạm (g)"));
+        Assert.Equal("60", Field("Béo (g)"));
+        Assert.Equal("24", Field("Carb (g)"));
+        Assert.Contains("100 kcal", Field("Trạng thái / Ghi chú"));
+        Assert.Contains("10g đạm", Field("Trạng thái / Ghi chú"));
+        Assert.Contains("5g béo", Field("Trạng thái / Ghi chú"));
+        Assert.Contains("2g carb", Field("Trạng thái / Ghi chú"));
+        Assert.Equal(new string('c', 64), Field("Mã kiểm tra (SHA-256)"));
+    }
+
+    [Fact]
+    public void PdfExport_WordWrapAndSection2PageBreak_SucceedsWithNfcAndLotCode()
+    {
+        var payload = BuildPayload(Id(31), Id(20), servedPortions: 10, useQuantity: 1000m, useUnit: "g",
+            alloc1Qty: 600m, alloc2Qty: 400m, nutrientVersionId: Id(91), reverseOrder: false);
+        var meal = payload.Projection.Meals.Single();
+        var nfdIngredient = "Ga\u0323o ta\u0301m tho\u031bm Ha\u0309i Ha\u0323u"; // NFD Vietnamese
+        var multiDish = meal with
+        {
+            Serving = meal.Serving! with
+            {
+                Dishes = Enumerable.Range(0, 6).Select(i => meal.Serving.Dishes[0] with
+                {
+                    ServedPortions = 10 + i,
+                    IngredientUses = meal.Serving.Dishes[0].IngredientUses.Select(u => u with
+                    {
+                        IngredientName = nfdIngredient,
+                        Allocations = u.Allocations.Select(a => a with
+                        {
+                            Source = a.Source is null ? null : a.Source with
+                            {
+                                SupplierName = "Hợp tác xã Nông sản Sạch Đồng Bằng Sông Hồng",
+                                LotRef = "LO-20261209-01",
+                                DeliveryRef = "XK-20261209-0012"
+                            }
+                        }).ToArray()
+                    }).ToArray()
+                }).ToArray()
+            }
+        };
+        var sample = payload with { Projection = payload.Projection with { Meals = [multiDish] } };
+        var pdf = MonthlyReportPdfExport.Write("AS_APPROVED", new string('a', 64),
+            "admin-id", new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.FromHours(7)),
+            sample, "Đã kiểm tra đầy đủ", approvedHash: new string('a', 64),
+            roundingVersion: "monthly-sum-away-from-zero-v1",
+            classNames: new Dictionary<Guid, string> { [Id(1)] = "Mầm 1" });
+
+        Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(pdf[..5]));
+        using var stream = new MemoryStream(pdf);
+        using var parsed = PdfSharp.Pdf.IO.PdfReader.Open(stream, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        Assert.True(parsed.PageCount > 1);
+    }
+
+    private static string[] SplitCsvLine(string line)
+    {
+        var cells = new List<string>();
+        var current = new StringBuilder();
+        var inQuotes = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (ch == '"')
+            {
+                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                {
+                    current.Append('"');
+                    i++;
+                }
+                else
+                {
+                    inQuotes = !inQuotes;
+                }
+            }
+            else if (ch == ',' && !inQuotes)
+            {
+                cells.Add(current.ToString());
+                current.Clear();
+            }
+            else
+            {
+                current.Append(ch);
+            }
+        }
+        cells.Add(current.ToString());
+        return [.. cells];
     }
 
     [Fact]

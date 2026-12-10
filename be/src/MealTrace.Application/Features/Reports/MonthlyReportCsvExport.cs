@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using MealTrace.Application.Features.Reports.Draft;
 using Cell = MealTrace.Application.Features.Reports.ReportCsvWriter.Cell;
 
@@ -11,101 +12,199 @@ public static class MonthlyReportCsvExport
         string? approvedBy = null, DateTimeOffset? approvedAt = null,
         string? approvedHash = null, string? reason = null,
         DateTimeOffset? validAt = null, DateTimeOffset? knownAt = null,
-        MonthlyReportComparison? comparison = null, string? roundingVersion = null)
+        MonthlyReportComparison? comparison = null, string? roundingVersion = null,
+        IReadOnlyDictionary<Guid, string>? ingredientNames = null,
+        IReadOnlyDictionary<Guid, string>? classNames = null)
     {
         var scope = payload.Projection.Scope;
-        var headers = new[] { "view", "kind", "periodStart", "periodEnd", "classId", "mealType",
-            "mealDate", "servingVersionId", "pinnedSettlementId", "latestSettlementId",
-            "ingredientUseId", "nutrientVersionId", "weightBasis", "sourceVersionId",
-            "supplierRevisionId", "supplierName", "referenceDate", "lotRef", "sourceReason",
-            "quantity", "unit", "kcal", "proteinG", "fatG", "carbG",
-            "kcalPer100G", "proteinPer100G", "fatPer100G", "carbPer100G",
-            "edibleFraction", "gramsPerMl", "grossGrams", "densityApplied", "edibleGrams",
-            "algorithmVersion", "roundingVersion",
-            "actor", "eventAt", "hash", "referenceStatus", "approvedBy", "approvedAt", "approvedHash",
-            "reason", "validAt", "knownAt", "comparisonKind", "approvedValue", "recomputedValue", "delta" };
+        var period = $"{scope.PeriodStart:dd/MM/yyyy} - {scope.PeriodEnd:dd/MM/yyyy}";
+        var headers = new[]
+        {
+            "Loại dòng", "Kỳ báo cáo", "Ngày ăn", "Lớp", "Bữa ăn",
+            "Nguyên liệu / Chỉ tiêu", "Số lượng", "Đơn vị", "Nhà cung cấp",
+            "Ngày phiếu nguồn", "Số lô / Chứng từ", "Kcal", "Đạm (g)",
+            "Béo (g)", "Carb (g)", "Trạng thái / Ghi chú", "Mã kiểm tra (SHA-256)"
+        };
+
+        static string Nfc(string? value) => string.IsNullOrEmpty(value) ? string.Empty : value.Normalize(NormalizationForm.FormC);
+        static string MealName(string value) => value switch
+        {
+            "Breakfast" => "Bữa sáng",
+            "Lunch" => "Bữa trưa",
+            "Snack" or "AfternoonSnack" => "Bữa phụ",
+            _ => value
+        };
+        static string ViewName(string value) => value switch
+        {
+            "AS_APPROVED" => "Bản đã duyệt (AS_APPROVED)",
+            "RECOMPUTED" => "Bản tính lại (RECOMPUTED)",
+            _ => value
+        };
+        static string StatusName(string value) => value switch
+        {
+            "COMPLETE" => "Đầy đủ",
+            "INCOMPLETE" => "Thiếu dữ liệu",
+            _ => value
+        };
+        static string WeightBasisName(string value) => value switch
+        {
+            "gross" => "khối lượng thô",
+            "edible" => "khối lượng ăn được",
+            _ => value
+        };
+        static string NutrientName(string value) => value switch
+        {
+            "kcal" => "Năng lượng (kcal)",
+            "proteinG" => "Đạm (g)",
+            "fatG" => "Chất béo (g)",
+            "carbG" => "Carbohydrate (g)",
+            _ => value
+        };
+        static string FormatDateTime(DateTimeOffset value) =>
+            value.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm 'UTC+7'", CultureInfo.InvariantCulture);
+
+        string ClassLabel(Guid classId) =>
+            classNames is not null && classNames.TryGetValue(classId, out var name) && !string.IsNullOrWhiteSpace(name)
+                ? name : classId.ToString();
+
+        string IngredientLabel(DraftUseLine use) =>
+            !string.IsNullOrWhiteSpace(use.IngredientName)
+                ? use.IngredientName!
+                : ingredientNames is not null && ingredientNames.TryGetValue(use.IngredientId, out var name) && !string.IsNullOrWhiteSpace(name)
+                    ? name : use.IngredientId.ToString();
+
         var rows = new List<IReadOnlyList<Cell>>();
-        Cell[] Row(string kind, string? classId = null, string? mealType = null, string? mealDate = null,
-            string? servingVersionId = null, string? pinnedSettlementId = null, string? latestSettlementId = null,
-            string? useId = null, string? nutrientVersionId = null, string? weightBasis = null,
-            string? sourceId = null, string? supplierId = null, string? supplierName = null,
-            string? referenceDate = null, string? lotRef = null, string? sourceReason = null,
-            decimal? quantity = null, string? unit = null, decimal? kcal = null, decimal? protein = null,
-            decimal? fat = null, decimal? carb = null, string? comparisonKind = null,
-            string? approvedValue = null, string? recomputedValue = null, decimal? delta = null,
-            ActualUseNutritionResult? nutrition = null) =>
+        Cell[] Row(string rowType, string? mealDate = null, string? classLabel = null, string? mealType = null,
+            string? item = null, decimal? quantity = null, string? unit = null, string? supplier = null,
+            string? refDate = null, string? lotOrDoc = null, decimal? kcal = null, decimal? protein = null,
+            decimal? fat = null, decimal? carb = null, string? note = null) =>
         [
-            Cell.Text(view), Cell.Text(kind), Cell.Text(scope.PeriodStart.ToString("yyyy-MM-dd")),
-            Cell.Text(scope.PeriodEnd.ToString("yyyy-MM-dd")), Cell.Text(classId), Cell.Text(mealType),
-            Cell.Text(mealDate), Cell.Text(servingVersionId), Cell.Text(pinnedSettlementId),
-            Cell.Text(latestSettlementId), Cell.Text(useId), Cell.Text(nutrientVersionId),
-            Cell.Text(weightBasis), Cell.Text(sourceId), Cell.Text(supplierId),
-            Cell.Text(supplierName), Cell.Text(referenceDate), Cell.Text(lotRef),
-            Cell.Text(sourceReason), Cell.Number(quantity), Cell.Text(unit),
-            Cell.Number(kcal), Cell.Number(protein), Cell.Number(fat), Cell.Number(carb),
-            Cell.Number(nutrition?.KcalPer100G), Cell.Number(nutrition?.ProteinPer100G),
-            Cell.Number(nutrition?.FatPer100G), Cell.Number(nutrition?.CarbPer100G),
-            Cell.Number(nutrition?.EdibleFraction), Cell.Number(nutrition?.GramsPerMl),
-            Cell.Number(nutrition?.GrossGrams), Cell.Number(nutrition?.DensityApplied),
-            Cell.Number(nutrition?.EdibleGrams), Cell.Text(payload.AlgorithmVersion),
-            Cell.Text(roundingVersion),
-            Cell.Text(actor), Cell.Text(eventAt.ToUniversalTime().ToString("O")), Cell.Text(hash),
-            Cell.Text(referenceStatus), Cell.Text(approvedBy),
-            Cell.Text(approvedAt?.ToUniversalTime().ToString("O")), Cell.Text(approvedHash),
-            Cell.Text(reason), Cell.Text(validAt?.ToUniversalTime().ToString("O")),
-            Cell.Text(knownAt?.ToUniversalTime().ToString("O")), Cell.Text(comparisonKind),
-            Cell.Text(approvedValue), Cell.Text(recomputedValue), Cell.Number(delta)
+            Cell.Text(Nfc(rowType)),
+            Cell.Text(Nfc(period)),
+            Cell.Text(Nfc(mealDate)),
+            Cell.Text(Nfc(classLabel)),
+            Cell.Text(Nfc(mealType)),
+            Cell.Text(Nfc(item)),
+            Cell.Number(quantity),
+            Cell.Text(Nfc(unit)),
+            Cell.Text(Nfc(supplier)),
+            Cell.Text(Nfc(refDate)),
+            Cell.Text(Nfc(lotOrDoc)),
+            Cell.Number(kcal),
+            Cell.Number(protein),
+            Cell.Number(fat),
+            Cell.Number(carb),
+            Cell.Text(Nfc(note)),
+            Cell.Text(Nfc(hash))
         ];
-        rows.Add(Row("TOTAL", kcal: payload.Totals.Kcal.RoundedTotalIfKnown,
+
+        var auditParts = new List<string>
+        {
+            $"Trạng thái: {StatusName(payload.CompletenessStatus)}",
+            $"Thuật toán: {payload.AlgorithmVersion}",
+            $"Làm tròn: {roundingVersion ?? "Chưa có"}",
+            $"{(view == "AS_APPROVED" ? "Người duyệt" : "Người tính lại")}: {actor} ({FormatDateTime(eventAt)})"
+        };
+        if (view == "RECOMPUTED" && (!string.IsNullOrWhiteSpace(approvedBy) || approvedAt is not null))
+            auditParts.Add($"Duyệt gốc: {approvedBy ?? "Chưa có"}{(approvedAt is { } a ? $" ({FormatDateTime(a)})" : "")}");
+        if (!string.IsNullOrWhiteSpace(approvedHash)) auditParts.Add($"Mã duyệt gốc: {approvedHash}");
+        if (!string.IsNullOrWhiteSpace(reason)) auditParts.Add($"Lý do: {reason}");
+        if (validAt is not null || knownAt is not null)
+            auditParts.Add($"Hiệu lực: {(validAt is { } v ? FormatDateTime(v) : "Chưa có")} | Ghi nhận đến: {(knownAt is { } k ? FormatDateTime(k) : "Chưa có")}");
+        if (!string.IsNullOrWhiteSpace(referenceStatus)) auditParts.Add($"Tham chiếu: {referenceStatus}");
+
+        var totalPortions = payload.Totals.SettledPortions ?? payload.Totals.ServedDishPortions;
+        rows.Add(Row("Tổng hợp",
+            item: ViewName(view),
+            quantity: totalPortions,
+            unit: totalPortions is not null ? "suất" : null,
+            kcal: payload.Totals.Kcal.RoundedTotalIfKnown,
             protein: payload.Totals.ProteinG.RoundedTotalIfKnown,
             fat: payload.Totals.FatG.RoundedTotalIfKnown,
-            carb: payload.Totals.CarbG.RoundedTotalIfKnown));
+            carb: payload.Totals.CarbG.RoundedTotalIfKnown,
+            note: string.Join(" | ", auditParts)));
+
         foreach (var meal in payload.Projection.Meals)
         {
-            var servingId = meal.Serving?.Id.ToString();
-            var pinnedSettlementId = meal.PinnedSettlement?.Id.ToString();
-            var latestSettlementId = meal.LatestSettlement?.Id.ToString();
-            rows.Add(Row("MEAL", meal.ClassId.ToString(), meal.MealType,
-                meal.Date.ToString("yyyy-MM-dd"), servingId, pinnedSettlementId, latestSettlementId));
+            var mealDate = meal.Date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+            var classLabel = ClassLabel(meal.ClassId);
+            var mealLabel = MealName(meal.MealType);
+            var dishPortions = meal.Serving is null ? (decimal?)null : meal.Serving.Dishes.Sum(d => d.ServedPortions);
+            rows.Add(Row("Bữa ăn",
+                mealDate: mealDate,
+                classLabel: classLabel,
+                mealType: mealLabel,
+                item: $"Suất đã chốt v{meal.PinnedSettlement?.Version.ToString() ?? "—"} · Hồ sơ phục vụ v{meal.Serving?.Version.ToString() ?? "—"}",
+                quantity: dishPortions,
+                unit: dishPortions is not null ? "suất" : null,
+                note: meal.Serving is null ? "Chưa ghi nhận hồ sơ phục vụ" : $"Số món: {meal.Serving.Dishes.Count}"));
+
             foreach (var use in meal.Serving?.Dishes.SelectMany(x => x.IngredientUses) ?? [])
             {
-                rows.Add(Row("NUTRIENT_INPUT", meal.ClassId.ToString(), meal.MealType,
-                    meal.Date.ToString("yyyy-MM-dd"), servingId, pinnedSettlementId, latestSettlementId,
-                    use.Id.ToString(), use.NutrientVersionId?.ToString(), use.WeightBasis,
-                    quantity: use.Quantity, unit: use.Unit,
-                    kcal: use.Nutrition?.Kcal, protein: use.Nutrition?.ProteinG,
-                    fat: use.Nutrition?.FatG, carb: use.Nutrition?.CarbG,
-                    nutrition: use.Nutrition));
+                var ingredientLabel = IngredientLabel(use);
+                var noteParts = new List<string> { $"Cơ sở: {WeightBasisName(use.WeightBasis)}" };
+                if (use.Nutrition is { } nutrition)
+                {
+                    noteParts.Add($"/100g: {nutrition.KcalPer100G?.ToString("0.##", CultureInfo.InvariantCulture) ?? "—"} kcal, " +
+                        $"{nutrition.ProteinPer100G?.ToString("0.##", CultureInfo.InvariantCulture) ?? "—"}g đạm, " +
+                        $"{nutrition.FatPer100G?.ToString("0.##", CultureInfo.InvariantCulture) ?? "—"}g béo, " +
+                        $"{nutrition.CarbPer100G?.ToString("0.##", CultureInfo.InvariantCulture) ?? "—"}g carb");
+                    noteParts.Add($"Hệ số ăn được: {nutrition.EdibleFraction?.ToString("0.##", CultureInfo.InvariantCulture) ?? "—"}");
+                }
+                if (use.MissingQuantity is > 0)
+                    noteParts.Add($"Thiếu {use.MissingQuantity.Value.ToString("0.##", CultureInfo.InvariantCulture)} {use.Unit}" +
+                        (string.IsNullOrWhiteSpace(use.MissingReason) ? "" : $" ({use.MissingReason})"));
+
+                rows.Add(Row("Dinh dưỡng",
+                    mealDate: mealDate,
+                    classLabel: classLabel,
+                    mealType: mealLabel,
+                    item: ingredientLabel,
+                    quantity: use.Quantity,
+                    unit: use.Unit,
+                    lotOrDoc: use.NutrientVersionId?.ToString(),
+                    kcal: use.Nutrition?.Kcal,
+                    protein: use.Nutrition?.ProteinG,
+                    fat: use.Nutrition?.FatG,
+                    carb: use.Nutrition?.CarbG,
+                    note: string.Join(" | ", noteParts)));
+
                 foreach (var allocation in use.Allocations)
-                    rows.Add(Row("SOURCE_TRACE", meal.ClassId.ToString(), meal.MealType,
-                        meal.Date.ToString("yyyy-MM-dd"), servingId, pinnedSettlementId, latestSettlementId,
-                        use.Id.ToString(), use.NutrientVersionId?.ToString(), use.WeightBasis,
-                        allocation.SourceEntryVersionId.ToString(),
-                        allocation.Source?.SupplierRevisionId.ToString(),
-                        allocation.Source?.SupplierName,
-                        allocation.Source?.ReferenceDate.ToString("yyyy-MM-dd"),
-                        allocation.Source?.LotRef,
-                        allocation.Source?.SourceReason,
-                        allocation.Quantity, allocation.Unit));
+                {
+                    var lotDoc = $"Lô: {allocation.Source?.LotRef ?? "Chưa ghi"}; Chứng từ: {allocation.Source?.DeliveryRef ?? "Chưa ghi"}";
+                    rows.Add(Row("Truy xuất nguồn",
+                        mealDate: mealDate,
+                        classLabel: classLabel,
+                        mealType: mealLabel,
+                        item: ingredientLabel,
+                        quantity: allocation.Quantity,
+                        unit: allocation.Unit,
+                        supplier: allocation.Source?.SupplierName ?? "Chưa rõ",
+                        refDate: allocation.Source?.ReferenceDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                        lotOrDoc: lotDoc,
+                        note: allocation.Source?.SourceReason));
+                }
             }
         }
+
         if (view == "RECOMPUTED" && comparison is not null)
         {
             foreach (var delta in comparison.NutrientDeltas)
-                rows.Add(Row("NUTRIENT_DELTA",
-                    comparisonKind: delta.Nutrient,
-                    approvedValue: delta.Approved.ToString(CultureInfo.InvariantCulture),
-                    recomputedValue: delta.Recomputed.ToString(CultureInfo.InvariantCulture),
-                    delta: delta.Delta));
+                rows.Add(Row("Chênh lệch",
+                    item: NutrientName(delta.Nutrient),
+                    quantity: delta.Delta,
+                    note: $"Đã duyệt: {delta.Approved.ToString(CultureInfo.InvariantCulture)} | " +
+                        $"Tính lại: {delta.Recomputed.ToString(CultureInfo.InvariantCulture)} | " +
+                        $"Chênh lệch: {delta.Delta.ToString(CultureInfo.InvariantCulture)}"));
             foreach (var diff in comparison.InputDifferences)
-                rows.Add(Row("INPUT_DIFFERENCE",
-                    classId: diff.ClassId?.ToString(),
-                    useId: diff.InputId.ToString(),
-                    sourceReason: diff.Reason,
-                    comparisonKind: diff.Kind,
-                    approvedValue: diff.ApprovedValue,
-                    recomputedValue: diff.RecomputedValue));
+                rows.Add(Row("Chênh lệch",
+                    classLabel: diff.ClassId is { } cid ? ClassLabel(cid) : null,
+                    item: diff.Kind,
+                    note: $"Đã duyệt: {diff.ApprovedValue ?? "Chưa có"} | " +
+                        $"Tính lại: {diff.RecomputedValue ?? "Chưa có"}" +
+                        (string.IsNullOrWhiteSpace(diff.Reason) ? "" : $" | Lý do: {diff.Reason}")));
         }
+
         return ReportCsvWriter.WriteUtf8(headers, rows);
     }
 }

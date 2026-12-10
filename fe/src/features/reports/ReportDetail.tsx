@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { FileDown, FileSpreadsheet, Link2, Loader2, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { QueryState } from '../../components/QueryState'
 import { DateTimeInput } from '../../components/DateTimeInput'
@@ -179,7 +180,7 @@ function FrozenViews({ id, isAdmin, artifact, names, onArtifact }: Readonly<{
 
 function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact: string; names: ClassNames }>) {
   const [traceOpen, setTraceOpen] = useState(false)
-  const [download, setDownload] = useState('')
+  const [download, setDownload] = useState<'' | 'csv' | 'pdf'>('')
   const trace = useQuery({
     queryKey: ['monthly-reports', 'trace', id, artifact], queryFn: ({ signal }) => reports.trace(id, artifact, signal),
     enabled: traceOpen,
@@ -196,7 +197,10 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
   async function exportFile(format: 'csv' | 'pdf') {
     if (download) return
     setDownload(format)
-    try { await reports.download(id, format, artifact) }
+    try {
+      await reports.download(id, format, artifact)
+      toast.success(format === 'pdf' ? 'Đã tải xuống báo cáo PDF.' : 'Đã tải xuống báo cáo CSV.')
+    }
     catch (error_) { toast.error(reportError(error_, 'Chưa có bản xuất tương ứng với báo cáo này.')) }
     finally { setDownload('') }
   }
@@ -210,10 +214,22 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
   }
   return <>
     <div className="report-actions report-actions-export">
-      <button type="button" className="button secondary" onClick={() => setTraceOpen(true)}>Truy nguồn</button>
-      <button type="button" className="button secondary" disabled={!!download} onClick={() => void exportFile('csv')}>Xuất CSV</button>
-      <button type="button" className="button secondary" disabled={!!download} onClick={() => void exportFile('pdf')}>Xuất PDF</button>
-      <button type="button" className="button secondary" onClick={() => void copyLink()}>Sao chép liên kết</button>
+      <button type="button" className="button secondary" onClick={() => setTraceOpen(true)}>
+        <Search size={16} aria-hidden="true" />
+        <span>Truy nguồn</span>
+      </button>
+      <button type="button" className="button secondary" disabled={!!download} aria-busy={download === 'csv'} onClick={() => void exportFile('csv')}>
+        {download === 'csv' ? <Loader2 size={16} className="report-spin" aria-hidden="true" /> : <FileSpreadsheet size={16} aria-hidden="true" />}
+        <span>{download === 'csv' ? 'Đang xuất CSV…' : 'Xuất CSV'}</span>
+      </button>
+      <button type="button" className="button secondary" disabled={!!download} aria-busy={download === 'pdf'} onClick={() => void exportFile('pdf')}>
+        {download === 'pdf' ? <Loader2 size={16} className="report-spin" aria-hidden="true" /> : <FileDown size={16} aria-hidden="true" />}
+        <span>{download === 'pdf' ? 'Đang xuất PDF…' : 'Xuất PDF'}</span>
+      </button>
+      <button type="button" className="button secondary" onClick={() => void copyLink()}>
+        <Link2 size={16} aria-hidden="true" />
+        <span>Sao chép liên kết</span>
+      </button>
     </div>
     {traceOpen && <Modal title={artifact ? 'Truy nguồn · Bản tính lại' : 'Truy nguồn · Bản đã duyệt'} onClose={() => setTraceOpen(false)} wide>
       <QueryState loading={trace.isPending} error={trace.isError} loadingMessage="Đang tải thông tin nguồn…" errorMessage={reportError(trace.error)} onRetry={() => void trace.refetch()}>

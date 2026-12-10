@@ -68,11 +68,13 @@ public static class MonthlyReportReadEndpoints
             if (!await CanReadAsync(id, http, db, ct)) return Results.Forbid();
             var frozen = await LoadAsync(id, view, artifactId, repository, ct);
             if (frozen is null) return Results.NotFound();
+            var payload = Redact(frozen.Payload);
+            var (ingredientNames, classNames) = await LoadDisplayNamesAsync(payload, db, ct);
             var bytes = MonthlyReportCsvExport.Write(frozen.View, frozen.Hash,
-                frozen.Actor, frozen.At, Redact(frozen.Payload), frozen.ReferenceStatus,
+                frozen.Actor, frozen.At, payload, frozen.ReferenceStatus,
                 frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash,
                 frozen.Reason, frozen.ValidAt, frozen.KnownAt, frozen.Comparison,
-                frozen.RoundingVersion);
+                frozen.RoundingVersion, ingredientNames, classNames);
             return Results.File(bytes, "text/csv; charset=utf-8", $"mealtrace-{frozen.View.ToLowerInvariant()}-{id}.csv");
         }).WithName("ExportScopedMonthlyReportCsv")
             .Produces<Stream>(StatusCodes.Status200OK, "text/csv");
@@ -85,14 +87,7 @@ public static class MonthlyReportReadEndpoints
             var frozen = await LoadAsync(id, view, artifactId, repository, ct);
             if (frozen is null) return Results.NotFound();
             var payload = Redact(frozen.Payload);
-            var ingredientIds = payload.Projection.Meals.SelectMany(x => x.Serving?.Dishes ?? [])
-                .SelectMany(x => x.IngredientUses).Select(x => x.IngredientId).Distinct().ToArray();
-            var ingredientNames = await db.Ingredients.AsNoTracking()
-                .Where(x => ingredientIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
-            var classIds = payload.Projection.Meals.Select(x => x.ClassId)
-                .Concat(payload.Projection.Scope.ClassIds).Distinct().ToArray();
-            var classNames = await db.Classes.AsNoTracking()
-                .Where(x => classIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+            var (ingredientNames, classNames) = await LoadDisplayNamesAsync(payload, db, ct);
             var bytes = MonthlyReportPdfExport.Write(frozen.View, frozen.Hash,
                 frozen.Actor, frozen.At, payload, frozen.Reason,
                 frozen.ValidAt, frozen.KnownAt, frozen.ReferenceStatus,
@@ -206,6 +201,24 @@ public static class MonthlyReportReadEndpoints
             x.UserId == userId && x.MonthlyReportId == id && x.RevokedAt == null).ToListAsync(ct);
         return scope.ClassIds.All(classId => grants.Any(x => x.ClassId == classId &&
             x.FromDate <= scope.PeriodStart && x.ThroughDate >= scope.PeriodEnd));
+    }
+
+    private static async Task<(IReadOnlyDictionary<Guid, string> IngredientNames, IReadOnlyDictionary<Guid, string> ClassNames)>
+        LoadDisplayNamesAsync(MonthlyReportPayload payload, MealTraceDbContext db, CancellationToken ct)
+    {
+        var ingredientIds = payload.Projection.Meals.SelectMany(x => x.Serving?.Dishes ?? [])
+            .SelectMany(x => x.IngredientUses).Select(x => x.IngredientId).Distinct().ToArray();
+        var ingredientNames = ingredientIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Ingredients.AsNoTracking()
+                .Where(x => ingredientIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        var classIds = payload.Projection.Meals.Select(x => x.ClassId)
+            .Concat(payload.Projection.Scope.ClassIds).Distinct().ToArray();
+        var classNames = classIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Classes.AsNoTracking()
+                .Where(x => classIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        return (ingredientNames, classNames);
     }
 
     private static MonthlyReportPayload Redact(MonthlyReportPayload payload) => payload with

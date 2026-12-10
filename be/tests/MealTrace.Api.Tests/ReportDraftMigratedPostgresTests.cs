@@ -1084,7 +1084,7 @@ public sealed class ReportDraftMigratedPostgresTests
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, csvBefore[..3]);
         Assert.Contains("AS_APPROVED", Encoding.UTF8.GetString(csvBefore));
         Assert.Contains(approved.ApprovedHash, Encoding.UTF8.GetString(csvBefore));
-        Assert.Contains("\"kcalPer100G\"", Encoding.UTF8.GetString(csvBefore));
+        Assert.Contains("\"Kcal\"", Encoding.UTF8.GetString(csvBefore));
         Assert.Contains(approved.Document.AlgorithmVersion, Encoding.UTF8.GetString(csvBefore));
         Assert.Contains(approved.Document.RoundingVersion, Encoding.UTF8.GetString(csvBefore));
         var pdf = await client.GetByteArrayAsync($"/api/reports/{draft.Id}/pdf");
@@ -1646,7 +1646,7 @@ public sealed class ReportDraftMigratedPostgresTests
 
         var csv = Encoding.UTF8.GetString(await client.GetByteArrayAsync(
             $"/api/reports/{draft.Id}/csv?view=recomputed&artifactId={recomputed.Document.ArtifactId:D}"));
-        Assert.Contains("NUTRIENT_DELTA", csv);
+        Assert.Contains("\"Chênh lệch\"", csv);
         Assert.Contains("UTC+7 multi-date check", csv);
         Assert.Contains("LOT-NOV01", csv);
         Assert.Contains("LOT-NOV20", csv);

@@ -125,8 +125,8 @@ const conflictMessages: Record<string, string> = {
   UNCHANGED_INPUTS: 'Dữ liệu nguồn chưa thay đổi. Chưa tạo phiên bản mới.',
 }
 const incompleteMessages: Record<string, string> = {
-  REPORT_SOURCE_INCOMPLETE: 'Báo cáo thiếu dữ liệu nguồn. Kiểm tra phiếu nguồn trước khi phê duyệt.',
-  REPORT_NUTRITION_INCOMPLETE: 'Báo cáo thiếu dữ liệu dinh dưỡng. Kiểm tra dữ liệu nguyên liệu trước khi phê duyệt.',
+  REPORT_SOURCE_INCOMPLETE: 'Báo cáo chưa đủ dữ liệu để phê duyệt. Kiểm tra các mục cảnh báo bên trên (chốt suất, bản ghi phục vụ thực tế hoặc phân bổ phiếu nguồn).',
+  REPORT_NUTRITION_INCOMPLETE: 'Báo cáo thiếu dữ liệu dinh dưỡng. Kiểm tra phiên bản dinh dưỡng của nguyên liệu trong bản phục vụ trước khi phê duyệt.',
   HISTORICAL_INPUTS_INCOMPLETE: 'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.',
   HISTORICAL_NUTRIENT_PIN_MISSING: 'Bản phục vụ chưa lưu phiên bản dinh dưỡng đã dùng. Kiểm tra dữ liệu phiên bản của nguyên liệu trong bản phục vụ.',
   HISTORICAL_NUTRIENT_UNAVAILABLE: 'Ít nhất một nguyên liệu không có phiên bản dinh dưỡng áp dụng tại ngày bữa ăn và đã được ghi nhận trước mốc “Dữ liệu biết đến”. Kiểm tra lịch sử phiên bản, ngày hiệu lực và thời điểm ghi nhận.',
@@ -143,15 +143,23 @@ function reportErrorCode(error: unknown) {
   return isAxiosError(error) ? error.response?.data?.code as string | undefined : undefined
 }
 
+function reportErrorDetail(error: unknown) {
+  if (!isAxiosError(error)) return undefined
+  const detail = error.response?.data?.detail
+  return typeof detail === 'string' && detail.trim() ? detail.trim() : undefined
+}
+
 function reportConflictMessage(code: string | undefined) {
   return conflictMessages[code ?? ''] ?? 'Dữ liệu, phiên bản hoặc trạng thái đã thay đổi. Hãy đọc lại báo cáo trước khi thử lại.'
 }
 
-function reportIncompleteMessage(code: string | undefined) {
-  if (code && incompleteMessages[code]) return incompleteMessages[code]
-  return code
-    ? `Thiếu dữ liệu lịch sử (mã ${code}). Kiểm tra dữ liệu nguồn và phiên bản có hiệu lực tại các mốc đã chọn.`
-    : 'Thiếu dữ liệu cần thiết cho thao tác này. Kiểm tra các mục chưa đầy đủ.'
+function reportIncompleteMessage(code: string | undefined, detail?: string) {
+  const base = code && incompleteMessages[code]
+    ? incompleteMessages[code]
+    : code
+      ? `Thiếu dữ liệu lịch sử (mã ${code}). Kiểm tra dữ liệu nguồn và phiên bản có hiệu lực tại các mốc đã chọn.`
+      : 'Thiếu dữ liệu cần thiết cho thao tác này. Kiểm tra các mục chưa đầy đủ.'
+  return detail ? `${base} (${detail})` : base
 }
 
 function reportBadRequestMessage(code: string | undefined) {
@@ -165,7 +173,7 @@ export function reportError(error: unknown, notFound = 'Không tìm thấy báo 
   const code = reportErrorCode(error)
   if (status === 404) return notFound
   if (status === 409) return reportConflictMessage(code)
-  if (status === 422) return reportIncompleteMessage(code)
+  if (status === 422) return reportIncompleteMessage(code, reportErrorDetail(error))
   if (status === 400) return reportBadRequestMessage(code)
   return apiErrorMessage(error)
 }
