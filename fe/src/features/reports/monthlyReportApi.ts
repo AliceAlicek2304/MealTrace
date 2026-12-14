@@ -143,23 +143,16 @@ function reportErrorCode(error: unknown) {
   return isAxiosError(error) ? error.response?.data?.code as string | undefined : undefined
 }
 
-function reportErrorDetail(error: unknown) {
-  if (!isAxiosError(error)) return undefined
-  const detail = error.response?.data?.detail
-  return typeof detail === 'string' && detail.trim() ? detail.trim() : undefined
-}
-
 function reportConflictMessage(code: string | undefined) {
   return conflictMessages[code ?? ''] ?? 'Dữ liệu, phiên bản hoặc trạng thái đã thay đổi. Hãy đọc lại báo cáo trước khi thử lại.'
 }
 
-function reportIncompleteMessage(code: string | undefined, detail?: string) {
-  const base = code && incompleteMessages[code]
+function reportIncompleteMessage(code: string | undefined) {
+  return code && incompleteMessages[code]
     ? incompleteMessages[code]
     : code
       ? `Thiếu dữ liệu lịch sử (mã ${code}). Kiểm tra dữ liệu nguồn và phiên bản có hiệu lực tại các mốc đã chọn.`
       : 'Thiếu dữ liệu cần thiết cho thao tác này. Kiểm tra các mục chưa đầy đủ.'
-  return detail ? `${base} (${detail})` : base
 }
 
 function reportBadRequestMessage(code: string | undefined) {
@@ -173,7 +166,7 @@ export function reportError(error: unknown, notFound = 'Không tìm thấy báo 
   const code = reportErrorCode(error)
   if (status === 404) return notFound
   if (status === 409) return reportConflictMessage(code)
-  if (status === 422) return reportIncompleteMessage(code, reportErrorDetail(error))
+  if (status === 422) return reportIncompleteMessage(code)
   if (status === 400) return reportBadRequestMessage(code)
   return apiErrorMessage(error)
 }

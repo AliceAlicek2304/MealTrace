@@ -48,13 +48,14 @@ export function ClaySelect({ value, options, onChange, ariaLabel, disabled = fal
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     if (disabled || options.length === 0) return
+    const currentActive = Math.min(Math.max(0, activeIndex), options.length - 1)
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       if (!open) {
         setActiveIndex(Math.max(0, selectedIndex))
         setOpen(true)
       } else {
-        setActiveIndex(prev => (prev + 1) % options.length)
+        setActiveIndex((currentActive + 1) % options.length)
       }
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
@@ -62,19 +63,30 @@ export function ClaySelect({ value, options, onChange, ariaLabel, disabled = fal
         setActiveIndex(selectedIndex >= 0 ? selectedIndex : options.length - 1)
         setOpen(true)
       } else {
-        setActiveIndex(prev => (prev - 1 + options.length) % options.length)
+        setActiveIndex((currentActive - 1 + options.length) % options.length)
       }
+    } else if (event.key === 'Home' && open) {
+      event.preventDefault()
+      setActiveIndex(0)
+    } else if (event.key === 'End' && open) {
+      event.preventDefault()
+      setActiveIndex(options.length - 1)
     } else if ((event.key === 'Enter' || event.key === ' ') && open) {
       event.preventDefault()
-      const option = options[activeIndex]
+      const option = options[currentActive]
       if (option) selectOption(option.value)
     } else if (event.key === 'Escape' && open) {
       event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
+      triggerRef.current?.focus()
+    } else if (event.key === 'Tab' && open) {
       setOpen(false)
     }
   }
 
   const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : options[0]
+  const safeActiveIndex = options.length ? Math.min(Math.max(0, activeIndex), options.length - 1) : 0
 
   return (
     <div ref={rootRef} className="clay-select">
@@ -106,12 +118,13 @@ export function ClaySelect({ value, options, onChange, ariaLabel, disabled = fal
         <div id={listboxId} role="listbox" aria-label={ariaLabel} className="clay-select-menu">
           {options.map((option, index) => {
             const selected = option.value === value
-            const active = index === activeIndex
+            const active = index === safeActiveIndex
             return (
               <button
                 key={option.value}
                 type="button"
                 role="option"
+                tabIndex={-1}
                 aria-selected={selected}
                 data-tone={option.tone}
                 className={`clay-select-option${selected ? ' is-selected' : ''}${active ? ' is-active' : ''}`}

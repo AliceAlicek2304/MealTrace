@@ -306,14 +306,18 @@ function RecomputeForm({ id, approved, latestMealDate, onRecomputed, reload }: R
       <form className="report-stack" noValidate onSubmit={event => void submit(event)}>
         <p>Thời gian theo giờ Việt Nam (UTC+7).</p>
         {latestMealDate && <p className="form-help">Ngày bữa ăn cuối trong bản đã duyệt: {schoolDate(latestMealDate)}. Mốc hiệu lực cần bao phủ ngày này; hệ thống vẫn kiểm tra tính đầy đủ của dữ liệu lịch sử.</p>}
-        <label className="field">Hiệu lực tại<DateTimeInput required validationMode="manual" value={valid} onChange={setValid} onValidityChange={setValidInputIsValid} />
+        <div className="field">
+          <label className="field">Hiệu lực tại<DateTimeInput required validationMode="manual" ariaLabel="" value={valid} onChange={setValid} onValidityChange={setValidInputIsValid} /></label>
           <small className={validInputIsValid ? 'form-help' : 'form-error'}>{validInputIsValid
             ? `Nhập đủ ngày và giờ (dd/mm/yyyy HH:mm).${latestMealDate ? ` Mốc phải từ ${schoolDate(latestMealDate)} trở đi.` : ''}`
-            : 'Ngày hoặc giờ chưa hợp lệ. Ví dụ: 30/11/2026 23:59.'}</small></label>
-        <label className="field">Dữ liệu biết đến<DateTimeInput required validationMode="manual" value={known} onChange={setKnown} onValidityChange={setKnownInputIsValid} />
+            : 'Ngày hoặc giờ chưa hợp lệ. Ví dụ: 30/11/2026 23:59.'}</small>
+        </div>
+        <div className="field">
+          <label className="field">Dữ liệu biết đến<DateTimeInput required validationMode="manual" ariaLabel="" value={known} onChange={setKnown} onValidityChange={setKnownInputIsValid} /></label>
           <small className={knownInputIsValid ? 'form-help' : 'form-error'}>{knownInputIsValid
             ? 'Nhập thời điểm hệ thống đã ghi nhận dữ liệu; không sau hiện tại và không trước mốc hiệu lực.'
-            : 'Ngày hoặc giờ chưa hợp lệ. Nhập theo dạng dd/mm/yyyy HH:mm.'}</small></label>
+            : 'Ngày hoặc giờ chưa hợp lệ. Nhập theo dạng dd/mm/yyyy HH:mm.'}</small>
+        </div>
         <label className="field">Lý do tính lại<textarea required maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} /></label>
         {error && <p role="alert" className="error">{error}</p>}
         <div><button type="submit" disabled={busy} className="button primary">Tạo bản tính lại</button></div>

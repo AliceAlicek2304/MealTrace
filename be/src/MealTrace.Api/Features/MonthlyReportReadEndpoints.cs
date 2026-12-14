@@ -69,12 +69,12 @@ public static class MonthlyReportReadEndpoints
             var frozen = await LoadAsync(id, view, artifactId, repository, ct);
             if (frozen is null) return Results.NotFound();
             var payload = Redact(frozen.Payload);
-            var (ingredientNames, classNames) = await LoadDisplayNamesAsync(payload, db, ct);
+            var classNames = await LoadClassNamesAsync(payload, db, ct);
             var bytes = MonthlyReportCsvExport.Write(frozen.View, frozen.Hash,
                 frozen.Actor, frozen.At, payload, frozen.ReferenceStatus,
                 frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash,
                 frozen.Reason, frozen.ValidAt, frozen.KnownAt, frozen.Comparison,
-                frozen.RoundingVersion, ingredientNames, classNames);
+                frozen.RoundingVersion, classNames);
             return Results.File(bytes, "text/csv; charset=utf-8", $"mealtrace-{frozen.View.ToLowerInvariant()}-{id}.csv");
         }).WithName("ExportScopedMonthlyReportCsv")
             .Produces<Stream>(StatusCodes.Status200OK, "text/csv");
@@ -203,6 +203,17 @@ public static class MonthlyReportReadEndpoints
             x.FromDate <= scope.PeriodStart && x.ThroughDate >= scope.PeriodEnd));
     }
 
+    private static async Task<IReadOnlyDictionary<Guid, string>> LoadClassNamesAsync(
+        MonthlyReportPayload payload, MealTraceDbContext db, CancellationToken ct)
+    {
+        var classIds = payload.Projection.Meals.Select(x => x.ClassId)
+            .Concat(payload.Projection.Scope.ClassIds).Distinct().ToArray();
+        return classIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Classes.AsNoTracking()
+                .Where(x => classIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+    }
+
     private static async Task<(IReadOnlyDictionary<Guid, string> IngredientNames, IReadOnlyDictionary<Guid, string> ClassNames)>
         LoadDisplayNamesAsync(MonthlyReportPayload payload, MealTraceDbContext db, CancellationToken ct)
     {
@@ -212,12 +223,7 @@ public static class MonthlyReportReadEndpoints
             ? new Dictionary<Guid, string>()
             : await db.Ingredients.AsNoTracking()
                 .Where(x => ingredientIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
-        var classIds = payload.Projection.Meals.Select(x => x.ClassId)
-            .Concat(payload.Projection.Scope.ClassIds).Distinct().ToArray();
-        var classNames = classIds.Length == 0
-            ? new Dictionary<Guid, string>()
-            : await db.Classes.AsNoTracking()
-                .Where(x => classIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        var classNames = await LoadClassNamesAsync(payload, db, ct);
         return (ingredientNames, classNames);
     }
 

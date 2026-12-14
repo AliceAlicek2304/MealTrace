@@ -430,7 +430,8 @@ public static class MonthlyReportPdfExport
         Text("BÁO CÁO BỮA ĂN BÁN TRÚ", title);
         Space(5);
         var selectedClasses = scope.ClassIds.Select(classId =>
-            classNames is not null && classNames.TryGetValue(classId, out var name) ? name : "Lớp").Distinct();
+            classNames is not null && classNames.TryGetValue(classId, out var name) && !string.IsNullOrWhiteSpace(name)
+                ? name : "Lớp").Distinct();
         DrawSummaryGrid(new (string Label, string Value)[,]
         {
             { ("Trạng thái:", ViewName(view)), ("Kỳ báo cáo:", $"{scope.PeriodStart:dd/MM/yyyy} – {scope.PeriodEnd:dd/MM/yyyy}") },
@@ -454,7 +455,7 @@ public static class MonthlyReportPdfExport
         var traceWidths = new[] { 150d, 76d, 133d, 152d };
         foreach (var meal in payload.Projection.Meals)
         {
-            var className = classNames is not null && classNames.TryGetValue(meal.ClassId, out var foundClass)
+            var className = classNames is not null && classNames.TryGetValue(meal.ClassId, out var foundClass) && !string.IsNullOrWhiteSpace(foundClass)
                 ? foundClass : "Lớp";
             var mealTitleLines = Wrap($"{meal.Date:dd/MM/yyyy}  ·  {className}  ·  {MealName(meal.MealType)}", right - left - 16, heading);
             var mealMetaLines = Wrap($"Bản suất đã chốt v{meal.PinnedSettlement?.Version.ToString() ?? "—"}  ·  " +
@@ -563,6 +564,8 @@ public static class MonthlyReportPdfExport
         var auditWidths = new[] { 150d, 361d };
         Table(["Chỉ mục", "Giá trị"], auditWidths);
         DrawCells(["Mã kiểm tra SHA-256", hash], auditWidths);
+        if (view == "RECOMPUTED")
+            DrawCells(["Mã kiểm tra bản duyệt gốc", approvedHash ?? "Chưa có"], auditWidths);
         DrawCells(["Thuật toán / Làm tròn", $"{payload.AlgorithmVersion}  ·  {roundingVersion ?? "Chưa có"}"], auditWidths);
         DrawCells([view == "AS_APPROVED" ? "Người duyệt / Thời gian" : "Người tính lại / Thời gian", $"{actor}  ·  {D(eventAt)}"], auditWidths);
         if (view == "RECOMPUTED")

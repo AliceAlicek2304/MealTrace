@@ -62,37 +62,37 @@ export function AccountsPage() {
       classIds: draft.roles.includes('TEACHER') ? draft.classIds : [],
       studentIds: draft.roles.includes('PARENT') ? draft.studentIds : [],
     }
-    try {
-      if (current) {
-        const previousUsers = queryClient.getQueriesData<UserPage>({ queryKey: ['admin-users'] })
-        queryClient.setQueriesData<UserPage>({ queryKey: ['admin-users'] }, old => old ? {
-          ...old,
-          items: old.items.map(item => item.id === current.id ? {
-            ...item,
-            fullName: cleaned.fullName,
-            phoneNumber: cleaned.phoneNumber,
-            email: cleaned.email,
-            roles: cleaned.roles,
-            status: cleaned.status,
-            classIds: cleaned.classIds,
-            studentIds: cleaned.studentIds,
-            inspectorAccessUntil: cleaned.inspectorAccessUntil,
-          } : item),
-        } : old)
-        try {
-          await updateUser(current.id, cleaned)
-          setTemporaryPassword('')
-          toast.success('Đã cập nhật tài khoản.')
-        } catch (error) {
-          for (const [key, data] of previousUsers) queryClient.setQueryData(key, data)
-          throw new Error(apiErrorMessage(error))
-        } finally {
-          void queryClient.invalidateQueries({ queryKey: ['admin-users'] })
-        }
-        setFormOpen(false)
-        setCurrent(null)
-        return
+    if (current) {
+      const previousUsers = queryClient.getQueriesData<UserPage>({ queryKey: ['admin-users'] })
+      queryClient.setQueriesData<UserPage>({ queryKey: ['admin-users'] }, old => old ? {
+        ...old,
+        items: old.items.map(item => item.id === current.id ? {
+          ...item,
+          fullName: cleaned.fullName,
+          phoneNumber: cleaned.phoneNumber,
+          email: cleaned.email,
+          roles: cleaned.roles,
+          status: cleaned.status,
+          classIds: cleaned.classIds,
+          studentIds: cleaned.studentIds,
+          inspectorAccessUntil: cleaned.inspectorAccessUntil,
+        } : item),
+      } : old)
+      try {
+        await updateUser(current.id, cleaned)
+        setTemporaryPassword('')
+        toast.success('Đã cập nhật tài khoản.')
+      } catch (error) {
+        for (const [key, data] of previousUsers) queryClient.setQueryData(key, data)
+        throw new Error(apiErrorMessage(error))
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: ['admin-users'] })
       }
+      setFormOpen(false)
+      setCurrent(null)
+      return
+    }
+    try {
       const result = await createUser(cleaned)
       setTemporaryPassword(result.temporaryPassword)
       setCredentialLabel(`${result.user.fullName} · ${result.user.phoneNumber || result.user.email}`)

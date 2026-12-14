@@ -63,7 +63,7 @@ describe('WF-06 report helpers', () => {
     render(<MealProjection projection={traceProjection} names={new Map([[room, 'Demo A']])} trace />)
     fireEvent.click(screen.getByText(/19\/11\/2026/))
     expect(await screen.findByText('Nhân sự phụ trách · staff-user-id')).toBeTruthy()
-    expect(screen.getByText('serving-id')).toBeTruthy()
+    expect(screen.getByText('Bản phục vụ · serving-id')).toBeTruthy()
   })
 
   it.each([
@@ -76,12 +76,23 @@ describe('WF-06 report helpers', () => {
     expect(reportError(failure(422, code))).toBe(message)
   })
 
-  it('includes server detail in 422 incomplete error messages when provided', () => {
-    const error = failure(422, 'REPORT_SOURCE_INCOMPLETE')
-    error.response!.data = { code: 'REPORT_SOURCE_INCOMPLETE', detail: 'Thiếu chốt suất ngày 19/11/2026' }
-    expect(reportError(error)).toBe(
-      'Báo cáo chưa đủ dữ liệu để phê duyệt. Kiểm tra các mục cảnh báo bên trên (chốt suất, bản ghi phục vụ thực tế hoặc phân bổ phiếu nguồn). (Thiếu chốt suất ngày 19/11/2026)',
+  it('does not expose raw server detail in 422 incomplete error messages', () => {
+    const rawDetail = 'Internal SQL detail: missing settlement row 19/11/2026 [entity=meal_day_42]'
+    const mappedError = failure(422, 'REPORT_SOURCE_INCOMPLETE')
+    mappedError.response!.data = { code: 'REPORT_SOURCE_INCOMPLETE', detail: rawDetail }
+    const mappedResult = reportError(mappedError)
+    expect(mappedResult).toBe(
+      'Báo cáo chưa đủ dữ liệu để phê duyệt. Kiểm tra các mục cảnh báo bên trên (chốt suất, bản ghi phục vụ thực tế hoặc phân bổ phiếu nguồn).',
     )
+    expect(mappedResult).not.toContain(rawDetail)
+
+    const unmappedError = failure(422, 'UNKNOWN_HISTORICAL_CODE')
+    unmappedError.response!.data = { code: 'UNKNOWN_HISTORICAL_CODE', detail: rawDetail }
+    const unmappedResult = reportError(unmappedError)
+    expect(unmappedResult).toBe(
+      'Thiếu dữ liệu lịch sử (mã UNKNOWN_HISTORICAL_CODE). Kiểm tra dữ liệu nguồn và phiên bản có hiệu lực tại các mốc đã chọn.',
+    )
+    expect(unmappedResult).not.toContain(rawDetail)
   })
 })
 
@@ -231,5 +242,128 @@ describe('WF-06', () => {
       params: { view: 'recomputed', artifactId: artifact }, responseType: 'blob',
     }))
     expect(window.location.hash).toContain(`artifactId=${artifact}`)
+  })
+
+  it('renders RECOMPUTED view with Vietnamese labels, long class names, meal pagination, trace details, and accessible DateTimeInput triggers', async () => {
+    window.history.replaceState(null, '', `#/reports?reportId=${id}&artifactId=${artifact}`)
+    const longClassName = 'Lớp Mầm Non Chất Lượng Cao Hoa Hướng Dương Khối Lá Năm Học 2026-2027'
+    const paginatedMeals = Array.from({ length: 14 }, (_, index) => ({
+      mealDayId: `meal-day-${index + 1}`,
+      date: `2026-11-${String(index + 1).padStart(2, '0')}`,
+      mealType: 'Lunch',
+      classId: room,
+      issues: [],
+      pinnedSettlement: { id: `settle-${index + 1}`, version: 1, count: 30 },
+      latestSettlement: { id: `settle-${index + 1}`, version: 1, count: 30 },
+      mealLevelServedPortions: 30,
+      serving: {
+        servingId: `serving-${index + 1}`,
+        version: 1,
+        menuVersionId: 'menu-v1',
+        responsibleStaffId: 'staff-1',
+        dishes: [{
+          id: `dish-${index + 1}`,
+          plannedRecipeVersionId: 'recipe-1',
+          actualRecipeVersionId: 'recipe-1',
+          servedPortions: 30,
+          substitutionReason: null,
+          issues: [],
+          ingredientUses: [{
+            id: `use-${index + 1}`,
+            ingredientId: 'ing-rice',
+            nutrientVersionId: 'nut-1',
+            quantity: 3.5,
+            unit: 'kg',
+            weightBasis: 'RAW',
+            missingQuantity: null,
+            missingReason: null,
+            sourceStatus: 'COMPLETE',
+            nutritionStatus: 'COMPLETE',
+            issues: [],
+            allocations: [{
+              id: `alloc-${index + 1}`,
+              sourceEntryVersionId: 'src-v1',
+              quantity: 3.5,
+              unit: 'kg',
+              source: {
+                version: 1,
+                supplierName: 'HTX Rau Sạch An Tâm',
+                supplierRevisionId: 'sup-rev-1',
+                referenceDate: '2026-11-01',
+                deliveryRef: 'PN-2026-09',
+                lotRef: 'LOT-88A',
+              },
+            }],
+          }],
+        }],
+      },
+    }))
+    const recomputedPayload: ReportPayload = {
+      ...payload,
+      completenessStatus: 'COMPLETE',
+      issues: [],
+      projection: { ...payload.projection, meals: paginatedMeals },
+    }
+    vi.spyOn(api, 'get').mockImplementation(async (path, config) => {
+      const params = config?.params as { view?: string } | undefined
+      if (path === '/classes') return { data: [{ id: room, name: longClassName, schoolYear: '2026-2027' }] }
+      if (path === adminDetail && params?.view === 'as-approved') {
+        return { data: { state: 'APPROVED', approvedHash: 'approved-hash', document: { version: 2, payload: recomputedPayload, approvedAt: summary.reportCreatedAt, reason: 'Duyệt chuẩn' } } }
+      }
+      if (path === adminDetail) return { data: { ...readDraft(2), state: 'APPROVED' } }
+      if (path === readDetail && params?.view === 'recomputed') {
+        return {
+          data: {
+            view: 'RECOMPUTED',
+            at: '2026-12-02T08:30:00Z',
+            validAt: '2026-11-20T09:00:00Z',
+            knownAt: '2026-11-21T10:15:00Z',
+            referenceStatus: 'UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE',
+            payload: recomputedPayload,
+            comparison: {
+              nutrientDeltas: [{ nutrient: 'proteinG', approved: 120, recomputed: 135, delta: 15 }],
+              inputDifferences: [{ inputId: 'sup-1', kind: 'SUPPLIER_NAME', approvedValue: 'NCC Cũ', recomputedValue: 'HTX Rau Sạch An Tâm', reason: 'Cập nhật tên đơn vị' }],
+            },
+          },
+        }
+      }
+      if (path === `${readDetail}/trace`) return { data: { projection: recomputedPayload.projection } }
+      if (path === '/kitchen/ingredients') return { data: { items: [{ id: 'ing-rice', name: 'Gạo ST25 hữu cơ' }], total: 1, pageSize: 100 } }
+      throw new Error(path)
+    })
+
+    mount()
+    await screen.findByRole('heading', { name: 'Bản đã duyệt' })
+    expect(screen.getAllByText(longClassName).length).toBeGreaterThan(0)
+    const recomputedHeading = await screen.findByRole('heading', { name: 'Bản tính lại' })
+    const recomputedCard = within(recomputedHeading.closest('.panel') as HTMLElement)
+    expect(recomputedCard.getByText('Phạm vi báo cáo chưa có nhóm tuổi để đối chiếu chuẩn dinh dưỡng.')).toBeTruthy()
+    expect(recomputedCard.getByText(/Hiệu lực tại ·/)).toBeTruthy()
+    expect(recomputedCard.getByText(/Dữ liệu biết đến ·/)).toBeTruthy()
+    expect(recomputedCard.getAllByText('Đạm (g)').length).toBeGreaterThanOrEqual(2)
+    expect(recomputedCard.getByText('+15')).toBeTruthy()
+    expect(recomputedCard.getByText('Tên nhà cung cấp')).toBeTruthy()
+
+    // Pagination inside recomputed MealProjection (14 meals, pageSize 12)
+    expect(recomputedCard.getByText('Trang 1/2 · 14 mục')).toBeTruthy()
+    fireEvent.click(recomputedCard.getByRole('button', { name: 'Sau' }))
+    expect(await recomputedCard.findByText(/13\/11\/2026/)).toBeTruthy()
+
+    // Open trace modal on RECOMPUTED card
+    fireEvent.click(screen.getAllByRole('button', { name: 'Truy nguồn' })[1])
+    const traceDialog = within(screen.getByRole('dialog', { name: 'Truy nguồn · Bản tính lại' }))
+    fireEvent.click(await traceDialog.findByText(/01\/11\/2026/))
+    expect(await traceDialog.findByText('Nguyên liệu · Gạo ST25 hữu cơ')).toBeTruthy()
+    expect(traceDialog.getByText(/HTX Rau Sạch An Tâm/)).toBeTruthy()
+    expect(traceDialog.getByText(/Phiếu PN-2026-09/)).toBeTruthy()
+    expect(traceDialog.getByText(/Lô LOT-88A/)).toBeTruthy()
+    fireEvent.click(traceDialog.getByRole('button', { name: 'Đóng cửa sổ' }))
+
+    // Open RecomputeForm modal and verify DateTimeInput accessible labels and calendar trigger
+    fireEvent.click(screen.getByRole('button', { name: 'Tính lại báo cáo' }))
+    const recomputeDialog = within(screen.getByRole('dialog', { name: 'Tính lại báo cáo' }))
+    expect(recomputeDialog.getByLabelText('Hiệu lực tại')).toBeTruthy()
+    expect(recomputeDialog.getByLabelText('Dữ liệu biết đến')).toBeTruthy()
+    expect(recomputeDialog.getAllByRole('button', { name: 'Chọn ngày và giờ' })).toHaveLength(2)
   })
 })

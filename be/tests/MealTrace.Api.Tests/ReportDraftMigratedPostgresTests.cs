@@ -1084,7 +1084,7 @@ public sealed class ReportDraftMigratedPostgresTests
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, csvBefore[..3]);
         Assert.Contains("AS_APPROVED", Encoding.UTF8.GetString(csvBefore));
         Assert.Contains(approved.ApprovedHash, Encoding.UTF8.GetString(csvBefore));
-        Assert.Contains("\"Kcal\"", Encoding.UTF8.GetString(csvBefore));
+        Assert.Contains("\"kcalPer100G\"", Encoding.UTF8.GetString(csvBefore));
         Assert.Contains(approved.Document.AlgorithmVersion, Encoding.UTF8.GetString(csvBefore));
         Assert.Contains(approved.Document.RoundingVersion, Encoding.UTF8.GetString(csvBefore));
         var pdf = await client.GetByteArrayAsync($"/api/reports/{draft.Id}/pdf");
@@ -1646,7 +1646,7 @@ public sealed class ReportDraftMigratedPostgresTests
 
         var csv = Encoding.UTF8.GetString(await client.GetByteArrayAsync(
             $"/api/reports/{draft.Id}/csv?view=recomputed&artifactId={recomputed.Document.ArtifactId:D}"));
-        Assert.Contains("\"Chênh lệch\"", csv);
+        Assert.Contains("NUTRIENT_DELTA", csv);
         Assert.Contains("UTC+7 multi-date check", csv);
         Assert.Contains("LOT-NOV01", csv);
         Assert.Contains("LOT-NOV20", csv);
@@ -1882,5 +1882,122 @@ public sealed class ReportDraftMigratedPostgresTests
         Assert.Equal(1100m, kcalDelta.Recomputed);
         Assert.Equal(100m, kcalDelta.Delta);
         Assert.Equal(approvedBeforeJson, await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved"));
+    }
+
+    [PostgresFact]
+    public async Task MonthlyExport58Columns_ClassRenameReflectsInCsvAndPdfWithoutMutatingFrozenPayloadOrHash()
+    {
+        using var factory = new MigratedFactory(new Barrier());
+        using var client = factory.CreateClient();
+        var seed = await SeedAsync(factory);
+        await AppendCompleteServing(factory, seed, seed.NutrientVersionId);
+
+        string originalClassName;
+        string originalIngredientName;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            originalClassName = (await db.Classes.AsNoTracking().SingleAsync(x => x.Id == seed.ClassA)).Name;
+            originalIngredientName = (await db.Ingredients.AsNoTracking().SingleAsync(x => x.Id == seed.IngredientId)).Name;
+        }
+
+        await Authorize(client, seed.Email, seed.Password);
+        var draft = await CreateMonthlyDraft(client, factory, seed);
+        var approveRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/approve",
+            new MonthlyReportApproveRequest(1, draft.InputsHash, "Approve before class rename"));
+        Assert.Equal(HttpStatusCode.OK, approveRes.StatusCode);
+        var approved = (await approveRes.Content.ReadFromJsonAsync<MonthlyReportApprovedView>())!;
+        var approvedBeforeJson = await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved");
+
+        var csvBeforeBytes = await client.GetByteArrayAsync($"/api/reports/{draft.Id}/csv");
+        Assert.Equal(csvBeforeBytes, await client.GetByteArrayAsync($"/api/reports/{draft.Id}/csv"));
+        var csvBefore = MonthlyReportReviewBlockersTests.ParseCsv(csvBeforeBytes);
+        var h = csvBefore[0];
+        Assert.Equal(58, h.Length);
+        Assert.All(csvBefore, r => Assert.Equal(58, r.Length));
+
+        static string Field(string[] headers, string[] row, string name) =>
+            row[Array.IndexOf(headers, name)];
+
+        static decimal NumField(string[] headers, string[] row, string name) =>
+            decimal.Parse(Field(headers, row, name), System.Globalization.CultureInfo.InvariantCulture);
+
+        var mealBefore = csvBefore.Single(r => Field(h, r, "kind") == "MEAL");
+        Assert.Equal(originalClassName, Field(h, mealBefore, "classNameCurrent"));
+        Assert.Equal("8", Field(h, mealBefore, "settledPortions"));
+        Assert.Equal("", Field(h, mealBefore, "mealLevelServedPortions"));
+        Assert.Equal("UNAVAILABLE", Field(h, mealBefore, "mealLevelServedPortionsStatus"));
+        Assert.Equal("8", Field(h, mealBefore, "servedDishPortions"));
+        Assert.Equal("1", Field(h, mealBefore, "dishCount"));
+        Assert.Equal("", Field(h, mealBefore, "quantity"));
+        Assert.Equal("", Field(h, mealBefore, "unit"));
+
+        var inputBefore = csvBefore.Single(r => Field(h, r, "kind") == "NUTRIENT_INPUT");
+        Assert.Equal(originalIngredientName, Field(h, inputBefore, "ingredientName"));
+        Assert.Equal(100m, NumField(h, inputBefore, "kcalPer100G"));
+
+        var tracesBefore = csvBefore.Where(r => Field(h, r, "kind") == "SOURCE_TRACE").ToArray();
+        Assert.Equal(2, tracesBefore.Length);
+        Assert.Contains(tracesBefore, r => NumField(h, r, "quantity") == 7.5m && Field(h, r, "deliveryRef") == "D1");
+        Assert.Contains(tracesBefore, r => NumField(h, r, "quantity") == 5m && Field(h, r, "deliveryRef") == "D2");
+
+        // Rename both ClassA and Ingredient in live DB AFTER approval.
+        const string renamedClass = "Lớp Lá 1 (Đổi tên)";
+        const string renamedIngredient = "Gạo ST25 (Đổi tên live DB)";
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            await db.Classes.Where(x => x.Id == seed.ClassA)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Name, renamedClass));
+            await db.Ingredients.Where(x => x.Id == seed.IngredientId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Name, renamedIngredient));
+        }
+
+        // Frozen approval JSON, ClassId, ApprovedHash, and audit metadata remain unchanged.
+        Assert.Equal(approvedBeforeJson, await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved"));
+        var approvedAfter = JsonSerializer.Deserialize<MonthlyReportApprovedView>(
+            await client.GetStringAsync($"/api/admin/reports/{draft.Id}?view=as-approved"),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(approved.ApprovedHash, approvedAfter.ApprovedHash);
+        Assert.Equal(seed.ClassA, Assert.Single(approvedAfter.Document.Payload.Projection.Meals).ClassId);
+
+        // /csv reflects renamed classNameCurrent, keeps snapshot ingredientName (NEVER live Ingredient.Name), and is deterministic.
+        var csvAfterBytes = await client.GetByteArrayAsync($"/api/reports/{draft.Id}/csv");
+        Assert.Equal(csvAfterBytes, await client.GetByteArrayAsync($"/api/reports/{draft.Id}/csv"));
+        var csvAfter = MonthlyReportReviewBlockersTests.ParseCsv(csvAfterBytes);
+        var mealAfter = csvAfter.Single(r => Field(h, r, "kind") == "MEAL");
+        Assert.Equal(seed.ClassA.ToString(), Field(h, mealAfter, "classId"));
+        Assert.Equal(renamedClass, Field(h, mealAfter, "classNameCurrent"));
+        var inputAfter = csvAfter.Single(r => Field(h, r, "kind") == "NUTRIENT_INPUT");
+        Assert.Equal(renamedClass, Field(h, inputAfter, "classNameCurrent"));
+        Assert.Equal(originalIngredientName, Field(h, inputAfter, "ingredientName"));
+        Assert.DoesNotContain(renamedIngredient, Encoding.UTF8.GetString(csvAfterBytes));
+
+        // /pdf renders cleanly after rename.
+        var pdfAfterBytes = await client.GetByteArrayAsync($"/api/reports/{draft.Id}/pdf");
+        Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(pdfAfterBytes[..5]));
+        using (var ms = new MemoryStream(pdfAfterBytes))
+        using (var doc = PdfSharp.Pdf.IO.PdfReader.Open(ms, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import))
+            Assert.True(doc.PageCount >= 1);
+
+        // Recompute and verify 58-column RECOMPUTED CSV + PDF.
+        var recomputeRes = await client.PostAsJsonAsync($"/api/admin/reports/{draft.Id}/recomputations",
+            new MonthlyReportRecomputeRequest(1, approved.ApprovedHash, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Post-rename recompute"));
+        Assert.Equal(HttpStatusCode.Created, recomputeRes.StatusCode);
+        var recomputed = (await recomputeRes.Content.ReadFromJsonAsync<MonthlyReportRecomputedView>())!;
+        var recomputedCsvBytes = await client.GetByteArrayAsync(
+            $"/api/reports/{draft.Id}/csv?view=recomputed&artifactId={recomputed.Document.ArtifactId:D}");
+        var recomputedCsv = MonthlyReportReviewBlockersTests.ParseCsv(recomputedCsvBytes);
+        Assert.All(recomputedCsv, r => Assert.Equal(58, r.Length));
+        Assert.Contains(recomputedCsv, r => Field(h, r, "kind") == "NUTRIENT_DELTA");
+        var recomputedTotal = recomputedCsv.Single(r => Field(h, r, "kind") == "TOTAL");
+        Assert.Equal(approved.ApprovedHash, Field(h, recomputedTotal, "approvedHash"));
+
+        var recomputedPdfBytes = await client.GetByteArrayAsync(
+            $"/api/reports/{draft.Id}/pdf?view=recomputed&artifactId={recomputed.Document.ArtifactId:D}");
+        Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(recomputedPdfBytes[..5]));
+        using (var ms = new MemoryStream(recomputedPdfBytes))
+        using (var doc = PdfSharp.Pdf.IO.PdfReader.Open(ms, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import))
+            Assert.True(doc.PageCount >= 1);
     }
 }
