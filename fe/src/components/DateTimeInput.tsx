@@ -10,6 +10,7 @@ type DateTimeInputProps = {
   disabled?: boolean
   validationMode?: 'native' | 'manual'
   onValidityChange?: (valid: boolean) => void
+  ariaLabel?: string
 }
 
 function formatDateTime(value: string): string {
@@ -45,7 +46,7 @@ function maskDateTime(value: string): string {
 }
 
 export function DateTimeInput({ value, defaultValue = '', onChange, name, required = false, disabled = false,
-  validationMode = 'native', onValidityChange }: Readonly<DateTimeInputProps>) {
+  validationMode = 'native', onValidityChange, ariaLabel = 'Thời điểm (dd/mm/yyyy HH:mm)' }: Readonly<DateTimeInputProps>) {
   const controlled = value !== undefined
   const [internalValue, setInternalValue] = useState(value ?? defaultValue)
   const currentValue = controlled ? value : internalValue
@@ -97,7 +98,7 @@ export function DateTimeInput({ value, defaultValue = '', onChange, name, requir
     <input ref={textInput} type="text" inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy HH:mm"
       pattern="[0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2}" value={draft}
       required={required && validationMode === 'native'} disabled={disabled}
-      aria-label="Thời điểm (dd/mm/yyyy HH:mm)" aria-invalid={validationMode === 'manual' && !inputIsValid}
+      aria-label={ariaLabel || undefined} aria-invalid={validationMode === 'manual' && !inputIsValid}
       onChange={event => changeText(event.target.value, event.currentTarget)}
       onBlur={event => {
         const valid = event.currentTarget.value ? parseDateTime(event.currentTarget.value) !== null : !required
@@ -105,16 +106,18 @@ export function DateTimeInput({ value, defaultValue = '', onChange, name, requir
           ? 'Nhập thời điểm hợp lệ theo định dạng dd/mm/yyyy HH:mm.' : '')
         reportValidity(valid)
       }} />
-    <input ref={picker} className="date-input-native" type="datetime-local" value={currentValue} disabled={disabled}
-      tabIndex={-1} aria-hidden="true" onChange={event => {
-        const next = event.target.value
-        setDraft(formatDateTime(next))
-        textInput.current?.setCustomValidity('')
-        reportValidity(!!next || !required)
-        update(next)
-      }} />
-    <button type="button" className="date-input-button" aria-label="Chọn ngày và giờ" title="Chọn ngày và giờ" disabled={disabled} onClick={openPicker}>
-      <CalendarDays size={18} aria-hidden="true" />
-    </button>
+    <span className="date-input-picker">
+      <input ref={picker} className="date-input-native date-input-native--anchored" type="datetime-local" value={currentValue} disabled={disabled}
+        tabIndex={-1} aria-hidden="true" onChange={event => {
+          const next = event.target.value
+          setDraft(formatDateTime(next))
+          textInput.current?.setCustomValidity('')
+          reportValidity(!!next || !required)
+          update(next)
+        }} />
+      <button type="button" className="date-input-button" aria-label="Chọn ngày và giờ" title="Chọn ngày và giờ" disabled={disabled} onClick={openPicker}>
+        <CalendarDays size={18} aria-hidden="true" />
+      </button>
+    </span>
   </span>
 }

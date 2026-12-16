@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { ClaySelect } from '../../components/ClaySelect'
 import { DateInput } from '../../components/DateInput'
 import { emptyDraft, roles, type Role, type SchoolUser, type UserDraft } from './model'
 import { validateUserDraft } from './validation'
@@ -41,7 +42,7 @@ export function UserForm({ current, users, onSave, onCancel, onSavingChange }: P
       <label className="field">Họ và tên <input required maxLength={120} value={draft.fullName} onChange={event => setDraft({ ...draft, fullName: event.target.value })} placeholder="Nguyễn Văn A" /></label>
       <label className="field">Email (không bắt buộc nếu có SĐT) <input type="email" maxLength={254} value={draft.email} onChange={event => setDraft({ ...draft, email: event.target.value })} placeholder="name@school.edu.vn" /></label>
       <label className="field">Số điện thoại đăng nhập <input type="tel" maxLength={30} value={draft.phoneNumber ?? ''} onChange={event => setDraft({ ...draft, phoneNumber: event.target.value })} placeholder="0901234567" /></label>
-      <label className="field">Trạng thái <select value={draft.status} onChange={event => setDraft({ ...draft, status: event.target.value as UserDraft['status'] })}><option value="ACTIVE">Đang hoạt động</option><option value="SUSPENDED">Tạm khóa</option></select></label>
+      <label className="field">Trạng thái <ClaySelect ariaLabel="Trạng thái" value={draft.status} options={[{ value: 'ACTIVE', label: 'Đang hoạt động', tone: 'success' }, { value: 'SUSPENDED', label: 'Tạm khóa', tone: 'danger' }]} onChange={value => setDraft({ ...draft, status: value as UserDraft['status'] })} /></label>
     </div>
 
     <fieldset className="form-section role-fieldset"><legend>Vai trò nghiệp vụ</legend><p>Một tài khoản có thể mang nhiều vai trò.</p><div className="role-choices">{roles.map(role => <label className="choice" key={role.id} aria-label={role.label}><input type="checkbox" checked={draft.roles.includes(role.id)} onChange={() => setDraft({ ...draft, roles: toggle<Role>(draft.roles, role.id) })} /><span><strong>{role.label}</strong><small>{role.description}</small></span></label>)}</div></fieldset>

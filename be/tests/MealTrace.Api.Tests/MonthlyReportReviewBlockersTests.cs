@@ -18,6 +18,7 @@ using MealTrace.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.VisualBasic.FileIO;
 using static MealTrace.Api.Tests.AuthenticationTests;
 
 namespace MealTrace.Api.Tests;
@@ -346,6 +347,45 @@ public sealed class MonthlyReportReviewBlockersTests
         File.WriteAllBytes(Path.Combine(output, "recomputed.pdf"), recomputed);
     }
 
+    private static readonly string[] ExpectedCsvHeaders58 =
+    [
+        "view", "kind", "periodStart", "periodEnd", "classId", "mealType",
+        "mealDate", "servingVersionId", "pinnedSettlementId", "latestSettlementId",
+        "ingredientUseId", "nutrientVersionId", "weightBasis", "sourceVersionId",
+        "supplierRevisionId", "supplierName", "referenceDate", "lotRef", "sourceReason",
+        "quantity", "unit", "kcal", "proteinG", "fatG", "carbG",
+        "kcalPer100G", "proteinPer100G", "fatPer100G", "carbPer100G",
+        "edibleFraction", "gramsPerMl", "grossGrams", "densityApplied", "edibleGrams",
+        "algorithmVersion", "roundingVersion",
+        "actor", "eventAt", "hash", "referenceStatus", "approvedBy", "approvedAt", "approvedHash",
+        "reason", "validAt", "knownAt", "comparisonKind", "approvedValue", "recomputedValue", "delta",
+        "classNameCurrent", "ingredientName", "deliveryRef", "settledPortions",
+        "mealLevelServedPortions", "mealLevelServedPortionsStatus", "servedDishPortions", "dishCount"
+    ];
+
+    internal static List<string[]> ParseCsv(byte[] csv)
+    {
+        using var parser = new TextFieldParser(new MemoryStream(csv), Encoding.UTF8)
+        {
+            HasFieldsEnclosedInQuotes = true,
+            TrimWhiteSpace = false
+        };
+        parser.SetDelimiters(",");
+
+        var rows = new List<string[]>();
+        while (!parser.EndOfData)
+            rows.Add(parser.ReadFields()!);
+
+        return rows;
+    }
+
+    private static string CellByHeader(string[] headers, string[] row, string name)
+    {
+        var idx = Array.IndexOf(headers, name);
+        Assert.True(idx >= 0, $"Missing CSV header '{name}'.");
+        return row[idx];
+    }
+
     [Fact]
     public void CsvExport_IncludesBr061TraceabilityAndBr064RecomputedComparison()
     {
@@ -356,11 +396,13 @@ public sealed class MonthlyReportReviewBlockersTests
         var comparison = MonthlyReportComparer.Compare(v1, v2);
         var validAt = new DateTimeOffset(2026, 12, 1, 2, 30, 0, TimeSpan.FromHours(7));
         var knownAt = new DateTimeOffset(2026, 12, 2, 10, 0, 0, TimeSpan.FromHours(7));
+        var classNames = new Dictionary<Guid, string> { [Id(1)] = "Lớp Mầm 1" };
 
         var bytes = MonthlyReportCsvExport.Write("RECOMPUTED", new string('c', 64), "actor-recompute", knownAt,
             v2, "UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE", "actor-approve", validAt, new string('a', 64),
             "Audit comparison reason", validAt, knownAt, comparison,
-            "monthly-sum-away-from-zero-v1");
+            "monthly-sum-away-from-zero-v1", classNames);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
         var csv = Encoding.UTF8.GetString(bytes);
 
         Assert.Contains("\"servingVersionId\"", csv);
@@ -382,23 +424,358 @@ public sealed class MonthlyReportReviewBlockersTests
         Assert.Contains("\"gross\"", csv);
         Assert.Contains("\"L1\"", csv);
         Assert.Contains("\"2026-12-01\"", csv);
-        Assert.Contains(",1200,\"g\"", csv);
-        var lines = csv.TrimStart('\uFEFF').Split('\n');
-        var headers = lines[0].TrimEnd('\r').Split(',').Select(x => x.Trim('"')).ToArray();
-        var nutrientInput = lines.Single(x => x.Contains("\"NUTRIENT_INPUT\"", StringComparison.Ordinal) &&
-            x.Contains(Id(91).ToString(), StringComparison.Ordinal)).TrimEnd('\r').Split(',');
-        string Field(string name) => nutrientInput[Array.IndexOf(headers, name)].Trim('"');
-        Assert.Equal("1200", Field("quantity"));
-        Assert.Equal("g", Field("unit"));
-        Assert.Equal("gross", Field("weightBasis"));
-        Assert.Equal("100", Field("kcalPer100G"));
-        Assert.Equal("10", Field("proteinPer100G"));
-        Assert.Equal("5", Field("fatPer100G"));
-        Assert.Equal("2", Field("carbPer100G"));
-        Assert.Equal("1", Field("edibleFraction"));
-        Assert.Equal("1200", Field("kcal"));
-        Assert.Equal(v2.AlgorithmVersion, Field("algorithmVersion"));
-        Assert.Equal("monthly-sum-away-from-zero-v1", Field("roundingVersion"));
+
+        var parsed = ParseCsv(bytes);
+        var headers = parsed[0];
+        Assert.Equal(58, headers.Length);
+        Assert.Equal(ExpectedCsvHeaders58, headers);
+        Assert.All(parsed, row => Assert.Equal(58, row.Length));
+
+        var totalRow = parsed.Single(r => CellByHeader(headers, r, "kind") == "TOTAL");
+        Assert.Equal("RECOMPUTED", CellByHeader(headers, totalRow, "view"));
+        Assert.Equal("12", CellByHeader(headers, totalRow, "settledPortions"));
+        Assert.Equal("22", CellByHeader(headers, totalRow, "servedDishPortions"));
+        Assert.Equal("", CellByHeader(headers, totalRow, "classNameCurrent"));
+        Assert.Equal("", CellByHeader(headers, totalRow, "dishCount"));
+
+        var mealRow = parsed.Single(r => CellByHeader(headers, r, "kind") == "MEAL");
+        Assert.Equal("", CellByHeader(headers, mealRow, "quantity"));
+        Assert.Equal("", CellByHeader(headers, mealRow, "unit"));
+        Assert.Equal("Lớp Mầm 1", CellByHeader(headers, mealRow, "classNameCurrent"));
+        Assert.Equal("12", CellByHeader(headers, mealRow, "settledPortions"));
+        Assert.Equal("", CellByHeader(headers, mealRow, "mealLevelServedPortions"));
+        Assert.Equal("UNAVAILABLE", CellByHeader(headers, mealRow, "mealLevelServedPortionsStatus"));
+        Assert.Equal("22", CellByHeader(headers, mealRow, "servedDishPortions"));
+        Assert.Equal("2", CellByHeader(headers, mealRow, "dishCount"));
+
+        var nutrientInput = parsed.Single(r => CellByHeader(headers, r, "kind") == "NUTRIENT_INPUT" &&
+            CellByHeader(headers, r, "nutrientVersionId") == Id(91).ToString());
+        Assert.Equal("1200", CellByHeader(headers, nutrientInput, "quantity"));
+        Assert.Equal("g", CellByHeader(headers, nutrientInput, "unit"));
+        Assert.Equal("gross", CellByHeader(headers, nutrientInput, "weightBasis"));
+        Assert.Equal("100", CellByHeader(headers, nutrientInput, "kcalPer100G"));
+        Assert.Equal("10", CellByHeader(headers, nutrientInput, "proteinPer100G"));
+        Assert.Equal("5", CellByHeader(headers, nutrientInput, "fatPer100G"));
+        Assert.Equal("2", CellByHeader(headers, nutrientInput, "carbPer100G"));
+        Assert.Equal("1", CellByHeader(headers, nutrientInput, "edibleFraction"));
+        Assert.Equal("1200", CellByHeader(headers, nutrientInput, "kcal"));
+        Assert.Equal(v2.AlgorithmVersion, CellByHeader(headers, nutrientInput, "algorithmVersion"));
+        Assert.Equal("monthly-sum-away-from-zero-v1", CellByHeader(headers, nutrientInput, "roundingVersion"));
+        Assert.Equal(knownAt.ToUniversalTime().ToString("O"), CellByHeader(headers, nutrientInput, "eventAt"));
+        Assert.Equal("Lớp Mầm 1", CellByHeader(headers, nutrientInput, "classNameCurrent"));
+        Assert.Equal("", CellByHeader(headers, nutrientInput, "ingredientName"));
+
+        var sourceTraces = parsed.Where(r => CellByHeader(headers, r, "kind") == "SOURCE_TRACE" &&
+            CellByHeader(headers, r, "nutrientVersionId") == Id(91).ToString()).ToArray();
+        Assert.Equal(2, sourceTraces.Length);
+        Assert.Contains(sourceTraces, r => CellByHeader(headers, r, "quantity") == "800" && CellByHeader(headers, r, "deliveryRef") == "D1" && CellByHeader(headers, r, "lotRef") == "L1");
+        Assert.Contains(sourceTraces, r => CellByHeader(headers, r, "quantity") == "400" && CellByHeader(headers, r, "deliveryRef") == "D2" && CellByHeader(headers, r, "lotRef") == "L2");
+
+        var nutrientDeltas = parsed.Where(r => CellByHeader(headers, r, "kind") == "NUTRIENT_DELTA").ToArray();
+        Assert.NotEmpty(nutrientDeltas);
+        Assert.All(nutrientDeltas, r =>
+        {
+            for (var i = 50; i < 58; i++) Assert.Equal("", r[i]);
+        });
+
+        var inputDiffs = parsed.Where(r => CellByHeader(headers, r, "kind") == "INPUT_DIFFERENCE").ToArray();
+        Assert.NotEmpty(inputDiffs);
+        Assert.Contains(inputDiffs, r => CellByHeader(headers, r, "classNameCurrent") == "Lớp Mầm 1");
+    }
+
+    [Fact]
+    public void CsvExport_PortionScenarios_Handles30x3Dishes_PinnedVsLatest_NullVsZero_AndSchoolWide()
+    {
+        var day = new MealDay { Id = Id(10), Date = new DateOnly(2026, 12, 1), MealType = "Lunch", SchoolYear = "2026" };
+        var classA = new SchoolClass { Id = Id(1), Name = "Chồi 1", SchoolYear = "2026" };
+        var classB = new SchoolClass { Id = Id(2), Name = "Chồi 2", SchoolYear = "2026" };
+        var classNames = new Dictionary<Guid, string> { [classA.Id] = classA.Name, [classB.Id] = classB.Name };
+
+        Serving BuildServing(Guid classId, Guid settlementId, params int[] dishPortions)
+        {
+            var serving = new Serving { Id = Guid.NewGuid(), MealDayId = day.Id, ClassId = classId };
+            var sv = new ServingVersion
+            {
+                Id = Guid.NewGuid(), ServingId = serving.Id, Version = 1, MenuVersionId = Id(40),
+                SettlementId = settlementId, SnapshotToken = "tok", ResponsibleStaffId = "staff",
+                Dishes = dishPortions.Select((p, idx) => new ServedDish
+                {
+                    Id = Guid.NewGuid(),
+                    PlannedRecipeVersionId = Id(70 + idx),
+                    ActualRecipeVersionId = Id(70 + idx),
+                    ServedPortions = p,
+                    IngredientUses = []
+                }).ToList()
+            };
+            serving.Versions = [sv];
+            return serving;
+        }
+
+        // Case 1: 30 settled x 3 dishes (each 30 portions -> servedDishPortions=90, dishCount=3)
+        // plus pinned=28 vs latest=30 -> uses latest=30.
+        var pinned28 = new PortionSettlement { Id = Id(20), MealDayId = day.Id, ClassId = classA.Id, Version = 1, Count = 28, SettledBy = "admin", SettledAt = DateTimeOffset.UtcNow };
+        var latest30 = new PortionSettlement { Id = Id(21), MealDayId = day.Id, ClassId = classA.Id, Version = 2, Count = 30, SettledBy = "admin", SettledAt = DateTimeOffset.UtcNow.AddMinutes(1), SupersedesId = pinned28.Id };
+        var serving30x3 = BuildServing(classA.Id, pinned28.Id, 30, 30, 30);
+        var payload30x3 = MonthlyReportCalculator.Calculate(
+            new ReportDraftRequest(day.Date, day.Date, [classA.Id], ["Lunch"]),
+            new DraftReadData([classA], [day], [pinned28, latest30], [serving30x3], new Dictionary<Guid, DraftSource>()));
+
+        var csv30x3 = ParseCsv(MonthlyReportCsvExport.Write("AS_APPROVED", new string('a', 64), "admin", DateTimeOffset.UtcNow, payload30x3, classNames: classNames));
+        var h = csv30x3[0];
+        var total30x3 = csv30x3.Single(r => CellByHeader(h, r, "kind") == "TOTAL");
+        var meal30x3 = csv30x3.Single(r => CellByHeader(h, r, "kind") == "MEAL");
+        Assert.Equal("30", CellByHeader(h, total30x3, "settledPortions"));
+        Assert.Equal("90", CellByHeader(h, total30x3, "servedDishPortions"));
+        Assert.Equal(pinned28.Id.ToString(), CellByHeader(h, meal30x3, "pinnedSettlementId"));
+        Assert.Equal(latest30.Id.ToString(), CellByHeader(h, meal30x3, "latestSettlementId"));
+        Assert.Equal("30", CellByHeader(h, meal30x3, "settledPortions"));
+        Assert.Equal("", CellByHeader(h, meal30x3, "mealLevelServedPortions"));
+        Assert.Equal("UNAVAILABLE", CellByHeader(h, meal30x3, "mealLevelServedPortionsStatus"));
+        Assert.Equal("90", CellByHeader(h, meal30x3, "servedDishPortions"));
+        Assert.Equal("3", CellByHeader(h, meal30x3, "dishCount"));
+        Assert.Equal("", CellByHeader(h, meal30x3, "quantity"));
+        Assert.Equal("", CellByHeader(h, meal30x3, "unit"));
+
+        // Case 2: 30/28/25 dish portions across 3 dishes -> servedDishPortions=83, dishCount=3
+        var serving302825 = BuildServing(classA.Id, latest30.Id, 30, 28, 25);
+        var payload302825 = MonthlyReportCalculator.Calculate(
+            new ReportDraftRequest(day.Date, day.Date, [classA.Id], ["Lunch"]),
+            new DraftReadData([classA], [day], [latest30], [serving302825], new Dictionary<Guid, DraftSource>()));
+        var csv302825 = ParseCsv(MonthlyReportCsvExport.Write("AS_APPROVED", new string('a', 64), "admin", DateTimeOffset.UtcNow, payload302825, classNames: classNames));
+        var meal302825 = csv302825.Single(r => CellByHeader(h, r, "kind") == "MEAL");
+        Assert.Equal("83", CellByHeader(h, meal302825, "servedDishPortions"));
+        Assert.Equal("3", CellByHeader(h, meal302825, "dishCount"));
+
+        // Case 3: null vs 0 (Serving == null -> "", Serving != null with 0 portions -> "0")
+        var payloadNullServing = MonthlyReportCalculator.Calculate(
+            new ReportDraftRequest(day.Date, day.Date, [classA.Id], ["Lunch"]),
+            new DraftReadData([classA], [day], [latest30], [], new Dictionary<Guid, DraftSource>()));
+        var csvNullServing = ParseCsv(MonthlyReportCsvExport.Write("AS_APPROVED", new string('a', 64), "admin", DateTimeOffset.UtcNow, payloadNullServing, classNames: classNames));
+        var mealNullServing = csvNullServing.Single(r => CellByHeader(h, r, "kind") == "MEAL");
+        var totalNullServing = csvNullServing.Single(r => CellByHeader(h, r, "kind") == "TOTAL");
+        Assert.Equal("", CellByHeader(h, mealNullServing, "servedDishPortions"));
+        Assert.Equal("", CellByHeader(h, mealNullServing, "dishCount"));
+        Assert.Equal("", CellByHeader(h, totalNullServing, "servedDishPortions"));
+
+        var servingZero = BuildServing(classA.Id, latest30.Id, 0, 0);
+        var payloadZero = MonthlyReportCalculator.Calculate(
+            new ReportDraftRequest(day.Date, day.Date, [classA.Id], ["Lunch"]),
+            new DraftReadData([classA], [day], [latest30], [servingZero], new Dictionary<Guid, DraftSource>()));
+        var csvZero = ParseCsv(MonthlyReportCsvExport.Write("AS_APPROVED", new string('a', 64), "admin", DateTimeOffset.UtcNow, payloadZero, classNames: classNames));
+        var mealZero = csvZero.Single(r => CellByHeader(h, r, "kind") == "MEAL");
+        var totalZero = csvZero.Single(r => CellByHeader(h, r, "kind") == "TOTAL");
+        Assert.Equal("0", CellByHeader(h, mealZero, "servedDishPortions"));
+        Assert.Equal("2", CellByHeader(h, mealZero, "dishCount"));
+        Assert.Equal("0", CellByHeader(h, totalZero, "servedDishPortions"));
+
+        // Case 4: School-wide settlement (ClassId == null) shared between 2 classes -> empty settledPortions on both MEAL rows and TOTAL
+        var schoolWide = new PortionSettlement { Id = Id(25), MealDayId = day.Id, ClassId = null, Version = 1, Count = 50, SettledBy = "admin", SettledAt = DateTimeOffset.UtcNow };
+        var payloadSchoolWide = MonthlyReportCalculator.Calculate(
+            new ReportDraftRequest(day.Date, day.Date, [classA.Id, classB.Id], ["Lunch"]),
+            new DraftReadData([classA, classB], [day], [schoolWide], [], new Dictionary<Guid, DraftSource>()));
+        var csvSchoolWide = ParseCsv(MonthlyReportCsvExport.Write("AS_APPROVED", new string('a', 64), "admin", DateTimeOffset.UtcNow, payloadSchoolWide, classNames: classNames));
+        var totalSw = csvSchoolWide.Single(r => CellByHeader(h, r, "kind") == "TOTAL");
+        var mealsSw = csvSchoolWide.Where(r => CellByHeader(h, r, "kind") == "MEAL").ToArray();
+        Assert.Equal(2, mealsSw.Length);
+        Assert.Equal("", CellByHeader(h, totalSw, "settledPortions"));
+        Assert.All(mealsSw, m => Assert.Equal("", CellByHeader(h, m, "settledPortions")));
+    }
+
+    [Fact]
+    public void CsvExport_OldSnapshotMissingIngredientName_SplitSource_DeliveryRef_FormulaInjection_AndMultiline()
+    {
+        var basePayload = BuildPayload(Id(31), Id(20), servedPortions: 10, useQuantity: 1200m, useUnit: "g",
+            alloc1Qty: 800m, alloc2Qty: 400m, nutrientVersionId: Id(91), reverseOrder: false);
+        var meal = basePayload.Projection.Meals.Single();
+        var dish0 = meal.Serving!.Dishes.Single(d => d.IngredientUses.Count == 2);
+        var splitUse = dish0.IngredientUses.Single(u => u.Allocations.Count == 2);
+        var singleUse = dish0.IngredientUses.Single(u => u.Allocations.Count == 1);
+        var useWithSnapshotName = splitUse with
+        {
+            IngredientName = "=SUM(1,1)\r\nGạo \"Tám\"",
+            Allocations =
+            [
+                splitUse.Allocations[0] with
+                {
+                    Source = splitUse.Allocations[0].Source! with
+                    {
+                        SupplierName = "@EvilSupplier",
+                        DeliveryRef = "-XK-001\nLine2",
+                        LotRef = "+LOT-1"
+                    }
+                },
+                splitUse.Allocations[1] with
+                {
+                    Source = splitUse.Allocations[1].Source! with
+                    {
+                        DeliveryRef = "XK-002",
+                        LotRef = "LOT-2"
+                    }
+                }
+            ]
+        };
+        var oldSnapshotUseNoName = singleUse with { IngredientName = null };
+        var updatedPayload = basePayload with
+        {
+            Projection = basePayload.Projection with
+            {
+                Meals =
+                [
+                    meal with
+                    {
+                        Serving = meal.Serving with
+                        {
+                            Dishes = [dish0 with { IngredientUses = [useWithSnapshotName, oldSnapshotUseNoName] }]
+                        }
+                    }
+                ]
+            }
+        };
+
+        var nfdClassName = "+Lơ\u0301p\nChô\u0300i";
+        var bytes = MonthlyReportCsvExport.Write("AS_APPROVED", new string('a', 64), "admin", DateTimeOffset.UtcNow,
+            updatedPayload, classNames: new Dictionary<Guid, string> { [Id(1)] = nfdClassName });
+
+        // Ensure CSV strings are not mutated with FormC normalization.
+        Assert.Contains(nfdClassName, Encoding.UTF8.GetString(bytes));
+
+        var parsed = ParseCsv(bytes);
+        var h = parsed[0];
+        Assert.Equal(58, h.Length);
+        Assert.All(parsed, r => Assert.Equal(58, r.Length));
+
+        var namedInput = parsed.Single(r => CellByHeader(h, r, "kind") == "NUTRIENT_INPUT" &&
+            CellByHeader(h, r, "ingredientUseId") == useWithSnapshotName.Id.ToString());
+        Assert.Equal("'" + nfdClassName, CellByHeader(h, namedInput, "classNameCurrent"));
+        Assert.Equal("'=SUM(1,1)\r\nGạo \"Tám\"", CellByHeader(h, namedInput, "ingredientName"));
+        Assert.Equal("1200", CellByHeader(h, namedInput, "quantity"));
+
+        var oldInput = parsed.Single(r => CellByHeader(h, r, "kind") == "NUTRIENT_INPUT" &&
+            CellByHeader(h, r, "ingredientUseId") == oldSnapshotUseNoName.Id.ToString());
+        Assert.Equal("", CellByHeader(h, oldInput, "ingredientName"));
+
+        var traces = parsed.Where(r => CellByHeader(h, r, "kind") == "SOURCE_TRACE" &&
+            CellByHeader(h, r, "ingredientUseId") == useWithSnapshotName.Id.ToString()).ToArray();
+        Assert.Equal(2, traces.Length);
+        Assert.Contains(traces, r => CellByHeader(h, r, "quantity") == "800" &&
+            CellByHeader(h, r, "supplierName") == "'@EvilSupplier" &&
+            CellByHeader(h, r, "deliveryRef") == "'-XK-001\nLine2" &&
+            CellByHeader(h, r, "lotRef") == "'+LOT-1");
+        Assert.Contains(traces, r => CellByHeader(h, r, "quantity") == "400" &&
+            CellByHeader(h, r, "deliveryRef") == "XK-002" &&
+            CellByHeader(h, r, "lotRef") == "LOT-2");
+
+        // Missing source artifact in SOURCE_TRACE leaves source metadata and deliveryRef empty without crashing.
+        var missingSourceUse = oldSnapshotUseNoName with
+        {
+            Allocations = [oldSnapshotUseNoName.Allocations[0] with { Source = null }]
+        };
+        var missingSourcePayload = updatedPayload with
+        {
+            Projection = updatedPayload.Projection with
+            {
+                Meals =
+                [
+                    updatedPayload.Projection.Meals[0] with
+                    {
+                        Serving = updatedPayload.Projection.Meals[0].Serving! with
+                        {
+                            Dishes = [dish0 with { IngredientUses = [missingSourceUse] }]
+                        }
+                    }
+                ]
+            }
+        };
+        var missingSourceCsv = ParseCsv(MonthlyReportCsvExport.Write("AS_APPROVED", new string('a', 64), "admin", DateTimeOffset.UtcNow, missingSourcePayload));
+        var missingTrace = missingSourceCsv.Single(r => CellByHeader(h, r, "kind") == "SOURCE_TRACE");
+        Assert.Equal(missingSourceUse.Allocations[0].SourceEntryVersionId.ToString(), CellByHeader(h, missingTrace, "sourceVersionId"));
+        Assert.Equal("", CellByHeader(h, missingTrace, "supplierName"));
+        Assert.Equal("", CellByHeader(h, missingTrace, "deliveryRef"));
+        Assert.Equal("", CellByHeader(h, missingTrace, "lotRef"));
+    }
+
+    [Fact]
+    public void PdfExport_WordWrapAndSection2PageBreak_SucceedsWithNfcAndLotCode()
+    {
+        var payload = BuildPayload(Id(31), Id(20), servedPortions: 10, useQuantity: 1000m, useUnit: "g",
+            alloc1Qty: 600m, alloc2Qty: 400m, nutrientVersionId: Id(91), reverseOrder: false);
+        var meal = payload.Projection.Meals.Single();
+        var nfdIngredient = "Ga\u0323o ta\u0301m tho\u031bm Ha\u0309i Ha\u0323u"; // NFD Vietnamese
+        var multiDish = meal with
+        {
+            Serving = meal.Serving! with
+            {
+                Dishes = Enumerable.Range(0, 6).Select(i => meal.Serving.Dishes[0] with
+                {
+                    ServedPortions = 10 + i,
+                    IngredientUses = meal.Serving.Dishes[0].IngredientUses.Select(u => u with
+                    {
+                        IngredientName = nfdIngredient,
+                        Allocations = u.Allocations.Select(a => a with
+                        {
+                            Source = a.Source is null ? null : a.Source with
+                            {
+                                SupplierName = "Hợp tác xã Nông sản Sạch Đồng Bằng Sông Hồng",
+                                LotRef = "LO-20261209-01",
+                                DeliveryRef = "XK-20261209-0012"
+                            }
+                        }).ToArray()
+                    }).ToArray()
+                }).ToArray()
+            }
+        };
+        var sample = payload with { Projection = payload.Projection with { Meals = [multiDish] } };
+        var pdf = MonthlyReportPdfExport.Write("AS_APPROVED", new string('a', 64),
+            "admin-id", new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.FromHours(7)),
+            sample, "Đã kiểm tra đầy đủ", approvedHash: new string('a', 64),
+            roundingVersion: "monthly-sum-away-from-zero-v1",
+            classNames: new Dictionary<Guid, string> { [Id(1)] = "Mầm 1" });
+
+        Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(pdf[..5]));
+        using var stream = new MemoryStream(pdf);
+        using var parsed = PdfSharp.Pdf.IO.PdfReader.Open(stream, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        Assert.True(parsed.PageCount > 1);
+    }
+
+    [Fact]
+    public void PdfExport_RecomputedWithManyLongClassesAndNfd_SucceedsAndPaginates()
+    {
+        var basePayload = BuildPayload(Id(31), Id(20), servedPortions: 10, useQuantity: 1000m, useUnit: "g",
+            alloc1Qty: 600m, alloc2Qty: 400m, nutrientVersionId: Id(91), reverseOrder: false);
+        var templateMeal = basePayload.Projection.Meals.Single();
+        var classIds = Enumerable.Range(1, 10).Select(Id).ToArray();
+        var classNames = classIds.ToDictionary(
+            id => id,
+            id => $"Lơ\u0301p Mâ\u0300m Non Chất Lươ\u0323ng Cao {id.ToString()[..8]} – Cơ Sơ\u0309 Đô\u0300ng Bă\u0300ng Sông Hô\u0300ng");
+        var meals = classIds.Select(cid => templateMeal with { ClassId = cid }).ToArray();
+        var payload = basePayload with
+        {
+            Projection = basePayload.Projection with
+            {
+                Scope = basePayload.Projection.Scope with { ClassIds = classIds },
+                Meals = meals
+            }
+        };
+        var approvedHash = "9f8e7d6c5b4a39281716151413121110fedcba98765432100123456789abcdef";
+        var recomputedHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var comparison = new MonthlyReportComparison(
+            [new MonthlyReportNutrientDelta("kcal", 1000m, 1200m, 200m)],
+            [new MonthlyReportInputDifference(Id(51), "INGREDIENT_QUANTITY", "1000 g", "1200 g", "Điều chỉnh số liệu") { ClassId = classIds[0] }]);
+
+        var pdf = MonthlyReportPdfExport.Write("RECOMPUTED", recomputedHash, "recomputer",
+            DateTimeOffset.UtcNow, payload, "Kiểm tra đối chiếu", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE", "approver", DateTimeOffset.UtcNow.AddDays(-1),
+            approvedHash, comparison, "monthly-sum-away-from-zero-v1", classNames: classNames);
+        var pdfNullApprovedHash = MonthlyReportPdfExport.Write("RECOMPUTED", recomputedHash, "recomputer",
+            DateTimeOffset.UtcNow, payload, "Kiểm tra đối chiếu", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE", "approver", DateTimeOffset.UtcNow.AddDays(-1),
+            null, comparison, "monthly-sum-away-from-zero-v1", classNames: classNames);
+
+        Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(pdf[..5]));
+        Assert.NotEqual(pdf, pdfNullApprovedHash);
+        using var stream = new MemoryStream(pdf);
+        using var parsed = PdfSharp.Pdf.IO.PdfReader.Open(stream, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        Assert.True(parsed.PageCount > 1);
     }
 
     [Fact]

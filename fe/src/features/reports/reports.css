@@ -13,9 +13,14 @@
 .report-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .report-actions > .field { flex: 1 1 12rem; }
 .report-actions > .button { max-width: 100%; }
+.report-actions-export { align-items: center; padding: 10px; border-radius: 12px; background: #f8f5f0; border: 1px solid #ece3d7; }
+.report-actions-export > .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; }
+.report-actions-export > .button > svg { flex: 0 0 auto; }
+.report-spin { animation: report-spin .8s linear infinite; }
+@keyframes report-spin { to { transform: rotate(360deg); } }
 .report-metrics { margin: 0; }
 .report-metrics > div { background: #f8f4ff; border: 1px solid #e9e0f7; border-radius: 12px; padding: 10px 12px; }
-.report-metrics dt { color: #625475; font-weight: 800; }
+.report-metrics dt { color: #625475; font-weight: 800; line-height: 1.35; text-wrap: balance; }
 .report-metrics dd { margin: 4px 0 0; color: var(--ink); font-weight: 900; }
 .report-metrics small, .report-id { color: var(--muted); }
 .report-use { border-inline-start: 2px solid #d9c8f4; padding-inline-start: 10px; margin-block: 8px; }
@@ -38,6 +43,10 @@
 @container report-card (max-width: 480px) {
   .report-fields, .report-actions-export, .report-actions-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .report-actions-export, .report-actions-pair { display: grid; align-items: stretch; }
+  .report-actions-export { padding: 8px; gap: 6px; }
+  .report-actions-export > .button {
+    min-height: 44px; min-width: 0; padding-inline: 6px; gap: 5px; font-size: .875rem; white-space: nowrap; line-height: 1.25; text-align: center;
+  }
 }
 @container report-card (max-width: 355px) {
   .report-fields { grid-template-columns: minmax(0, 1fr); }
@@ -45,11 +54,15 @@
 @media (max-width: 520px) {
   .report-actions > .button { flex: 1 1 auto; min-height: 44px; }
   .report-actions > .field { flex-basis: 100%; }
-  .report-actions-pair, .report-actions-review { display: grid; align-items: stretch; }
-  .report-actions-pair, .report-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-actions-pair, .report-actions-review, .report-actions-export { display: grid; align-items: stretch; }
+  .report-actions-pair, .report-actions-export, .report-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .report-actions-review { grid-template-columns: minmax(0, 1.25fr) minmax(0, .8fr) minmax(0, 1fr); }
-  .report-actions-pair > .button, .report-actions-review > .button, .report-actions-export > .button {
-    min-width: 0; padding-inline: 4px; white-space: normal; line-height: 1.25;
+  .report-actions-export { padding: 8px; gap: 6px; }
+  .report-actions-pair > .button, .report-actions-review > .button {
+    min-width: 0; min-height: 44px; padding-inline: 8px; white-space: normal; line-height: 1.25; text-align: center;
+  }
+  .report-actions-export > .button {
+    min-width: 0; min-height: 44px; padding-inline: 6px; gap: 5px; font-size: .875rem; white-space: nowrap; line-height: 1.25; text-align: center;
   }
   .report-metrics > div { padding-inline: 8px; overflow-wrap: anywhere; }
 }
