@@ -62,22 +62,9 @@ internal sealed class MealDecisionRepository(MealTraceDbContext db) : IMealDecis
         return await PersistenceErrors.ExecuteAsync(async () =>
         {
             var dated = db.MealAbsences.AsNoTracking().Where(x => x.FromDate <= day.Date && x.ToDate >= day.Date && x.ReportedAt <= asOf && x.ReportedAt < day.CutoffAt && (x.CancelledAt == null || x.CancelledAt > asOf || x.CancelledAt >= day.CutoffAt));
-            IQueryable<MealAbsence>? relevant = null;
-            foreach (var group in members.GroupBy(x => x.SchoolYear))
-            {
-                var code = group.Key;
-                var yearIds = group.Select(x => x.StudentId).ToArray();
-                var query = dated.Where(x => yearIds.Contains(x.StudentId) && (x.SchoolYear == null || x.SchoolYear == code));
-                var year = group.First();
-                if (year.YearStart is DateOnly start && year.YearEnd is DateOnly end)
-                {
-                    if (day.Date < start || day.Date > end)
-                        continue;
-                    query = query.Where(x => x.SchoolYear != null || (x.FromDate >= start && x.FromDate <= end));
-                }
-
-                relevant = relevant is null ? query : relevant.Concat(query);
-            }
+            var lateAbsences = db.MealAbsences.AsNoTracking().Where(x => x.FromDate <= day.Date && x.ToDate >= day.Date && x.CancelledAt == null && x.ReportedAt > day.CutoffAt);
+            var relevant = ScopeAbsencesByMemberYears(dated, day, members);
+            var relevantLate = ScopeAbsencesByMemberYears(lateAbsences, day, members);
             var validEvents = db.MealRegistrations.AsNoTracking().Where(x => x.MealDayId == day.Id && x.RecordedAt <= asOf && x.RecordedAt < day.CutoffAt);
             // Unique (MealDayId, StudentId, Sequence) guarantees one latest valid event per child.
             var events = validEvents.Where(x => ids.Contains(x.StudentId) && !validEvents.Any(newer => newer.StudentId == x.StudentId && newer.Sequence > x.Sequence)).Select(x => new MealDecisionEvidenceRow
@@ -89,17 +76,51 @@ internal sealed class MealDecisionRepository(MealTraceDbContext db) : IMealDecis
                 WillEat = x.WillEat,
                 Reason = x.Reason
             });
-            var queryEvidence = relevant is null ? events : events.Concat(relevant.Select(x => new MealDecisionEvidenceRow
-            {
-                Kind = 0,
-                StudentId = x.StudentId,
-                Id = x.Id,
-                RecordedAt = x.ReportedAt,
-                WillEat = (bool?)null,
-                Reason = (string?)null
-            }));
+            var queryEvidence = events;
+            if (relevant is not null)
+                queryEvidence = queryEvidence.Concat(relevant.Select(x => new MealDecisionEvidenceRow
+                {
+                    Kind = 0,
+                    StudentId = x.StudentId,
+                    Id = x.Id,
+                    RecordedAt = x.ReportedAt,
+                    WillEat = (bool?)null,
+                    Reason = (string?)null
+                }));
+            if (relevantLate is not null)
+                queryEvidence = queryEvidence.Concat(relevantLate.Select(x => new MealDecisionEvidenceRow
+                {
+                    Kind = 2,
+                    StudentId = x.StudentId,
+                    Id = x.Id,
+                    RecordedAt = x.ReportedAt,
+                    WillEat = (bool?)null,
+                    Reason = (string?)x.Reason
+                }));
             return await queryEvidence.OrderByDescending(x => x.RecordedAt).ThenByDescending(x => x.Id).ToListAsync(ct);
         });
+    }
+
+    private static IQueryable<MealAbsence>? ScopeAbsencesByMemberYears(IQueryable<MealAbsence> baseQuery, MealDay day, List<MealEnrollmentMember> members)
+    {
+        IQueryable<MealAbsence>? relevant = null;
+        foreach (var group in members.GroupBy(x => x.SchoolYear))
+        {
+            var code = group.Key;
+            var yearIds = group.Select(x => x.StudentId).ToArray();
+            var query = baseQuery.Where(x => yearIds.Contains(x.StudentId) && (x.SchoolYear == null || x.SchoolYear == code));
+            var year = group.First();
+            if (year.YearStart is DateOnly start && year.YearEnd is DateOnly end)
+            {
+                if (day.Date < start || day.Date > end)
+                    continue;
+                query = query.Where(x => x.SchoolYear != null || (x.FromDate >= start && x.FromDate <= end));
+            }
+
+            relevant = relevant is null ? query : relevant.Concat(query);
+        }
+
+        return relevant;
     }
     private static IQueryable<Enrollment> Eligible(MealTraceDbContext db, MealDay day, DateTimeOffset now, Guid[]? allowedClasses)
     {

@@ -21,7 +21,9 @@ public sealed class TeacherAttendanceService(
 
     public async Task<Result<TeacherAttendanceResponse>> GetAsync(Guid classId, DateOnly? date, CancellationToken cancellationToken)
     {
-        if (!currentActor.IsInRole(RoleNames.Teacher) || currentActor.UserId is null)
+        var isAdmin = currentActor.IsInRole(RoleNames.Admin);
+        var isTeacher = currentActor.IsInRole(RoleNames.Teacher);
+        if ((!isAdmin && !isTeacher) || currentActor.UserId is null)
             return Result.Forbidden();
         if (classId == Guid.Empty)
             return Result.Invalid("Cần chọn lớp để xem điểm danh.");
@@ -30,20 +32,164 @@ public sealed class TeacherAttendanceService(
         if (attendanceDate > SchoolTime.Today(clock.GetUtcNow()))
             return Result.Invalid("Chỉ xem điểm danh cho ngày hiện tại hoặc ngày đã qua.");
 
-        var className = await repository.FindAssignedClassNameAsync(classId, currentActor.UserId.Value, cancellationToken);
-        if (className is null)
-            return Result.Forbidden();
+        var classInfo = isAdmin
+            ? await repository.FindClassInfoAsync(classId, cancellationToken)
+            : await repository.FindAssignedClassInfoAsync(classId, currentActor.UserId.Value, cancellationToken);
+        if (classInfo is null)
+            return isAdmin ? Result.NotFound("Không tìm thấy lớp học.") : Result.Forbidden();
 
         var roster = await repository.ListEnrolledStudentsAsync(classId, attendanceDate, cancellationToken);
         var records = await repository.ListAttendanceForDateAsync(classId, attendanceDate, cancellationToken);
         var byStudent = records.ToDictionary(x => x.StudentId);
-        return Result.Success(new TeacherAttendanceResponse(
-            classId,
-            className,
-            attendanceDate,
-            roster.Select(student => byStudent.TryGetValue(student.StudentId, out var record)
+
+        var mealDays = await repository.ListMealDaysForClassDateAsync(attendanceDate, classInfo.SchoolYear, cancellationToken);
+        var students = await BuildAttendanceStudentsAsync(classInfo, attendanceDate, roster, byStudent, mealDays, cancellationToken);
+        return Result.Success(new TeacherAttendanceResponse(classId, classInfo.ClassName, attendanceDate, students));
+    }
+
+    private async Task<TeacherAttendanceStudent[]> BuildAttendanceStudentsAsync(
+        AttendanceClassInfoRow classInfo,
+        DateOnly attendanceDate,
+        List<AttendanceRosterStudentRow> roster,
+        Dictionary<Guid, StudentAttendanceRecord> byStudent,
+        List<MealDay> mealDays,
+        CancellationToken cancellationToken)
+    {
+        if (roster.Count == 0)
+            return [];
+
+        if (mealDays.Count == 0)
+            return roster.Select(student => byStudent.TryGetValue(student.StudentId, out var record)
                 ? new TeacherAttendanceStudent(student.StudentId, student.StudentCode, student.FullName, record.Status, record.Note, record.MarkedAt)
-                : new TeacherAttendanceStudent(student.StudentId, student.StudentCode, student.FullName, null, null, null)).ToArray()));
+                : new TeacherAttendanceStudent(student.StudentId, student.StudentCode, student.FullName, null, null, null)).ToArray();
+
+        var mealDayIds = mealDays.Select(x => x.Id).ToArray();
+        var studentIds = roster.Select(x => x.StudentId).ToArray();
+        var academicYear = await repository.FindAcademicYearAsync(classInfo.SchoolYear, cancellationToken);
+        var settlements = (await repository.ListLatestSettlementsForClassDaysAsync(classInfo.ClassId, mealDayIds, cancellationToken))
+            .ToDictionary(x => x.MealDayId);
+        var lockedDayIds = await repository.ListLockedMealDayIdsAsync(classInfo.ClassId, mealDayIds, cancellationToken);
+        var servingDayIds = await repository.ListServingMealDayIdsAsync(classInfo.ClassId, mealDayIds, cancellationToken);
+        var absencesByStudent = (await repository.ListAbsencesForStudentsOnDateAsync(studentIds, attendanceDate, cancellationToken))
+            .Where(a => AbsenceAppliesToClassYear(a, classInfo.SchoolYear, academicYear, attendanceDate))
+            .GroupBy(x => x.StudentId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var registrations = (await repository.ListRegistrationsForClassDaysAsync(mealDayIds, studentIds, cancellationToken))
+            .GroupBy(x => (x.MealDayId, x.StudentId))
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.Sequence).ToList());
+
+        return roster.Select(student =>
+        {
+            byStudent.TryGetValue(student.StudentId, out var record);
+            absencesByStudent.TryGetValue(student.StudentId, out var studentAbsences);
+            var sessions = mealDays.Select(day => BuildSessionStatus(
+                day,
+                student.StudentId,
+                record?.Status,
+                settlements.GetValueOrDefault(day.Id),
+                lockedDayIds.Contains(day.Id),
+                servingDayIds.Contains(day.Id),
+                studentAbsences,
+                registrations.GetValueOrDefault((day.Id, student.StudentId)))).ToArray();
+
+            return new TeacherAttendanceStudent(
+                student.StudentId,
+                student.StudentCode,
+                student.FullName,
+                record?.Status,
+                record?.Note,
+                record?.MarkedAt)
+            {
+                DayAbsenceSummary = SummarizeDayAbsence(sessions),
+                Sessions = sessions
+            };
+        }).ToArray();
+    }
+
+    private static TeacherAttendanceSessionStatus BuildSessionStatus(
+        MealDay day,
+        Guid studentId,
+        string? attendanceStatus,
+        AttendanceSettlementRow? settlement,
+        bool isPreparationLocked,
+        bool hasServing,
+        List<MealAbsence>? studentAbsences,
+        List<MealRegistration>? dayRegistrations)
+    {
+        var (parentAbsenceStatus, parentAbsenceReportedAt) = ResolveParentAbsence(day, studentAbsences);
+        var isSettled = day.SettledAt is not null;
+        bool willEat;
+        if (isSettled && settlement is not null && settlement.Count - settlement.KitchenAdjustment == settlement.StudentIds.Count)
+        {
+            willEat = settlement.StudentIds.Contains(studentId);
+        }
+        else
+        {
+            var latestValidReg = dayRegistrations?.FirstOrDefault(r => r.RecordedAt < day.CutoffAt);
+            var hasTimelyAbsence = studentAbsences is not null && studentAbsences.Any(a =>
+                a.ReportedAt <= day.CutoffAt && (a.CancelledAt is null || a.CancelledAt >= day.CutoffAt));
+            willEat = latestValidReg?.WillEat ?? !hasTimelyAbsence;
+        }
+
+        var discrepancy = attendanceStatus switch
+        {
+            "ABSENT" => willEat
+                ? (parentAbsenceStatus == "LATE" ? "ABSENT_LATE_REPORT_HAS_PORTION" : "ABSENT_UNREPORTED_HAS_PORTION")
+                : "NONE",
+            "PRESENT" or "LATE" => !willEat ? "PRESENT_WITHOUT_PORTION" : "NONE",
+            _ => "NONE"
+        };
+
+        return new TeacherAttendanceSessionStatus(
+            day.Id,
+            day.MealType,
+            day.CutoffAt,
+            isSettled,
+            isPreparationLocked,
+            hasServing,
+            willEat,
+            parentAbsenceStatus,
+            parentAbsenceReportedAt,
+            discrepancy);
+    }
+
+    private static (string Status, DateTimeOffset? ReportedAt) ResolveParentAbsence(MealDay day, List<MealAbsence>? studentAbsences)
+    {
+        if (studentAbsences is null || studentAbsences.Count == 0)
+            return ("NONE", null);
+
+        var active = studentAbsences.FirstOrDefault(a => a.CancelledAt is null);
+        if (active is not null)
+            return (active.ReportedAt <= day.CutoffAt ? "TIMELY" : "LATE", active.ReportedAt);
+
+        var cancelledLate = studentAbsences
+            .Where(a => a.CancelledAt is not null && a.CancelledAt > day.CutoffAt)
+            .OrderByDescending(a => a.CancelledAt)
+            .ThenByDescending(a => a.ReportedAt)
+            .ThenByDescending(a => a.Id)
+            .FirstOrDefault();
+        return cancelledLate is not null
+            ? ("CANCELLED_LATE", cancelledLate.ReportedAt)
+            : ("NONE", null);
+    }
+
+    private static string SummarizeDayAbsence(IReadOnlyList<TeacherAttendanceSessionStatus> sessions)
+    {
+        if (sessions.Count == 0)
+            return "NONE";
+        if (sessions.Any(s => s.ParentAbsenceStatus == "LATE"))
+            return sessions.All(s => s.ParentAbsenceStatus == "LATE") ? "ALL_LATE" : "PARTIAL_LATE";
+        return sessions.Any(s => s.ParentAbsenceStatus == "TIMELY") ? "ALL_TIMELY" : "NONE";
+    }
+
+    private static bool AbsenceAppliesToClassYear(MealAbsence absence, string classSchoolYear, AcademicYear? academicYear, DateOnly targetDate)
+    {
+        if (absence.SchoolYear is not null)
+            return absence.SchoolYear == classSchoolYear;
+        if (academicYear is { } year)
+            return targetDate >= year.StartDate && targetDate <= year.EndDate
+                && absence.FromDate >= year.StartDate && absence.FromDate <= year.EndDate;
+        return true;
     }
 
     public async Task<Result<Unit>> SaveAsync(SaveTeacherAttendanceRequest input, CancellationToken cancellationToken)
