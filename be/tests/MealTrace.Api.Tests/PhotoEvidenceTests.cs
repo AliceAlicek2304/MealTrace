@@ -916,6 +916,8 @@ public sealed class PhotoEvidenceTests
             MenuVersionId: menuVersionId,
             SettlementId: settlementId,
             SnapshotToken: snapshotToken,
+            CookedPortions: 1,
+            MealServedPortions: 1,
             Dishes:
             [
                 new ServedDishInput(
