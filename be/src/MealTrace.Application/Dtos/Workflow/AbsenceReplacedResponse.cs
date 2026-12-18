@@ -7,4 +7,5 @@ public sealed record AbsenceReplacedResponse
 
     [System.Text.Json.Serialization.JsonPropertyName("replacedId")]
     public Guid ReplacedId { get; init; }
+    public IReadOnlyList<AffectedAbsenceSessionDto> AffectedSessions { get; init; } = [];
 }

@@ -51,6 +51,7 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
     public DbSet<PortionAmendment> PortionAmendments => Set<PortionAmendment>();
     public DbSet<PortionAmendmentResolution> PortionAmendmentResolutions => Set<PortionAmendmentResolution>();
     public DbSet<SettlementAcknowledgement> SettlementAcknowledgements => Set<SettlementAcknowledgement>();
+    public DbSet<KitchenPreparationLock> KitchenPreparationLocks => Set<KitchenPreparationLock>();
     public DbSet<MealEvidence> MealEvidence => Set<MealEvidence>();
     public DbSet<ReportSnapshot> ReportSnapshots => Set<ReportSnapshot>();
     public DbSet<MonthlyReport> MonthlyReports => Set<MonthlyReport>();
@@ -123,6 +124,7 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
         model.ApplyConfiguration(new Configurations.MonthlyReportDraftVersionConfiguration());
         model.ApplyConfiguration(new Configurations.MonthlyReportDraftEventConfiguration());
         model.ApplyConfiguration(new Configurations.SettlementAcknowledgementConfiguration());
+        model.ApplyConfiguration(new Configurations.KitchenPreparationLockConfiguration());
         model.ApplyConfiguration(new Configurations.ServingConfiguration());
         model.ApplyConfiguration(new Configurations.ServingVersionConfiguration());
         model.ApplyConfiguration(new Configurations.ServedDishConfiguration());
@@ -149,7 +151,7 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
             (x.Entity is StudentImportBatch or StudentImportBatchItem)))
             throw new InvalidOperationException("Import history is append-only.");
         if (ChangeTracker.Entries().Any(x => (x.State is EntityState.Modified or EntityState.Deleted) &&
-            (x.Entity is PortionSettlement or SettlementStudent or SettlementDecision or PortionAmendment or PortionAmendmentStudent or PortionAmendmentResolution or SettlementAcknowledgement)))
+            (x.Entity is PortionSettlement or SettlementStudent or SettlementDecision or PortionAmendment or PortionAmendmentStudent or PortionAmendmentResolution or SettlementAcknowledgement or KitchenPreparationLock)))
             throw new InvalidOperationException("Settlement snapshots and amendments are append-only.");
         if (ChangeTracker.Entries().Any(x => (x.State is EntityState.Modified or EntityState.Deleted) &&
             (x.Entity is IngredientVersion or RecipeVersion or RecipeIngredient or NutrientReferenceRange

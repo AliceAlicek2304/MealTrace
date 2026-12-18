@@ -36,6 +36,22 @@ internal static class KitchenSettlementEndpoints
             .Produces<List<SettlementAcknowledgementResponse>>().ProducesProblem(404)
             .WithName("KitchenSettlementAcknowledgements").WithSummary("Lịch sử tiếp nhận của bếp")
             .WithDescription("Bản ghi cũ không có SnapshotToken chỉ là lịch sử, không xác nhận bản hiện hành."));
+        Describe(group.MapPost("/{mealDayId:guid}/preparation-lock", async (Guid mealDayId, LockPreparationRequest request, IKitchenSettlementService service, CancellationToken ct) =>
+        {
+            var write = await service.LockPreparationAsync(mealDayId, request, ct);
+            return write.IsIdempotentReplay
+                ? Results.Ok(write.Response)
+                : Results.Json(write.Response, statusCode: StatusCodes.Status201Created);
+        })
+            .RequireAuthorization(policy => policy.RequireRole(RoleNames.KitchenStaff)
+                .RequireAssertion(context => !context.User.IsInRole(RoleNames.Admin)))
+            .Produces<KitchenPreparationLockResponse>(StatusCodes.Status201Created)
+            .Produces<KitchenPreparationLockResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(404)
+            .ProducesProblem(409)
+            .WithName("LockKitchenPreparation")
+            .WithSummary("Bếp bắt đầu chế biến / chốt xuất nấu")
+            .WithDescription("Chỉ KITCHEN_STAFF được khóa chế biến (ADMIN nhận 403). Bắt buộc SnapshotToken khớp bản suất hiện tại và đã được bếp xác nhận tiếp nhận. Có thể khóa toàn phiên (classId=null) hoặc theo từng lớp."));
     }
 
     private static void Describe(RouteHandlerBuilder route) => route.ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);

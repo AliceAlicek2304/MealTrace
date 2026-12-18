@@ -32,7 +32,10 @@ public sealed record DraftUseLine(Guid Id, Guid IngredientId, Guid? NutrientVers
 }
 public sealed record DraftDishLine(Guid Id, Guid PlannedRecipeVersionId, Guid ActualRecipeVersionId,
     int ServedPortions, string? SubstitutionReason, IReadOnlyList<DraftUseLine> IngredientUses,
-    IReadOnlyList<DraftIssue> Issues);
+    IReadOnlyList<DraftIssue> Issues)
+{
+    public int? DishCookedPortions { get; init; }
+}
 public sealed record DraftSettlementLine(Guid Id, int Version, int Count, int KitchenAdjustment,
     string SettledBy, DateTimeOffset SettledAt)
 {
@@ -47,6 +50,9 @@ public sealed record DraftServingLine(Guid Id, Guid ServingId, int Version, Guid
 {
     public Guid? PriorVersionId { get; init; }
     public string? CorrectionReason { get; init; }
+    public int? CookedPortions { get; init; }
+    public int? MealServedPortions { get; init; }
+    public string? VarianceReason { get; init; }
 }
 public sealed record DraftMealLine(Guid MealDayId, DateOnly Date, string MealType, Guid ClassId,
     DraftSettlementLine? PinnedSettlement, DraftSettlementLine? LatestSettlement,

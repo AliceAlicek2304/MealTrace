@@ -35,16 +35,20 @@ public sealed class MealDecisionService(IMealDecisionRepository repository)
         var evidence = await repository.ListDecisionEvidenceAsync(day, asOf, members, ids, ct);
         var absenceByStudent = new Dictionary<Guid, Guid>();
         foreach (var absence in evidence.Where(x => x.Kind == 0)) absenceByStudent.TryAdd(absence.StudentId, absence.Id);
+        var lateAbsenceByStudent = new Dictionary<Guid, LateAbsenceInfo>();
+        foreach (var late in evidence.Where(x => x.Kind == 2))
+            lateAbsenceByStudent.TryAdd(late.StudentId, new LateAbsenceInfo(late.Id, late.RecordedAt, late.Reason ?? string.Empty));
         var latest = evidence.Where(x => x.Kind == 1).ToDictionary(x => x.StudentId);
         return members.Select(x =>
         {
             Guid? absenceId = absenceByStudent.TryGetValue(x.StudentId, out var absence) ? absence : null;
+            lateAbsenceByStudent.TryGetValue(x.StudentId, out var lateAbsence);
             latest.TryGetValue(x.StudentId, out var exception);
             var willEat = exception?.WillEat ?? (absenceId is null);
             var source = exception?.WillEat switch { true => "STAFF_EAT", false => "STAFF_ABSENT", null => absenceId is null ? "DEFAULT" : "PARENT_ABSENCE" };
             return new MealDecision(x.StudentId, x.StudentCode, x.FullName, x.EnrollmentId, x.ClassId, x.ClassName, x.SchoolYear,
                 willEat, source, absenceId is not null, absenceId, exception?.Id,
-                exception is null ? null : Action(exception.WillEat), exception?.Reason);
+                exception is null ? null : Action(exception.WillEat), exception?.Reason, lateAbsence);
         }).ToList();
     }
 }

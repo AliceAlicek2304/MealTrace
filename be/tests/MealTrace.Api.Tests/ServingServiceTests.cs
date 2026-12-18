@@ -27,6 +27,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            CookedPortions: 30,
+            MealServedPortions: 30,
             Dishes:
             [
                 new ServedDishInput(
@@ -77,6 +79,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "valid-token",
+            CookedPortions: 30,
+            MealServedPortions: 30,
             Dishes:
             [
                 new ServedDishInput(
@@ -122,6 +126,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "valid-token",
+            CookedPortions: 30,
+            MealServedPortions: 30,
             Dishes:
             [
                 new ServedDishInput(
@@ -163,6 +169,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "valid-token",
+            CookedPortions: 25,
+            MealServedPortions: 25,
             Dishes:
             [
                 new ServedDishInput(
@@ -211,6 +219,8 @@ public sealed class ServingServiceTests
             MenuVersionId: menuVersionId,
             SettlementId: settlementId,
             SnapshotToken: "token-12345",
+            CookedPortions: 35,
+            MealServedPortions: 35,
             Dishes:
             [
                 new ServedDishInput(
@@ -275,6 +285,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "token-abc",
+            CookedPortions: 20,
+            MealServedPortions: 20,
             Dishes:
             [
                 new ServedDishInput(
@@ -300,6 +312,8 @@ public sealed class ServingServiceTests
         var versionRequest = new CreateServingVersionRequest(
             ExpectedVersion: 999,
             Reason: "Cập nhật suất ăn sau kiểm tra",
+            CookedPortions: 22,
+            MealServedPortions: 22,
             Dishes:
             [
                 new ServedDishInput(
@@ -342,6 +356,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "token-v1",
+            CookedPortions: 20,
+            MealServedPortions: 20,
             Dishes:
             [
                 new ServedDishInput(
@@ -367,6 +383,8 @@ public sealed class ServingServiceTests
         var versionRequest = new CreateServingVersionRequest(
             ExpectedVersion: 1,
             Reason: "Tăng 5 suất ăn phát sinh",
+            CookedPortions: 25,
+            MealServedPortions: 25,
             Dishes:
             [
                 new ServedDishInput(
@@ -424,6 +442,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "token-gap",
+            CookedPortions: 30,
+            MealServedPortions: 30,
             Dishes:
             [
                 new ServedDishInput(
@@ -464,6 +484,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "token-first",
+            CookedPortions: 20,
+            MealServedPortions: 20,
             Dishes:
             [
                 new ServedDishInput(
@@ -522,6 +544,8 @@ public sealed class ServingServiceTests
         var versionRequest = new CreateServingVersionRequest(
             ExpectedVersion: 1,
             Reason: "Cập nhật",
+            CookedPortions: 20,
+            MealServedPortions: 20,
             Dishes:
             [
                 new ServedDishInput(
@@ -553,6 +577,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "token-admin",
+            CookedPortions: 10,
+            MealServedPortions: 10,
             Dishes:
             [
                 new ServedDishInput(
@@ -584,7 +610,7 @@ public sealed class ServingServiceTests
         Assert.Equal("FORBIDDEN", dualEx.Code);
 
         var versionEx = await Assert.ThrowsAsync<KitchenException>(() => service.AddServingVersionAsync(Guid.NewGuid(),
-            new CreateServingVersionRequest(1, "Lý do hợp lệ", request.Dishes)));
+            new CreateServingVersionRequest(1, "Lý do hợp lệ", request.Dishes, CookedPortions: 10, MealServedPortions: 10)));
         Assert.Equal(403, versionEx.Status);
         Assert.Equal("FORBIDDEN", versionEx.Code);
     }
@@ -605,6 +631,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "token-reason",
+            CookedPortions: 20,
+            MealServedPortions: 20,
             Dishes:
             [
                 new ServedDishInput(
@@ -627,7 +655,7 @@ public sealed class ServingServiceTests
 
         var created = await service.RecordServingAsync(request);
         var ex = await Assert.ThrowsAsync<KitchenException>(() => service.AddServingVersionAsync(created.Id,
-            new CreateServingVersionRequest(1, reason, request.Dishes)));
+            new CreateServingVersionRequest(1, reason, request.Dishes, CookedPortions: 20, MealServedPortions: 20)));
 
         Assert.Equal(400, ex.Status);
         Assert.Equal("CORRECTION_REASON_REQUIRED", ex.Code);
@@ -647,6 +675,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "token-gap-reason",
+            CookedPortions: 20,
+            MealServedPortions: 20,
             Dishes:
             [
                 new ServedDishInput(
@@ -686,6 +716,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "token-kg",
+            CookedPortions: 30,
+            MealServedPortions: 30,
             Dishes:
             [
                 new ServedDishInput(
@@ -752,6 +784,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "valid-token",
+            CookedPortions: 30,
+            MealServedPortions: 30,
             Dishes:
             [
                 new ServedDishInput(
@@ -794,6 +828,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "valid-token",
+            CookedPortions: 30,
+            MealServedPortions: 30,
             Dishes:
             [
                 new ServedDishInput(
@@ -839,6 +875,8 @@ public sealed class ServingServiceTests
             MenuVersionId: Guid.NewGuid(),
             SettlementId: Guid.NewGuid(),
             SnapshotToken: "valid-token",
+            CookedPortions: 30,
+            MealServedPortions: 30,
             Dishes:
             [
                 new ServedDishInput(

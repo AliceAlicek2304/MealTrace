@@ -58,15 +58,32 @@ public sealed class MonthlyReportReviewBlockersTests
             Task.FromResult(ServingMenuValidationStatus.Valid);
         public Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync(Guid mealDayId, (Guid IngredientId, Guid SourceEntryVersionId, string Unit)[] allocations, CancellationToken ct = default) =>
             Task.FromResult(ServingSourceValidationStatus.Valid);
+        public Task<MealDay?> LockMealDayAsync(Guid mealDayId, CancellationToken ct = default) =>
+            Task.FromResult<MealDay?>(new MealDay { Id = mealDayId, MealType = "Lunch" });
+        public Task<int?> FindSettlementCountAsync(Guid settlementId, CancellationToken ct = default) =>
+            Task.FromResult<int?>(null);
+        public Task<List<PortionAmendment>> ListPendingAmendmentsForUpdateAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) =>
+            Task.FromResult(new List<PortionAmendment>());
+        public Task<string> GetActorNameAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult("Nhân viên bếp");
+        public void AddAmendmentResolutions(IEnumerable<PortionAmendmentResolution> resolutions) { }
         public void AddServing(Serving serving) => _servings[serving.Id] = serving;
         public void AddServingVersion(ServingVersion version) => _servings[version.ServingId].Versions.Add(version);
+    }
+
+    private sealed class NoOpDataTransaction : IDataTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class NoOpUnitOfWork : IUnitOfWork
     {
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
-        public Task<IDataTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolation, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IDataTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDataTransaction>(new NoOpDataTransaction());
+        public Task<IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolation, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDataTransaction>(new NoOpDataTransaction());
     }
 
     private static List<ServedDishInput> SampleDishes() =>
@@ -97,10 +114,10 @@ public sealed class MonthlyReportReviewBlockersTests
         var st1 = Id(201);
         var st2 = Id(202);
         var created = await service.RecordServingAsync(new CreateServingRequest(
-            Guid.NewGuid(), Id(10), Id(1), Id(40), st1, "token-v1", SampleDishes()));
+            Guid.NewGuid(), Id(10), Id(1), Id(40), st1, "token-v1", SampleDishes(), CookedPortions: 10, MealServedPortions: 10));
 
         var v2 = await service.AddServingVersionAsync(created.Id, new CreateServingVersionRequest(
-            1, "Repin after portion amendment", SampleDishes(), st2, "token-v2"));
+            1, "Repin after portion amendment", SampleDishes(), st2, "token-v2", CookedPortions: 10, MealServedPortions: 10));
 
         Assert.Equal(2, v2.Version);
         Assert.Equal(created.VersionId, v2.PriorVersionId);
@@ -120,16 +137,16 @@ public sealed class MonthlyReportReviewBlockersTests
         var repo = new StubServingRepository(ServingSettlementValidationStatus.Valid);
         var service = new ServingService(repo, new NoOpUnitOfWork(), new KitchenTestActor(), TimeProvider.System);
         var created = await service.RecordServingAsync(new CreateServingRequest(
-            Guid.NewGuid(), Id(10), Id(1), Id(40), Id(201), "token-v1", SampleDishes()));
+            Guid.NewGuid(), Id(10), Id(1), Id(40), Id(201), "token-v1", SampleDishes(), CookedPortions: 10, MealServedPortions: 10));
 
         var partialEx = await Assert.ThrowsAsync<KitchenException>(() => service.AddServingVersionAsync(
-            created.Id, new CreateServingVersionRequest(1, "Missing token", SampleDishes(), Id(202), null)));
+            created.Id, new CreateServingVersionRequest(1, "Missing token", SampleDishes(), Id(202), null, CookedPortions: 10, MealServedPortions: 10)));
         Assert.Equal(400, partialEx.Status);
         Assert.Equal("INVALID_SETTLEMENT_SNAPSHOT", partialEx.Code);
 
         repo.Status = ServingSettlementValidationStatus.Stale;
         var staleEx = await Assert.ThrowsAsync<KitchenException>(() => service.AddServingVersionAsync(
-            created.Id, new CreateServingVersionRequest(1, "Stale settlement", SampleDishes(), Id(202), "old-token")));
+            created.Id, new CreateServingVersionRequest(1, "Stale settlement", SampleDishes(), Id(202), "old-token", CookedPortions: 10, MealServedPortions: 10)));
         Assert.Equal(409, staleEx.Status);
         Assert.Equal("STALE_SETTLEMENT", staleEx.Code);
     }

@@ -327,6 +327,7 @@ public sealed class WorkflowService(IWorkflowRepository repository, MealCalendar
         repository.AddMealAbsence(absence);
         await unitOfWork.SaveChangesAsync();
         await transaction.CommitAsync();
+        var affectedSessions = await ListAffectedAbsenceSessionsAsync(absence.FromDate, absence.ToDate, year.Code, absence.ReportedAt);
         return Result.Success(new AbsenceCreatedResponse
         {
             Id = absence.Id,
@@ -334,7 +335,8 @@ public sealed class WorkflowService(IWorkflowRepository repository, MealCalendar
             FromDate = absence.FromDate,
             ToDate = absence.ToDate,
             Reason = absence.Reason,
-            ReportedAt = absence.ReportedAt
+            ReportedAt = absence.ReportedAt,
+            AffectedSessions = affectedSessions
         });
     }
 
@@ -390,10 +392,12 @@ public sealed class WorkflowService(IWorkflowRepository repository, MealCalendar
         repository.AddMealAbsence(replacement);
         await unitOfWork.SaveChangesAsync();
         await transaction.CommitAsync();
+        var affectedSessions = await ListAffectedAbsenceSessionsAsync(replacement.FromDate, replacement.ToDate, year.Code, replacement.ReportedAt);
         return Result.Success(new AbsenceReplacedResponse
         {
             Id = replacement.Id,
-            ReplacedId = id
+            ReplacedId = id,
+            AffectedSessions = affectedSessions
         });
     }
 
@@ -566,6 +570,17 @@ public sealed class WorkflowService(IWorkflowRepository repository, MealCalendar
         var start = int.Parse(code[..4]);
         var end = int.Parse(code[5..]);
         return start >= 1 && end == start + 1 && end < 9999 ? $"{end:D4}-{end + 1:D4}" : null;
+    }
+
+    private async Task<AffectedAbsenceSessionDto[]> ListAffectedAbsenceSessionsAsync(DateOnly fromDate, DateOnly toDate, string schoolYear, DateTimeOffset reportedAt)
+    {
+        var days = await repository.ListMealDaysInRangeAsync(fromDate, toDate, schoolYear);
+        return days.Select(day => new AffectedAbsenceSessionDto(
+            day.Id,
+            day.Date,
+            day.MealType,
+            day.CutoffAt,
+            reportedAt <= day.CutoffAt ? "APPLIED_BEFORE_CUTOFF" : "LATE_AFTER_CUTOFF")).ToArray();
     }
 
     private async Task<AcademicYear?> AbsenceYear(Guid studentId, DateOnly from, DateOnly to)

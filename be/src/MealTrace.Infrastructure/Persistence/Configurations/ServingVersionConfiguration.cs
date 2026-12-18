@@ -14,7 +14,17 @@ internal sealed class ServingVersionConfiguration : IEntityTypeConfiguration<Ser
         builder.Property(x => x.SnapshotToken).HasMaxLength(128);
         builder.Property(x => x.ResponsibleStaffId).HasMaxLength(64);
         builder.Property(x => x.CorrectionReason).HasMaxLength(500);
+        builder.Property(x => x.VarianceReason).HasMaxLength(500);
         builder.Property(x => x.RequestPayloadHash).HasMaxLength(64);
+        builder.ToTable(table =>
+        {
+            table.HasCheckConstraint(
+                "CK_ServingVersions_CookedPortions_Positive",
+                "\"CookedPortions\" IS NULL OR \"CookedPortions\" > 0");
+            table.HasCheckConstraint(
+                "CK_ServingVersions_MealServedPortions_NonNegative",
+                "\"MealServedPortions\" IS NULL OR \"MealServedPortions\" >= 0");
+        });
         builder.HasOne<MenuVersion>().WithMany().HasForeignKey(x => x.MenuVersionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<PortionSettlement>().WithMany().HasForeignKey(x => x.SettlementId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ServingVersion>().WithMany().HasForeignKey(x => x.PriorVersionId).OnDelete(DeleteBehavior.Restrict);
