@@ -431,6 +431,57 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.ToTable("InspectorGrants");
                 });
 
+            modelBuilder.Entity("MealTrace.Domain.Entities.KitchenPreparationLock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ClassId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("LockedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LockedByName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("LockedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MealDayId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("SettlementId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SnapshotToken")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClassId");
+
+                    b.HasIndex("MealDayId")
+                        .IsUnique()
+                        .HasFilter("\"ClassId\" IS NULL");
+
+                    b.HasIndex("SettlementId");
+
+                    b.HasIndex("MealDayId", "ClassId")
+                        .IsUnique()
+                        .HasFilter("\"ClassId\" IS NOT NULL");
+
+                    b.ToTable("KitchenPreparationLocks");
+                });
+
             modelBuilder.Entity("MealTrace.Domain.Entities.MealAbsence", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1510,6 +1561,13 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Approved")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasDefaultValue("REJECTED");
+
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -1529,7 +1587,12 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("AppliedSettlementId");
 
-                    b.ToTable("PortionAmendmentResolutions");
+                    b.ToTable("PortionAmendmentResolutions", t =>
+                        {
+                            t.HasCheckConstraint("CK_PortionAmendmentResolutions_Approved_Outcome_Consistent", "(\"Approved\" = TRUE AND \"Outcome\" = 'APPROVED') OR (\"Approved\" = FALSE AND \"Outcome\" IN ('REJECTED', 'EXPIRED'))");
+
+                            t.HasCheckConstraint("CK_PortionAmendmentResolutions_Outcome", "\"Outcome\" IN ('APPROVED', 'REJECTED', 'EXPIRED')");
+                        });
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.PortionSettlement", b =>
@@ -1762,6 +1825,9 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ActualRecipeVersionId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("DishCookedPortions")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("PlannedRecipeVersionId")
                         .HasColumnType("uuid");
 
@@ -1785,7 +1851,9 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ServedDishes", t =>
                         {
-                            t.HasCheckConstraint("CK_ServedDishes_ServedPortions_Positive", "\"ServedPortions\" > 0");
+                            t.HasCheckConstraint("CK_ServedDishes_DishCookedPortions_Positive", "\"DishCookedPortions\" IS NULL OR \"DishCookedPortions\" > 0");
+
+                            t.HasCheckConstraint("CK_ServedDishes_ServedPortions_NonNegative", "\"ServedPortions\" >= 0");
                         });
                 });
 
@@ -1961,9 +2029,15 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ClientRequestId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("CookedPortions")
+                        .HasColumnType("integer");
+
                     b.Property<string>("CorrectionReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<int?>("MealServedPortions")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("MenuVersionId")
                         .HasColumnType("uuid");
@@ -1994,6 +2068,10 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<string>("VarianceReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<int>("Version")
                         .HasColumnType("integer");
 
@@ -2016,7 +2094,12 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasIndex("ServingId", "Version")
                         .IsUnique();
 
-                    b.ToTable("ServingVersions");
+                    b.ToTable("ServingVersions", t =>
+                        {
+                            t.HasCheckConstraint("CK_ServingVersions_CookedPortions_Positive", "\"CookedPortions\" IS NULL OR \"CookedPortions\" > 0");
+
+                            t.HasCheckConstraint("CK_ServingVersions_MealServedPortions_NonNegative", "\"MealServedPortions\" IS NULL OR \"MealServedPortions\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.SettlementAcknowledgement", b =>
@@ -2220,13 +2303,13 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<Guid>("StudentId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
@@ -2766,6 +2849,31 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         .HasForeignKey("MealTrace.Domain.Entities.InspectorGrant", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.KitchenPreparationLock", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.SchoolClass", "Class")
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MealTrace.Domain.Entities.MealDay", "MealDay")
+                        .WithMany()
+                        .HasForeignKey("MealDayId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.PortionSettlement", "Settlement")
+                        .WithMany()
+                        .HasForeignKey("SettlementId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Class");
+
+                    b.Navigation("MealDay");
+
+                    b.Navigation("Settlement");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.MealAbsence", b =>
@@ -3382,6 +3490,31 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.Navigation("Class");
                 });
 
+            modelBuilder.Entity("MealTrace.Domain.Entities.StudentAttendanceRecord", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.SchoolClass", "Class")
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("MarkedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Class");
+
+                    b.Navigation("Student");
+                });
+
             modelBuilder.Entity("MealTrace.Domain.Entities.StudentImportBatch", b =>
                 {
                     b.HasOne("MealTrace.Domain.Entities.SchoolClass", null)
@@ -3587,31 +3720,6 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("MealTrace.Domain.Entities.Student", b =>
                 {
                     b.Navigation("Enrollments");
-                });
-
-            modelBuilder.Entity("MealTrace.Domain.Entities.StudentAttendanceRecord", b =>
-                {
-                    b.HasOne("MealTrace.Domain.Entities.SchoolClass", "Class")
-                        .WithMany()
-                        .HasForeignKey("ClassId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("MealTrace.Infrastructure.Identity.ApplicationUser", null)
-                        .WithMany()
-                        .HasForeignKey("MarkedByUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("MealTrace.Domain.Entities.Student", "Student")
-                        .WithMany()
-                        .HasForeignKey("StudentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Class");
-
-                    b.Navigation("Student");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.StudentImportBatch", b =>

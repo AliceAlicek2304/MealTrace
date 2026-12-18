@@ -43,7 +43,7 @@ public sealed class AmendmentResolutionAuditSource(MealTraceDbContext db) : EfAu
         return query.Where(x => !x.Event.Amendment.IsQuantityOnly && (x.Event.Amendment.StudentId == student || x.Event.Amendment.Students.Any(s => s.StudentId == student)));
     }
     protected override JsonElement? After(PortionAmendmentResolution row) => Json(new
-        { row.AmendmentId, row.Approved, row.AppliedSettlementId });
+        { row.AmendmentId, row.Approved, row.Outcome, row.AppliedSettlementId });
 }
 
 public sealed class SettlementAuditSource(MealTraceDbContext db) : EfAuditSource<PortionSettlement>
