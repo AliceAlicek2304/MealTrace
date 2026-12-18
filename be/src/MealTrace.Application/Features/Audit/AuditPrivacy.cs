@@ -14,7 +14,7 @@ public static partial class AuditPrivacy
         "reason", "isCancelled", "mealType", "studentId", "classId", "enrollmentId",
         "mealDayId", "willEat", "sequence", "supersedesId", "fromDate", "toDate",
         "startDate", "endDate", "baseSettlementId", "quantity", "isQuantityOnly",
-        "approved", "appliedSettlementId", "version", "count", "kitchenAdjustment",
+        "approved", "outcome", "appliedSettlementId", "version", "count", "kitchenAdjustment",
         "cutoffAt", "created", "batchId", "status", "parentId", "sourceRow", "amendmentId",
         "absenceId", "exceptionId", "source", "effectiveFrom", "effectiveTo",
         "energyKcalPer100G", "proteinGPer100G", "fatGPer100G", "carbGPer100G",
