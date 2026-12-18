@@ -1,3 +1,4 @@
+using MealTrace.Application.Models.Persistence;
 using MealTrace.Domain.Entities;
 
 namespace MealTrace.Application.Abstractions.Repositories;
@@ -11,4 +12,9 @@ public interface IKitchenSettlementRepository
     Task<string> GetActorNameAsync(Guid userId, CancellationToken ct);
     void AddAcknowledgement(SettlementAcknowledgement acknowledgement);
     Task<List<SettlementAcknowledgement>> ListAcknowledgementsAsync(Guid mealDayId, CancellationToken ct);
+    Task<KitchenMealDayVisibility> GetMealDayVisibilityAsync(Guid[] mealDayIds, CancellationToken ct);
+    Task<List<KitchenPreparationLock>> ListPreparationLocksAsync(Guid mealDayId, CancellationToken ct);
+    Task<List<PortionAmendment>> ListPendingAmendmentsForUpdateAsync(Guid mealDayId, Guid? classId, CancellationToken ct);
+    void AddPreparationLock(KitchenPreparationLock preparationLock);
+    void AddAmendmentResolutions(IEnumerable<PortionAmendmentResolution> resolutions);
 }

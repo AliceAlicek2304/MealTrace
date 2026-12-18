@@ -338,7 +338,8 @@ internal sealed class WorkflowRepository(MealTraceDbContext db, TimeProvider clo
                 CutoffAt = x.CutoffAt,
                 IsCancelled = x.IsCancelled,
                 CancellationReason = x.CancellationReason,
-                IsSettled = x.SettledAt != null
+                IsSettled = x.SettledAt != null,
+                PendingAmendmentCount = db.PortionAmendments.Count(a => a.BaseSettlement.MealDayId == x.Id && a.Resolution == null)
             }).ToListAsync();
         });
     }

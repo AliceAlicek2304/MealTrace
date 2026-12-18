@@ -15,7 +15,9 @@ internal static class ResultExtensions
 
     public static IResult ToHttpResult(this Failure error)
     {
-        var body = error.Message is null ? null : new MessageResponse(error.Message);
+        var body = error.Message is null && error.Code is null
+            ? null
+            : new MessageResponse(error.Message ?? string.Empty, error.Code);
         return error.Kind switch
         {
             ErrorKind.Validation => Results.BadRequest(body),

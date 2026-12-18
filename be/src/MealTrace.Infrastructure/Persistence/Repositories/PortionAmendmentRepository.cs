@@ -1,4 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using MealTrace.Application.Models.Persistence;
+using MealTrace.Application.Features.Reports.Draft;
 using MealTrace.Domain.Entities;
 using MealTrace.Application.Dtos.Portions;
 using Microsoft.EntityFrameworkCore;
@@ -102,7 +106,7 @@ internal sealed class PortionAmendmentRepository(MealTraceDbContext db) : IPorti
                 Reason = x.Reason,
                 RequestedByName = x.RequestedByName,
                 RequestedAt = x.RequestedAt,
-                Status = x.Resolution == null ? "PENDING" : x.Resolution.Approved ? "APPROVED" : "REJECTED",
+                Status = x.Resolution == null ? "PENDING" : x.Resolution.Outcome,
                 ReviewReason = x.Resolution == null ? null : x.Resolution.Reason,
                 ReviewedByName = x.Resolution == null ? null : x.Resolution.ReviewedByName,
                 ReviewedAt = x.Resolution == null ? (DateTimeOffset?)null : x.Resolution.ReviewedAt,
@@ -150,6 +154,88 @@ internal sealed class PortionAmendmentRepository(MealTraceDbContext db) : IPorti
         return await PersistenceErrors.ExecuteAsync(async () =>
         {
             return await db.PortionAmendments.Include("BaseSettlement").Include("Resolution").FirstOrDefaultAsync(x => x.Id == requestId && x.BaseSettlement.MealDayId == dayId);
+        });
+    }
+
+    public async Task<bool> IsInApprovedMonthlyReportAsync(MealDay day, Guid classId, CancellationToken ct = default)
+    {
+        return await PersistenceErrors.ExecuteAsync(async () =>
+        {
+            var approvedScopes = await db.MonthlyReports.AsNoTracking()
+                .Where(r => r.State == "APPROVED")
+                .Select(r => r.ScopeJson)
+                .ToListAsync(ct);
+            foreach (var scopeJson in approvedScopes)
+            {
+                var scope = JsonSerializer.Deserialize<ReportDraftRequest>(scopeJson);
+                if (scope is not null
+                    && scope.PeriodStart <= day.Date
+                    && day.Date <= scope.PeriodEnd
+                    && scope.ClassIds.Contains(classId)
+                    && scope.MealTypes.Any(mt => string.Equals(mt, day.MealType, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
+    public Task<bool> HasServingForClassAsync(Guid dayId, Guid classId, CancellationToken ct = default) =>
+        PersistenceErrors.ExecuteAsync(() => db.Servings.AsNoTracking()
+            .AnyAsync(x => x.MealDayId == dayId && x.ClassId == classId && x.Versions.Any(), ct));
+
+    public Task<bool> IsPreparationLockedForClassAsync(Guid dayId, Guid classId, CancellationToken ct = default) =>
+        PersistenceErrors.ExecuteAsync(() => db.KitchenPreparationLocks.AsNoTracking()
+            .AnyAsync(x => x.MealDayId == dayId && (x.ClassId == null || x.ClassId == classId), ct));
+
+    public async Task<AmendmentKitchenStatus> GetClassAmendmentKitchenStatusAsync(MealDay day, Guid classId, CancellationToken ct = default)
+    {
+        return await PersistenceErrors.ExecuteAsync(async () =>
+        {
+            var isReportApproved = await IsInApprovedMonthlyReportAsync(day, classId, ct);
+
+            var currentVersionRows = await db.PortionSettlements.AsNoTracking()
+                .Where(s => s.MealDayId == day.Id && s.ClassId != null
+                    && !db.PortionSettlements.Any(newer => newer.MealDayId == day.Id && newer.ClassId == s.ClassId && newer.Version > s.Version))
+                .Select(s => new { ClassId = s.ClassId!.Value, s.Id })
+                .ToListAsync(ct);
+            var currentToken = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                $"{day.Id:N}:{string.Join(":", currentVersionRows.OrderBy(s => s.ClassId).Select(s => s.Id.ToString("N")))}")));
+
+            var acks = await db.SettlementAcknowledgements.AsNoTracking()
+                .Where(a => a.MealDayId == day.Id)
+                .OrderByDescending(a => a.AcknowledgedAt)
+                .ThenBy(a => a.Id)
+                .Select(a => new { a.SnapshotToken, a.AcknowledgedAt, a.AcknowledgedByName })
+                .ToListAsync(ct);
+            var isCurrentAcknowledged = acks.Any(a => a.SnapshotToken == currentToken);
+            var latestAck = acks.FirstOrDefault();
+
+            var locks = await db.KitchenPreparationLocks.AsNoTracking()
+                .Where(l => l.MealDayId == day.Id && (l.ClassId == null || l.ClassId == classId))
+                .OrderBy(l => l.LockedAt)
+                .Select(l => l.LockedAt)
+                .ToListAsync(ct);
+            var isPreparationLocked = locks.Count > 0;
+            DateTimeOffset? preparationLockedAt = isPreparationLocked ? locks[0] : null;
+
+            var servingVersion = await db.Servings.AsNoTracking()
+                .Where(s => s.MealDayId == day.Id && s.ClassId == classId)
+                .SelectMany(s => s.Versions)
+                .OrderByDescending(v => v.Version)
+                .Select(v => (int?)v.Version)
+                .FirstOrDefaultAsync(ct);
+
+            return new AmendmentKitchenStatus(
+                isCurrentAcknowledged,
+                latestAck?.AcknowledgedAt,
+                latestAck?.AcknowledgedByName,
+                isPreparationLocked,
+                preparationLockedAt,
+                servingVersion is not null,
+                servingVersion,
+                isReportApproved);
         });
     }
 

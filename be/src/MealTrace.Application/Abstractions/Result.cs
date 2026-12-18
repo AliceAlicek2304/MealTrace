@@ -2,7 +2,7 @@ namespace MealTrace.Application.Abstractions;
 
 public enum ErrorKind { Validation, Unauthenticated, Forbidden, NotFound, Conflict, Unexpected }
 
-public sealed record Failure(ErrorKind Kind, string? Message = null);
+public sealed record Failure(ErrorKind Kind, string? Message = null, string? Code = null);
 
 public readonly record struct Unit
 {
@@ -24,10 +24,10 @@ public sealed class Result<T>
 public static class Result
 {
     public static Result<T> Success<T>(T value) => Result<T>.Success(value);
-    public static Failure Invalid(string? message = null) => new(ErrorKind.Validation, message);
+    public static Failure Invalid(string? message = null, string? code = null) => new(ErrorKind.Validation, message, code);
     public static Failure Unauthenticated() => new(ErrorKind.Unauthenticated);
     public static Failure Forbidden() => new(ErrorKind.Forbidden);
-    public static Failure NotFound(string? message = null) => new(ErrorKind.NotFound, message);
-    public static Failure Conflict(string? message = null) => new(ErrorKind.Conflict, message);
+    public static Failure NotFound(string? message = null, string? code = null) => new(ErrorKind.NotFound, message, code);
+    public static Failure Conflict(string? message = null, string? code = null) => new(ErrorKind.Conflict, message, code);
     public static Failure Unexpected(string message) => new(ErrorKind.Unexpected, message);
 }

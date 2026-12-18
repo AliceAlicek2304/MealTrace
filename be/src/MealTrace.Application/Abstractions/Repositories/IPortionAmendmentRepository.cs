@@ -23,6 +23,10 @@ public interface IPortionAmendmentRepository
     Task<bool> HasAnyPortionElsewhereAsync(Guid dayId, Guid classId, Guid[] studentIds);
     Task<PortionAmendment?> FindAmendmentDetailsAsync(Guid requestId, Guid dayId);
     Task<PortionAmendment?> FindTrackedAmendmentAsync(Guid requestId, Guid dayId);
+    Task<bool> IsInApprovedMonthlyReportAsync(MealDay day, Guid classId, CancellationToken ct = default);
+    Task<bool> HasServingForClassAsync(Guid dayId, Guid classId, CancellationToken ct = default);
+    Task<bool> IsPreparationLockedForClassAsync(Guid dayId, Guid classId, CancellationToken ct = default);
+    Task<AmendmentKitchenStatus> GetClassAmendmentKitchenStatusAsync(MealDay day, Guid classId, CancellationToken ct = default);
 
     void AddPortionAmendmentResolution(PortionAmendmentResolution value);
     void AddPortionSettlement(PortionSettlement value);

@@ -1,6 +1,16 @@
 
 namespace MealTrace.Application.Dtos.Portions;
 
+public sealed record AmendmentKitchenStatus(
+    bool IsCurrentAcknowledged,
+    DateTimeOffset? LastAcknowledgedAt,
+    string? LastAcknowledgedByName,
+    bool IsPreparationLocked,
+    DateTimeOffset? PreparationLockedAt,
+    bool HasServing,
+    int? ServingVersion,
+    bool IsReportApproved);
+
 public sealed record ClassAmendmentsResponse
 {
     [System.Text.Json.Serialization.JsonPropertyName("classId")]
@@ -8,6 +18,7 @@ public sealed record ClassAmendmentsResponse
     public string? ClassName { get; init; }
     public bool HasCompleteRoster { get; init; }
     public bool CanRequest { get; init; }
+    public AmendmentKitchenStatus? KitchenStatus { get; init; }
     public required SettlementSnapshot Original { get; init; }
     public required SettlementSnapshot Current { get; init; }
     public bool HasOriginalSources { get; init; }
