@@ -47,8 +47,16 @@ public static class ReportDraftCalculator
                 MapSettlement(pinned), MapSettlement(latest),
                 version is null ? null : new DraftServingLine(version.Id, version.ServingId, version.Version, version.MenuVersionId,
                     version.SettlementId, version.SnapshotToken, version.ResponsibleStaffId, version.RecordedAt, dishes)
-                    { PriorVersionId = version.PriorVersionId, CorrectionReason = version.CorrectionReason },
-                null, "UNAVAILABLE", issues);
+                    {
+                        PriorVersionId = version.PriorVersionId,
+                        CorrectionReason = version.CorrectionReason,
+                        CookedPortions = version.CookedPortions,
+                        MealServedPortions = version.MealServedPortions,
+                        VarianceReason = version.VarianceReason
+                    },
+                version?.MealServedPortions,
+                version?.MealServedPortions is not null ? "RECORDED" : "UNAVAILABLE",
+                issues);
             lines.Add(line);
             allIssues.AddRange(issues);
         }
@@ -74,7 +82,10 @@ public static class ReportDraftCalculator
         var uses = dish.IngredientUses.OrderBy(x => x.Id).Select(u => BuildUse(u, sources, pins, ingredientNames)).ToArray();
         foreach (var use in uses) issues.AddRange(use.Issues);
         return new(dish.Id, dish.PlannedRecipeVersionId, dish.ActualRecipeVersionId,
-            dish.ServedPortions, dish.SubstitutionReason, uses, issues);
+            dish.ServedPortions, dish.SubstitutionReason, uses, issues)
+        {
+            DishCookedPortions = dish.DishCookedPortions
+        };
     }
 
     private static DraftUseLine BuildUse(MealTrace.Domain.Entities.IngredientUse use, IReadOnlyDictionary<Guid, DraftSource> sources,

@@ -4,5 +4,6 @@ public enum ServingSettlementValidationStatus
 {
     Valid,
     Invalid,
-    Stale
+    Stale,
+    Unacknowledged
 }

@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace MealTrace.Application.Dtos.Kitchen;
 
 public record CreateServingRequest(
@@ -7,14 +9,19 @@ public record CreateServingRequest(
     Guid MenuVersionId,
     Guid SettlementId,
     string SnapshotToken,
-    List<ServedDishInput> Dishes);
+    List<ServedDishInput> Dishes,
+    [property: Required] int? CookedPortions = null,
+    [property: Required] int? MealServedPortions = null,
+    string? VarianceReason = null,
+    bool ConfirmClosePendingAmendments = false);
 
 public record ServedDishInput(
     Guid PlannedRecipeVersionId,
     Guid ActualRecipeVersionId,
     int ServedPortions,
     string? SubstitutionReason,
-    List<IngredientUseInput> Ingredients);
+    List<IngredientUseInput> Ingredients,
+    int? DishCookedPortions = null);
 
 public record IngredientUseInput(
     Guid IngredientId,
@@ -49,7 +56,10 @@ public record CreateServingVersionRequest(
     string Reason,
     List<ServedDishInput> Dishes,
     Guid? SettlementId = null,
-    string? SnapshotToken = null);
+    string? SnapshotToken = null,
+    [property: Required] int? CookedPortions = null,
+    [property: Required] int? MealServedPortions = null,
+    string? VarianceReason = null);
 
 public record ServingDetailResponse(
     Guid Id,
@@ -63,7 +73,10 @@ public record ServingDetailResponse(
     DateTimeOffset RecordedAt,
     bool HasSourceGap,
     List<ServedDishDetail> Dishes,
-    Guid VersionId);
+    Guid VersionId,
+    int? CookedPortions = null,
+    int? MealServedPortions = null,
+    string? VarianceReason = null);
 
 public record ServingLookup(Guid Id, Guid VersionId, int Version);
 
@@ -72,7 +85,8 @@ public record ServedDishDetail(
     Guid ActualRecipeVersionId,
     int ServedPortions,
     string? SubstitutionReason,
-    List<IngredientUseDetail> Ingredients);
+    List<IngredientUseDetail> Ingredients,
+    int? DishCookedPortions = null);
 
 public record IngredientUseDetail(
     Guid IngredientId,

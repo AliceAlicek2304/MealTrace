@@ -47,6 +47,9 @@ public sealed class ServingService(
             throw new KitchenException(400, "INVALID_MENU_VERSION", "MenuVersionId không hợp lệ.");
         }
 
+        var (cookedPortions, mealServedPortions, normalizedVarianceReason) = ValidatePortionCountsStatic(
+            request.CookedPortions, request.MealServedPortions, request.VarianceReason, request.Dishes);
+
         ValidateDishes(request.Dishes);
 
         var payloadHash = ComputePayloadHash(request);
@@ -65,80 +68,129 @@ public sealed class ServingService(
             }
         }
 
-        if (!await _repository.MealDayIsActiveAndMatchesClassAsync(request.MealDayId, request.ClassId, ct))
+        try
         {
-            throw new KitchenException(400, "INVALID_MEAL_DAY_OR_CLASS", "Phiên ăn hoặc lớp học không hợp lệ, đã hủy hoặc không cùng niên khóa.");
-        }
+            await using var transaction = await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable, ct);
 
-        var settlementStatus = await _repository.ValidateSettlementAsync(request.SettlementId, request.MealDayId, request.ClassId, request.SnapshotToken, ct);
-        if (settlementStatus == ServingSettlementValidationStatus.Stale)
-        {
-            throw new KitchenException(409, "STALE_SETTLEMENT", "Bản chốt suất ăn hoặc SnapshotToken đã cũ. Vui lòng tải lại bản chốt mới nhất.");
-        }
+            if (await _repository.LockMealDayAsync(request.MealDayId, ct) is null)
+            {
+                throw new KitchenException(400, "INVALID_MEAL_DAY_OR_CLASS", "Phiên ăn hoặc lớp học không hợp lệ, đã hủy hoặc không cùng niên khóa.");
+            }
 
-        if (settlementStatus == ServingSettlementValidationStatus.Invalid)
-        {
-            throw new KitchenException(400, "INVALID_SETTLEMENT_SNAPSHOT", "Bản chốt suất ăn hoặc SnapshotToken không khớp với phiên ăn và lớp học.");
-        }
-
-        var plannedRecipeIds = request.Dishes.Select(d => d.PlannedRecipeVersionId).Distinct().ToArray();
-        await ValidateMenuVersionAsync(request.MenuVersionId, request.MealDayId, plannedRecipeIds, ct);
-
-        await ValidateMasterDataAsync(request.MealDayId, request.Dishes, ct);
-
-        if (await _repository.FindServingByClassAndMealDayAsync(request.MealDayId, request.ClassId, ct) is not null)
-        {
             if (request.ClientRequestId.HasValue)
             {
                 var existing = await _repository.FindVersionByClientRequestIdAsync(request.ClientRequestId.Value, ct);
-                if (existing is not null && string.Equals(existing.RequestPayloadHash, payloadHash, StringComparison.OrdinalIgnoreCase))
+                if (existing is not null)
                 {
-                    return new ServingWriteResult(ToServingResponse(existing), IsReplay: true);
+                    if (string.Equals(existing.RequestPayloadHash, payloadHash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return new ServingWriteResult(ToServingResponse(existing), IsReplay: true);
+                    }
+
+                    throw new KitchenException(409, "IDEMPOTENT_PAYLOAD_MISMATCH", "Cùng ClientRequestId nhưng nội dung yêu cầu khác nhau.");
                 }
             }
 
-            throw new KitchenException(409, "SERVING_CONFLICT", "Lớp học trong phiên ăn này đã được ghi nhận suất ăn.");
-        }
+            if (!await _repository.MealDayIsActiveAndMatchesClassAsync(request.MealDayId, request.ClassId, ct))
+            {
+                throw new KitchenException(400, "INVALID_MEAL_DAY_OR_CLASS", "Phiên ăn hoặc lớp học không hợp lệ, đã hủy hoặc không cùng niên khóa.");
+            }
 
-        var servingId = Guid.NewGuid();
-        var versionId = Guid.NewGuid();
-        var recordedAt = _clock.GetUtcNow();
-        var staffId = _actor.UserId?.ToString() ?? throw new KitchenException(401, "ACTOR_NOT_RESOLVED", "Không thể xác định danh tính nhân viên thực hiện.");
-        var hasSourceGap = request.Dishes.Any(d => (d.Ingredients ?? []).Any(i => i.SourceGap is not null && i.SourceGap.MissingQuantity > 0));
+            var settlementStatus = await _repository.ValidateSettlementAsync(request.SettlementId, request.MealDayId, request.ClassId, request.SnapshotToken, ct);
+            ValidateSettlementStatusOrThrow(settlementStatus);
 
-        var serving = new Serving
-        {
-            Id = servingId,
-            MealDayId = request.MealDayId,
-            ClassId = request.ClassId,
-            CreatedAt = recordedAt,
-            Versions = []
-        };
+            await ValidateSettlementVarianceAsync(request.SettlementId, cookedPortions, normalizedVarianceReason, ct);
 
-        var servingVersion = new ServingVersion
-        {
-            Id = versionId,
-            ServingId = servingId,
-            Serving = serving,
-            Version = 1,
-            PriorVersionId = null,
-            MenuVersionId = request.MenuVersionId,
-            SettlementId = request.SettlementId,
-            SnapshotToken = request.SnapshotToken,
-            RecordedAt = recordedAt,
-            ResponsibleStaffId = staffId,
-            CorrectionReason = null,
-            ClientRequestId = request.ClientRequestId,
-            RequestPayloadHash = payloadHash,
-            Dishes = MapDishEntities(request.Dishes, versionId)
-        };
+            var plannedRecipeIds = request.Dishes.Select(d => d.PlannedRecipeVersionId).Distinct().ToArray();
+            await ValidateMenuVersionAsync(request.MenuVersionId, request.MealDayId, plannedRecipeIds, ct);
 
-        serving.Versions.Add(servingVersion);
+            await ValidateMasterDataAsync(request.MealDayId, request.Dishes, ct);
 
-        _repository.AddServing(serving);
-        try
-        {
+            if (await _repository.FindServingByClassAndMealDayAsync(request.MealDayId, request.ClassId, ct) is not null)
+            {
+                if (request.ClientRequestId.HasValue)
+                {
+                    var existing = await _repository.FindVersionByClientRequestIdAsync(request.ClientRequestId.Value, ct);
+                    if (existing is not null && string.Equals(existing.RequestPayloadHash, payloadHash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return new ServingWriteResult(ToServingResponse(existing), IsReplay: true);
+                    }
+                }
+
+                throw new KitchenException(409, "SERVING_CONFLICT", "Lớp học trong phiên ăn này đã được ghi nhận suất ăn.");
+            }
+
+            var pendingAmendments = await _repository.ListPendingAmendmentsForUpdateAsync(request.MealDayId, request.ClassId, ct);
+            if (pendingAmendments.Count > 0 && !request.ConfirmClosePendingAmendments)
+            {
+                throw new KitchenException(
+                    409,
+                    "PENDING_AMENDMENTS_EXIST",
+                    $"Còn {pendingAmendments.Count} phiếu đề xuất điều chỉnh của lớp đang chờ Admin duyệt.",
+                    new Dictionary<string, object?> { ["pendingCount"] = pendingAmendments.Count });
+            }
+
+            var servingId = Guid.NewGuid();
+            var versionId = Guid.NewGuid();
+            var recordedAt = _clock.GetUtcNow();
+            var actorId = _actor.UserId ?? throw new KitchenException(401, "ACTOR_NOT_RESOLVED", "Không thể xác định danh tính nhân viên thực hiện.");
+            var staffId = actorId.ToString();
+            var hasSourceGap = request.Dishes.Any(d => (d.Ingredients ?? []).Any(i => i.SourceGap is not null && i.SourceGap.MissingQuantity > 0));
+
+            if (pendingAmendments.Count > 0)
+            {
+                var actorName = await _repository.GetActorNameAsync(actorId, ct);
+                var resolutions = pendingAmendments.Select(amendment => new PortionAmendmentResolution
+                {
+                    AmendmentId = amendment.Id,
+                    Approved = false,
+                    Outcome = PortionAmendmentResolution.Outcomes.Expired,
+                    AppliedSettlementId = null,
+                    Reason = "Hệ thống tự đóng: Bếp đã ghi nhận Serving cho lớp.",
+                    ReviewedBy = actorId,
+                    ReviewedByName = actorName,
+                    ReviewedAt = recordedAt
+                }).ToList();
+                _repository.AddAmendmentResolutions(resolutions);
+            }
+
+            var serving = new Serving
+            {
+                Id = servingId,
+                MealDayId = request.MealDayId,
+                ClassId = request.ClassId,
+                CreatedAt = recordedAt,
+                Versions = []
+            };
+
+            var servingVersion = new ServingVersion
+            {
+                Id = versionId,
+                ServingId = servingId,
+                Serving = serving,
+                Version = 1,
+                PriorVersionId = null,
+                MenuVersionId = request.MenuVersionId,
+                SettlementId = request.SettlementId,
+                SnapshotToken = request.SnapshotToken,
+                RecordedAt = recordedAt,
+                ResponsibleStaffId = staffId,
+                CorrectionReason = null,
+                CookedPortions = cookedPortions,
+                MealServedPortions = mealServedPortions,
+                VarianceReason = normalizedVarianceReason,
+                ClientRequestId = request.ClientRequestId,
+                RequestPayloadHash = payloadHash,
+                Dishes = MapDishEntities(request.Dishes, versionId)
+            };
+
+            serving.Versions.Add(servingVersion);
+
+            _repository.AddServing(serving);
             await _unitOfWork.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+
+            return new ServingWriteResult(new ServingResponse(servingId, versionId, 1, staffId, recordedAt, hasSourceGap, null), IsReplay: false);
         }
         catch (PersistenceConflictException)
         {
@@ -153,8 +205,6 @@ public sealed class ServingService(
 
             throw new KitchenException(409, "SERVING_CONFLICT", "Bản ghi suất ăn bị xung đột với dữ liệu đã tồn tại.");
         }
-
-        return new ServingWriteResult(new ServingResponse(servingId, versionId, 1, staffId, recordedAt, hasSourceGap, null), IsReplay: false);
     }
 
     public async Task<ServingDetailResponse?> GetServingAsync(Guid id, CancellationToken ct = default)
@@ -199,7 +249,8 @@ public sealed class ServingService(
                 u.MissingQuantity.HasValue && u.MissingQuantity.Value > 0
                     ? new SourceGapInput(u.MissingQuantity.Value, u.Unit, u.MissingReason ?? string.Empty)
                     : null
-            )).ToList()
+            )).ToList(),
+            d.DishCookedPortions
         )).ToList();
 
         return new ServingDetailResponse(
@@ -214,7 +265,10 @@ public sealed class ServingService(
             latestVersion.RecordedAt,
             hasSourceGap,
             dishDetails,
-            latestVersion.Id);
+            latestVersion.Id,
+            latestVersion.CookedPortions,
+            latestVersion.MealServedPortions,
+            latestVersion.VarianceReason);
     }
 
     public async Task<ServingLookup?> FindServingAsync(Guid mealDayId, Guid classId, CancellationToken ct = default)
@@ -237,6 +291,9 @@ public sealed class ServingService(
         {
             throw new KitchenException(400, "CORRECTION_REASON_REQUIRED", "Cần lý do hợp lệ (tối đa 500 ký tự) khi điều chỉnh suất ăn.");
         }
+
+        var (cookedPortions, mealServedPortions, normalizedVarianceReason) = ValidatePortionCountsStatic(
+            request.CookedPortions, request.MealServedPortions, request.VarianceReason, request.Dishes);
 
         ValidateDishes(request.Dishes);
 
@@ -271,21 +328,13 @@ public sealed class ServingService(
             var normalizedToken = request.SnapshotToken.Trim();
             var settlementStatus = await _repository.ValidateSettlementAsync(
                 request.SettlementId.Value, serving.MealDayId, serving.ClassId, normalizedToken, ct);
-            if (settlementStatus == ServingSettlementValidationStatus.Stale)
-            {
-                throw new KitchenException(409, "STALE_SETTLEMENT",
-                    "Bản chốt suất ăn hoặc SnapshotToken đã cũ. Vui lòng tải lại bản chốt mới nhất.");
-            }
-
-            if (settlementStatus == ServingSettlementValidationStatus.Invalid)
-            {
-                throw new KitchenException(400, "INVALID_SETTLEMENT_SNAPSHOT",
-                    "Bản chốt suất ăn hoặc SnapshotToken không khớp với phiên ăn và lớp học.");
-            }
+            ValidateSettlementStatusOrThrow(settlementStatus);
 
             targetSettlementId = request.SettlementId.Value;
             targetSnapshotToken = normalizedToken;
         }
+
+        await ValidateSettlementVarianceAsync(targetSettlementId, cookedPortions, normalizedVarianceReason, ct);
 
         await ValidateMenuVersionAsync(latestVersion.MenuVersionId, serving.MealDayId, request.Dishes.Select(d => d.PlannedRecipeVersionId).Distinct().ToArray(), ct);
 
@@ -310,6 +359,9 @@ public sealed class ServingService(
             RecordedAt = recordedAt,
             ResponsibleStaffId = staffId,
             CorrectionReason = request.Reason.Trim(),
+            CookedPortions = cookedPortions,
+            MealServedPortions = mealServedPortions,
+            VarianceReason = normalizedVarianceReason,
             ClientRequestId = null,
             RequestPayloadHash = null,
             Dishes = MapDishEntities(request.Dishes, newVersionId)
@@ -458,13 +510,75 @@ public sealed class ServingService(
         return normalized is "gross" or "edible" ? normalized : null;
     }
 
+    private static (int CookedPortions, int MealServedPortions, string? VarianceReason) ValidatePortionCountsStatic(
+        int? cookedPortions,
+        int? mealServedPortions,
+        string? varianceReason,
+        List<ServedDishInput> dishes)
+    {
+        if (cookedPortions is null or <= 0 || mealServedPortions is null or < 0)
+        {
+            throw new KitchenException(400, "INVALID_PORTION_COUNTS",
+                "Cần khai báo số suất nấu (> 0) và số suất phục vụ toàn bữa (>= 0).");
+        }
+
+        if (mealServedPortions.Value == 0 && dishes.Any(d => d.ServedPortions > 0))
+        {
+            throw new KitchenException(400, "INVALID_PORTION_COUNTS",
+                "Khi mealServedPortions = 0, tất cả món phải có servedPortions = 0.");
+        }
+
+        var normalizedReason = string.IsNullOrWhiteSpace(varianceReason) ? null : varianceReason.Trim();
+        if (normalizedReason?.Length > 500)
+        {
+            throw new KitchenException(400, "VALIDATION_ERROR", "Lý do chênh lệch tối đa 500 ký tự.");
+        }
+
+        if ((mealServedPortions.Value != cookedPortions.Value || dishes.Any(d => d.ServedPortions == 0))
+            && normalizedReason is null)
+        {
+            throw new KitchenException(400, "VARIANCE_REASON_REQUIRED",
+                "Cần nhập lý do chênh lệch khi số suất phục vụ khác số suất nấu hoặc có món phục vụ 0 suất.");
+        }
+
+        return (cookedPortions.Value, mealServedPortions.Value, normalizedReason);
+    }
+
+    private async Task ValidateSettlementVarianceAsync(Guid settlementId, int cookedPortions, string? normalizedVarianceReason, CancellationToken ct)
+    {
+        var settledCount = await _repository.FindSettlementCountAsync(settlementId, ct);
+        if (settledCount.HasValue && cookedPortions != settledCount.Value && normalizedVarianceReason is null)
+        {
+            throw new KitchenException(400, "VARIANCE_REASON_REQUIRED",
+                "Cần nhập lý do chênh lệch khi số suất nấu khác số suất đã chốt.");
+        }
+    }
+
+    private static void ValidateSettlementStatusOrThrow(ServingSettlementValidationStatus settlementStatus)
+    {
+        switch (settlementStatus)
+        {
+            case ServingSettlementValidationStatus.Stale:
+                throw new KitchenException(409, "STALE_SETTLEMENT", "Bản chốt suất ăn hoặc SnapshotToken đã cũ. Vui lòng tải lại bản chốt mới nhất.");
+            case ServingSettlementValidationStatus.Unacknowledged:
+                throw new KitchenException(409, "KITCHEN_ACK_REQUIRED", "Bếp phải xác nhận tiếp nhận bản suất hiện hành trước khi ghi nhận Serving.");
+            case ServingSettlementValidationStatus.Invalid:
+                throw new KitchenException(400, "INVALID_SETTLEMENT_SNAPSHOT", "Bản chốt suất ăn hoặc SnapshotToken không khớp với phiên ăn và lớp học.");
+        }
+    }
+
     private static void ValidateDishes(List<ServedDishInput> dishes)
     {
         foreach (var dish in dishes)
         {
-            if (dish.ServedPortions <= 0)
+            if (dish.ServedPortions < 0)
             {
-                throw new KitchenException(400, "INVALID_SERVING", "Số suất phục vụ phải lớn hơn 0.");
+                throw new KitchenException(400, "INVALID_PORTION_COUNTS", "Số suất phục vụ của món không được âm.");
+            }
+
+            if (dish.DishCookedPortions is <= 0)
+            {
+                throw new KitchenException(400, "INVALID_PORTION_COUNTS", "Số suất nấu của món phải lớn hơn 0.");
             }
 
             if (dish.ActualRecipeVersionId != dish.PlannedRecipeVersionId && string.IsNullOrWhiteSpace(dish.SubstitutionReason))
@@ -549,6 +663,9 @@ public sealed class ServingService(
             request.MenuVersionId,
             request.SettlementId,
             request.SnapshotToken,
+            request.CookedPortions,
+            request.MealServedPortions,
+            VarianceReason = string.IsNullOrWhiteSpace(request.VarianceReason) ? null : request.VarianceReason.Trim(),
             request.Dishes
         };
         var json = JsonSerializer.Serialize(payloadObj);
@@ -569,6 +686,7 @@ public sealed class ServingService(
                 PlannedRecipeVersionId = d.PlannedRecipeVersionId,
                 ActualRecipeVersionId = d.ActualRecipeVersionId,
                 ServedPortions = d.ServedPortions,
+                DishCookedPortions = d.DishCookedPortions,
                 SubstitutionReason = d.SubstitutionReason,
                 IngredientUses = []
             };
@@ -660,6 +778,20 @@ public sealed class ServingService(
             CancellationToken ct = default)
             => Task.FromResult(ServingSourceValidationStatus.Valid);
 
+        public Task<MealDay?> LockMealDayAsync(Guid mealDayId, CancellationToken ct = default)
+            => Task.FromResult<MealDay?>(new MealDay { Id = mealDayId, MealType = "Lunch" });
+
+        public Task<int?> FindSettlementCountAsync(Guid settlementId, CancellationToken ct = default)
+            => Task.FromResult<int?>(null);
+
+        public Task<List<PortionAmendment>> ListPendingAmendmentsForUpdateAsync(Guid mealDayId, Guid classId, CancellationToken ct = default)
+            => Task.FromResult(new List<PortionAmendment>());
+
+        public Task<string> GetActorNameAsync(Guid userId, CancellationToken ct = default)
+            => Task.FromResult("Nhân viên bếp");
+
+        public void AddAmendmentResolutions(IEnumerable<PortionAmendmentResolution> resolutions) { }
+
         public void AddServing(Serving serving)
         {
             _servings[serving.Id] = serving;
@@ -686,10 +818,18 @@ public sealed class ServingService(
         }
     }
 
+    private sealed class DummyDataTransaction : IDataTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class DummyUnitOfWork : IUnitOfWork
     {
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
-        public Task<IDataTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IDataTransaction> BeginTransactionAsync(IsolationLevel isolation, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IDataTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDataTransaction>(new DummyDataTransaction());
+        public Task<IDataTransaction> BeginTransactionAsync(IsolationLevel isolation, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDataTransaction>(new DummyDataTransaction());
     }
 }

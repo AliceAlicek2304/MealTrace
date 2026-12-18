@@ -58,15 +58,32 @@ public sealed class MonthlyReportReviewBlockersTests
             Task.FromResult(ServingMenuValidationStatus.Valid);
         public Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync(Guid mealDayId, (Guid IngredientId, Guid SourceEntryVersionId, string Unit)[] allocations, CancellationToken ct = default) =>
             Task.FromResult(ServingSourceValidationStatus.Valid);
+        public Task<MealDay?> LockMealDayAsync(Guid mealDayId, CancellationToken ct = default) =>
+            Task.FromResult<MealDay?>(new MealDay { Id = mealDayId, MealType = "Lunch" });
+        public Task<int?> FindSettlementCountAsync(Guid settlementId, CancellationToken ct = default) =>
+            Task.FromResult<int?>(null);
+        public Task<List<PortionAmendment>> ListPendingAmendmentsForUpdateAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) =>
+            Task.FromResult(new List<PortionAmendment>());
+        public Task<string> GetActorNameAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult("Nhân viên bếp");
+        public void AddAmendmentResolutions(IEnumerable<PortionAmendmentResolution> resolutions) { }
         public void AddServing(Serving serving) => _servings[serving.Id] = serving;
         public void AddServingVersion(ServingVersion version) => _servings[version.ServingId].Versions.Add(version);
+    }
+
+    private sealed class NoOpDataTransaction : IDataTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class NoOpUnitOfWork : IUnitOfWork
     {
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
-        public Task<IDataTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolation, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IDataTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDataTransaction>(new NoOpDataTransaction());
+        public Task<IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolation, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDataTransaction>(new NoOpDataTransaction());
     }
 
     private static List<ServedDishInput> SampleDishes() =>
