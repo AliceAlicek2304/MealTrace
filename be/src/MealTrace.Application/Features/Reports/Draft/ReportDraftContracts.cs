@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MealTrace.Domain.Entities;
 
 namespace MealTrace.Application.Features.Reports.Draft;
@@ -34,6 +35,7 @@ public sealed record DraftDishLine(Guid Id, Guid PlannedRecipeVersionId, Guid Ac
     int ServedPortions, string? SubstitutionReason, IReadOnlyList<DraftUseLine> IngredientUses,
     IReadOnlyList<DraftIssue> Issues)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DishCookedPortions { get; init; }
 }
 public sealed record DraftSettlementLine(Guid Id, int Version, int Count, int KitchenAdjustment,
@@ -50,8 +52,14 @@ public sealed record DraftServingLine(Guid Id, Guid ServingId, int Version, Guid
 {
     public Guid? PriorVersionId { get; init; }
     public string? CorrectionReason { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? CookedPortions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MealServedPortions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VarianceReason { get; init; }
 }
 public sealed record DraftMealLine(Guid MealDayId, DateOnly Date, string MealType, Guid ClassId,
