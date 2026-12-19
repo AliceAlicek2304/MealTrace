@@ -81,6 +81,28 @@ internal sealed class ServingRepository(MealTraceDbContext db) : IServingReposit
         });
     }
 
+    public async Task<bool> IsLatestSettlementForClassAsync(Guid settlementId, Guid mealDayId, Guid classId, CancellationToken ct = default)
+    {
+        return await PersistenceErrors.ExecuteAsync(async () =>
+        {
+            var settlements = await db.PortionSettlements.AsNoTracking()
+                .Where(s => s.MealDayId == mealDayId && (s.ClassId == classId || s.ClassId == null))
+                .Select(s => new { s.Id, s.ClassId, s.Version })
+                .ToListAsync(ct);
+
+            var latest = settlements
+                .Where(s => s.ClassId == classId)
+                .OrderByDescending(s => s.Version)
+                .FirstOrDefault()
+                ?? settlements
+                    .Where(s => s.ClassId == null)
+                    .OrderByDescending(s => s.Version)
+                    .FirstOrDefault();
+
+            return latest is not null && latest.Id == settlementId;
+        });
+    }
+
     public async Task<ServingSettlementValidationStatus> ValidateSettlementAsync(Guid settlementId, Guid mealDayId, Guid classId, string snapshotToken, CancellationToken ct = default)
     {
         return await PersistenceErrors.ExecuteAsync(async () =>

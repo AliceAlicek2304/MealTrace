@@ -37,6 +37,7 @@ public sealed class MonthlyReportReviewBlockersTests
     {
         private readonly Dictionary<Guid, Serving> _servings = new();
         public ServingSettlementValidationStatus Status { get; set; } = status;
+        public bool IsLatestForClass { get; set; } = true;
         public List<(Guid SettlementId, string SnapshotToken)> ValidatedCalls { get; } = [];
 
         public Task<ServingVersion?> FindVersionByClientRequestIdAsync(Guid clientRequestId, CancellationToken ct = default) => Task.FromResult<ServingVersion?>(null);
@@ -47,6 +48,7 @@ public sealed class MonthlyReportReviewBlockersTests
         public Task<Serving?> FindServingByClassAndMealDayAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) =>
             Task.FromResult(_servings.Values.FirstOrDefault(s => s.MealDayId == mealDayId && s.ClassId == classId));
         public Task<bool> MealDayIsActiveAndMatchesClassAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> IsLatestSettlementForClassAsync(Guid settlementId, Guid mealDayId, Guid classId, CancellationToken ct = default) => Task.FromResult(IsLatestForClass);
         public Task<ServingSettlementValidationStatus> ValidateSettlementAsync(Guid settlementId, Guid mealDayId, Guid classId, string snapshotToken, CancellationToken ct = default)
         {
             ValidatedCalls.Add((settlementId, snapshotToken));
@@ -147,6 +149,35 @@ public sealed class MonthlyReportReviewBlockersTests
         repo.Status = ServingSettlementValidationStatus.Stale;
         var staleEx = await Assert.ThrowsAsync<KitchenException>(() => service.AddServingVersionAsync(
             created.Id, new CreateServingVersionRequest(1, "Stale settlement", SampleDishes(), Id(202), "old-token", CookedPortions: 10, MealServedPortions: 10)));
+        Assert.Equal(409, staleEx.Status);
+        Assert.Equal("STALE_SETTLEMENT", staleEx.Code);
+    }
+
+    [Fact]
+    public async Task AddServingVersion_SameSettlementWhenClassSettlementCurrent_PreservesExistingPinWithoutRevalidating()
+    {
+        var repo = new StubServingRepository(ServingSettlementValidationStatus.Valid);
+        var service = new ServingService(repo, new NoOpUnitOfWork(), new KitchenTestActor(), TimeProvider.System);
+        var st1 = Id(201);
+        var created = await service.RecordServingAsync(new CreateServingRequest(
+            Guid.NewGuid(), Id(10), Id(1), Id(40), st1, "token-v1", SampleDishes(), CookedPortions: 10, MealServedPortions: 10));
+
+        repo.Status = ServingSettlementValidationStatus.Unacknowledged;
+        repo.ValidatedCalls.Clear();
+        var v2 = await service.AddServingVersionAsync(created.Id, new CreateServingVersionRequest(
+            1, "Edit v2 while another class bumped meal day token", SampleDishes(), st1, "token-v2-unacked", CookedPortions: 10, MealServedPortions: 10));
+
+        Assert.Equal(2, v2.Version);
+        Assert.Empty(repo.ValidatedCalls);
+        var serving = (await repo.FindServingWithVersionAsync(created.Id))!;
+        var persistedV2 = serving.Versions.Single(x => x.Version == 2);
+        Assert.Equal(st1, persistedV2.SettlementId);
+        Assert.Equal("token-v1", persistedV2.SnapshotToken);
+
+        repo.IsLatestForClass = false;
+        repo.Status = ServingSettlementValidationStatus.Stale;
+        var staleEx = await Assert.ThrowsAsync<KitchenException>(() => service.AddServingVersionAsync(
+            created.Id, new CreateServingVersionRequest(2, "Class settlement superseded", SampleDishes(), st1, "token-v1", CookedPortions: 10, MealServedPortions: 10)));
         Assert.Equal(409, staleEx.Status);
         Assert.Equal("STALE_SETTLEMENT", staleEx.Code);
     }

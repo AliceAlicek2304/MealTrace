@@ -325,13 +325,18 @@ public sealed class ServingService(
                     "Cần cung cấp đầy đủ SettlementId và SnapshotToken hợp lệ khi gắn lại bản chốt suất ăn.");
             }
 
-            var normalizedToken = request.SnapshotToken.Trim();
-            var settlementStatus = await _repository.ValidateSettlementAsync(
-                request.SettlementId.Value, serving.MealDayId, serving.ClassId, normalizedToken, ct);
-            ValidateSettlementStatusOrThrow(settlementStatus);
+            var shouldRevalidate = request.SettlementId.Value != latestVersion.SettlementId ||
+                !await _repository.IsLatestSettlementForClassAsync(latestVersion.SettlementId, serving.MealDayId, serving.ClassId, ct);
+            if (shouldRevalidate)
+            {
+                var normalizedToken = request.SnapshotToken.Trim();
+                var settlementStatus = await _repository.ValidateSettlementAsync(
+                    request.SettlementId.Value, serving.MealDayId, serving.ClassId, normalizedToken, ct);
+                ValidateSettlementStatusOrThrow(settlementStatus);
 
-            targetSettlementId = request.SettlementId.Value;
-            targetSnapshotToken = normalizedToken;
+                targetSettlementId = request.SettlementId.Value;
+                targetSnapshotToken = normalizedToken;
+            }
         }
 
         await ValidateSettlementVarianceAsync(targetSettlementId, cookedPortions, normalizedVarianceReason, ct);
@@ -761,6 +766,8 @@ public sealed class ServingService(
         }
 
         public Task<bool> MealDayIsActiveAndMatchesClassAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) => Task.FromResult(true);
+
+        public Task<bool> IsLatestSettlementForClassAsync(Guid settlementId, Guid mealDayId, Guid classId, CancellationToken ct = default) => Task.FromResult(true);
 
         public Task<ServingSettlementValidationStatus> ValidateSettlementAsync(Guid settlementId, Guid mealDayId, Guid classId, string snapshotToken, CancellationToken ct = default)
             => Task.FromResult(ServingSettlementValidationStatus.Valid);
