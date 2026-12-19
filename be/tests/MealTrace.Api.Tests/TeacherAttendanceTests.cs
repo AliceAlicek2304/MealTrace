@@ -440,4 +440,145 @@ public sealed class TeacherAttendanceTests
         });
         Assert.Equal(HttpStatusCode.Forbidden, adminPut.StatusCode);
     }
+
+    private static async Task<(Guid StudentId, Guid MealDayId)> SeedBoundaryAttendanceScenarioAsync(
+        AuthTestFactory factory,
+        string password,
+        Guid teacherId,
+        Guid classId,
+        DateOnly date,
+        DateTimeOffset cutoff,
+        string parentEmail)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var parent = new ApplicationUser
+        {
+            FullName = "Phụ huynh kiểm thử mốc chốt",
+            UserName = parentEmail,
+            Email = parentEmail,
+            EmailConfirmed = true
+        };
+        Assert.True((await users.CreateAsync(parent, password)).Succeeded);
+        Assert.True((await users.AddToRoleAsync(parent, RoleNames.Parent)).Succeeded);
+
+        db.TeacherAssignments.Add(new TeacherAssignment { UserId = teacherId, ClassId = classId });
+
+        var student = new Student
+        {
+            StudentCode = "BND-01",
+            FullName = "Bé Mốc Chốt Điểm Danh",
+            ClassId = classId,
+            Enrollments =
+            [
+                new Enrollment
+                {
+                    ClassId = classId,
+                    StartDate = date.AddDays(-3),
+                    RecordedAt = VnAt(date.AddDays(-3), 8, 0)
+                }
+            ]
+        };
+        db.Students.Add(student);
+        db.ParentStudents.Add(new ParentStudent { UserId = parent.Id, StudentId = student.Id });
+
+        var lunch = new MealDay
+        {
+            Date = date,
+            SchoolYear = "2026-2027",
+            MealType = "Lunch",
+            CutoffAt = cutoff
+        };
+        db.MealDays.Add(lunch);
+        await db.SaveChangesAsync();
+        return (student.Id, lunch.Id);
+    }
+
+    [Theory]
+    [InlineData(-1, "TIMELY", false)]
+    [InlineData(0, "LATE", true)]
+    [InlineData(1, "LATE", true)]
+    public async Task GetAttendance_ActiveAbsence_FollowsStrictLessThanCutoffBoundary(
+        int secondsOffset, string expectedStatus, bool expectedWillEat)
+    {
+        var date = FutureDate;
+        var cutoff = SchoolTime.Cutoff(date, "Lunch");
+        var clock = new TestClock();
+        clock.Set(cutoff.AddMinutes(-30));
+
+        using var factory = new AuthTestFactory(clock: clock);
+        using var client = factory.CreateClient();
+        var seed = await factory.SeedUsersAsync();
+        const string parentEmail = "attendance.boundary.active@test.local";
+        var (studentId, _) = await SeedBoundaryAttendanceScenarioAsync(factory, seed.Password, seed.TeacherId, seed.ClassId, date, cutoff, parentEmail);
+
+        var reportedAt = cutoff.AddSeconds(secondsOffset);
+        clock.Set(reportedAt);
+        await Authorize(client, parentEmail, seed.Password);
+        (await client.PostAsJsonAsync("/api/parent/absences", new
+        {
+            studentId,
+            fromDate = date,
+            toDate = date,
+            reason = "Báo vắng sát giờ chốt"
+        })).EnsureSuccessStatusCode();
+
+        await Authorize(client, seed.TeacherEmail, seed.Password);
+        var body = await client.GetFromJsonAsync<JsonElement>($"/api/teacher/attendance?classId={seed.ClassId}&date={date:yyyy-MM-dd}");
+        var student = Assert.Single(body.GetProperty("students").EnumerateArray());
+        var session = Assert.Single(student.GetProperty("sessions").EnumerateArray());
+        Assert.Equal(expectedStatus, session.GetProperty("parentAbsenceStatus").GetString());
+        Assert.Equal(expectedWillEat, session.GetProperty("willEat").GetBoolean());
+        Assert.Equal(reportedAt, session.GetProperty("parentAbsenceReportedAt").GetDateTimeOffset());
+    }
+
+    [Theory]
+    [InlineData(-1, "NONE", true)]
+    [InlineData(0, "CANCELLED_LATE", false)]
+    [InlineData(1, "CANCELLED_LATE", false)]
+    public async Task GetAttendance_CancelledTimelyAbsence_FollowsStrictLessThanCutoffBoundary(
+        int secondsOffset, string expectedStatus, bool expectedWillEat)
+    {
+        var date = FutureDate;
+        var cutoff = SchoolTime.Cutoff(date, "Lunch");
+        var clock = new TestClock();
+        var originalReportedAt = cutoff.AddSeconds(-15);
+        clock.Set(originalReportedAt);
+
+        using var factory = new AuthTestFactory(clock: clock);
+        using var client = factory.CreateClient();
+        var seed = await factory.SeedUsersAsync();
+        const string parentEmail = "attendance.boundary.cancelled@test.local";
+        var (studentId, _) = await SeedBoundaryAttendanceScenarioAsync(factory, seed.Password, seed.TeacherId, seed.ClassId, date, cutoff, parentEmail);
+
+        await Authorize(client, parentEmail, seed.Password);
+        var createRes = await client.PostAsJsonAsync("/api/parent/absences", new
+        {
+            studentId,
+            fromDate = date,
+            toDate = date,
+            reason = "Báo nghỉ trước giờ chốt"
+        });
+        createRes.EnsureSuccessStatusCode();
+        var absenceId = (await createRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        clock.Set(cutoff.AddSeconds(secondsOffset));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/parent/absences/{absenceId}/cancel", null)).StatusCode);
+
+        await Authorize(client, seed.TeacherEmail, seed.Password);
+        var body = await client.GetFromJsonAsync<JsonElement>($"/api/teacher/attendance?classId={seed.ClassId}&date={date:yyyy-MM-dd}");
+        var student = Assert.Single(body.GetProperty("students").EnumerateArray());
+        var session = Assert.Single(student.GetProperty("sessions").EnumerateArray());
+        Assert.Equal(expectedStatus, session.GetProperty("parentAbsenceStatus").GetString());
+        Assert.Equal(expectedWillEat, session.GetProperty("willEat").GetBoolean());
+        if (expectedStatus == "NONE")
+        {
+            Assert.Equal(JsonValueKind.Null, session.GetProperty("parentAbsenceReportedAt").ValueKind);
+        }
+        else
+        {
+            Assert.Equal(originalReportedAt, session.GetProperty("parentAbsenceReportedAt").GetDateTimeOffset());
+        }
+    }
 }

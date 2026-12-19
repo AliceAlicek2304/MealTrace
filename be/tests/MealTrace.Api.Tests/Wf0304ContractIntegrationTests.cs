@@ -187,6 +187,135 @@ public sealed class Wf0304ContractIntegrationTests
         Assert.Equal(1, bfSummary.GetProperty("pendingAmendmentCount").GetInt32());
     }
 
+    private static async Task<(Guid StudentId, Guid MealDayId)> SeedAbsenceBoundaryScenarioAsync(
+        AuthTestFactory factory,
+        string password,
+        Guid classId,
+        DateOnly date,
+        DateTimeOffset cutoff,
+        string parentEmail)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var parent = new ApplicationUser { FullName = "Phụ huynh mốc chốt", UserName = parentEmail, Email = parentEmail, EmailConfirmed = true };
+        Assert.True((await users.CreateAsync(parent, password)).Succeeded);
+        Assert.True((await users.AddToRoleAsync(parent, RoleNames.Parent)).Succeeded);
+
+        var student = new Student
+        {
+            StudentCode = "WF03-BND-01",
+            FullName = "Bé Mốc Chốt",
+            ClassId = classId,
+            Enrollments = [new Enrollment { ClassId = classId, StartDate = date.AddDays(-3), RecordedAt = VnAt(date.AddDays(-3), 8, 0) }]
+        };
+        db.Students.Add(student);
+        db.ParentStudents.Add(new ParentStudent { UserId = parent.Id, StudentId = student.Id });
+
+        var lunch = new MealDay { Date = date, SchoolYear = "2026-2027", MealType = "Lunch", CutoffAt = cutoff };
+        db.MealDays.Add(lunch);
+        await db.SaveChangesAsync();
+        return (student.Id, lunch.Id);
+    }
+
+    [Theory]
+    [InlineData(-1, "APPLIED_BEFORE_CUTOFF", false, false)]
+    [InlineData(0, "LATE_AFTER_CUTOFF", true, true)]
+    [InlineData(1, "LATE_AFTER_CUTOFF", true, true)]
+    public async Task ParentAbsenceCreate_AndDecisions_FollowStrictLessThanCutoffBoundary(
+        int secondsOffset, string expectedImpact, bool expectedWillEat, bool expectLateAbsence)
+    {
+        var date = FutureSchoolDay;
+        var cutoff = SchoolTime.Cutoff(date, "Lunch");
+        var clock = new TestClock();
+        clock.Set(cutoff.AddMinutes(-30));
+
+        using var factory = new AuthTestFactory(clock: clock);
+        using var client = factory.CreateClient();
+        var seed = await factory.SeedUsersAsync();
+        const string parentEmail = "wf03.boundary.create@test.local";
+        var (studentId, mealDayId) = await SeedAbsenceBoundaryScenarioAsync(factory, seed.Password, seed.ClassId, date, cutoff, parentEmail);
+
+        var reportedAt = cutoff.AddSeconds(secondsOffset);
+        clock.Set(reportedAt);
+        await Authorize(client, parentEmail, seed.Password);
+        var createRes = await client.PostAsJsonAsync("/api/parent/absences", new
+        {
+            studentId,
+            fromDate = date,
+            toDate = date,
+            reason = "Xin nghỉ kiểm thử mốc chốt"
+        });
+        Assert.Equal(HttpStatusCode.Created, createRes.StatusCode);
+        var createdJson = await createRes.Content.ReadFromJsonAsync<JsonElement>();
+        var absenceId = createdJson.GetProperty("id").GetGuid();
+        var session = Assert.Single(createdJson.GetProperty("affectedSessions").EnumerateArray());
+        Assert.Equal(mealDayId, session.GetProperty("mealDayId").GetGuid());
+        Assert.Equal(expectedImpact, session.GetProperty("impact").GetString());
+
+        await Authorize(client, seed.AdminEmail, seed.Password);
+        var decisions = await client.GetFromJsonAsync<JsonElement>($"/api/meal-days/{mealDayId}/decisions");
+        var item = Assert.Single(decisions.GetProperty("items").EnumerateArray());
+        Assert.Equal(expectedWillEat, item.GetProperty("willEat").GetBoolean());
+        if (expectLateAbsence)
+        {
+            Assert.Equal("DEFAULT", item.GetProperty("source").GetString());
+            var late = item.GetProperty("lateAbsence");
+            Assert.NotEqual(JsonValueKind.Null, late.ValueKind);
+            Assert.Equal(absenceId, late.GetProperty("absenceId").GetGuid());
+            Assert.Equal(reportedAt, late.GetProperty("reportedAt").GetDateTimeOffset());
+        }
+        else
+        {
+            Assert.Equal("PARENT_ABSENCE", item.GetProperty("source").GetString());
+            Assert.Equal(absenceId, item.GetProperty("absenceId").GetGuid());
+            Assert.Equal(JsonValueKind.Null, item.GetProperty("lateAbsence").ValueKind);
+        }
+    }
+
+    [Theory]
+    [InlineData(-1, "APPLIED_BEFORE_CUTOFF")]
+    [InlineData(0, "LATE_AFTER_CUTOFF")]
+    [InlineData(1, "LATE_AFTER_CUTOFF")]
+    public async Task ParentAbsenceReplace_FollowsStrictLessThanCutoffBoundary(int secondsOffset, string expectedImpact)
+    {
+        var date = FutureSchoolDay;
+        var cutoff = SchoolTime.Cutoff(date, "Lunch");
+        var clock = new TestClock();
+        clock.Set(cutoff.AddMinutes(-30));
+
+        using var factory = new AuthTestFactory(clock: clock);
+        using var client = factory.CreateClient();
+        var seed = await factory.SeedUsersAsync();
+        const string parentEmail = "wf03.boundary.replace@test.local";
+        var (studentId, mealDayId) = await SeedAbsenceBoundaryScenarioAsync(factory, seed.Password, seed.ClassId, date, cutoff, parentEmail);
+
+        await Authorize(client, parentEmail, seed.Password);
+        var createRes = await client.PostAsJsonAsync("/api/parent/absences", new
+        {
+            studentId,
+            fromDate = date,
+            toDate = date,
+            reason = "Đăng ký nghỉ ban đầu"
+        });
+        Assert.Equal(HttpStatusCode.Created, createRes.StatusCode);
+        var originalId = (await createRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        clock.Set(cutoff.AddSeconds(secondsOffset));
+        var replaceRes = await client.PostAsJsonAsync($"/api/parent/absences/{originalId}/replace", new
+        {
+            studentId,
+            fromDate = date,
+            toDate = date,
+            reason = "Cập nhật lý do nghỉ tại mốc chốt"
+        });
+        Assert.Equal(HttpStatusCode.OK, replaceRes.StatusCode);
+        var replacedJson = await replaceRes.Content.ReadFromJsonAsync<JsonElement>();
+        var session = Assert.Single(replacedJson.GetProperty("affectedSessions").EnumerateArray());
+        Assert.Equal(mealDayId, session.GetProperty("mealDayId").GetGuid());
+        Assert.Equal(expectedImpact, session.GetProperty("impact").GetString());
+    }
+
     [Fact]
     public async Task PreparationLock_RbacAckPendingExpire_OverlapIdempotency_AndVisibilityCounters()
     {

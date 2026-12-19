@@ -62,7 +62,7 @@ internal sealed class MealDecisionRepository(MealTraceDbContext db) : IMealDecis
         return await PersistenceErrors.ExecuteAsync(async () =>
         {
             var dated = db.MealAbsences.AsNoTracking().Where(x => x.FromDate <= day.Date && x.ToDate >= day.Date && x.ReportedAt <= asOf && x.ReportedAt < day.CutoffAt && (x.CancelledAt == null || x.CancelledAt > asOf || x.CancelledAt >= day.CutoffAt));
-            var lateAbsences = db.MealAbsences.AsNoTracking().Where(x => x.FromDate <= day.Date && x.ToDate >= day.Date && x.CancelledAt == null && x.ReportedAt > day.CutoffAt);
+            var lateAbsences = db.MealAbsences.AsNoTracking().Where(x => x.FromDate <= day.Date && x.ToDate >= day.Date && x.CancelledAt == null && x.ReportedAt >= day.CutoffAt);
             var relevant = ScopeAbsencesByMemberYears(dated, day, members);
             var relevantLate = ScopeAbsencesByMemberYears(lateAbsences, day, members);
             var validEvents = db.MealRegistrations.AsNoTracking().Where(x => x.MealDayId == day.Id && x.RecordedAt <= asOf && x.RecordedAt < day.CutoffAt);

@@ -127,7 +127,7 @@ public sealed class TeacherAttendanceService(
         {
             var latestValidReg = dayRegistrations?.FirstOrDefault(r => r.RecordedAt < day.CutoffAt);
             var hasTimelyAbsence = studentAbsences is not null && studentAbsences.Any(a =>
-                a.ReportedAt <= day.CutoffAt && (a.CancelledAt is null || a.CancelledAt >= day.CutoffAt));
+                a.ReportedAt < day.CutoffAt && (a.CancelledAt is null || a.CancelledAt >= day.CutoffAt));
             willEat = latestValidReg?.WillEat ?? !hasTimelyAbsence;
         }
 
@@ -160,10 +160,10 @@ public sealed class TeacherAttendanceService(
 
         var active = studentAbsences.FirstOrDefault(a => a.CancelledAt is null);
         if (active is not null)
-            return (active.ReportedAt <= day.CutoffAt ? "TIMELY" : "LATE", active.ReportedAt);
+            return (active.ReportedAt < day.CutoffAt ? "TIMELY" : "LATE", active.ReportedAt);
 
         var cancelledLate = studentAbsences
-            .Where(a => a.CancelledAt is not null && a.CancelledAt > day.CutoffAt)
+            .Where(a => a.CancelledAt is not null && a.CancelledAt >= day.CutoffAt)
             .OrderByDescending(a => a.CancelledAt)
             .ThenByDescending(a => a.ReportedAt)
             .ThenByDescending(a => a.Id)

@@ -580,7 +580,7 @@ public sealed class WorkflowService(IWorkflowRepository repository, MealCalendar
             day.Date,
             day.MealType,
             day.CutoffAt,
-            reportedAt <= day.CutoffAt ? "APPLIED_BEFORE_CUTOFF" : "LATE_AFTER_CUTOFF")).ToArray();
+            reportedAt < day.CutoffAt ? "APPLIED_BEFORE_CUTOFF" : "LATE_AFTER_CUTOFF")).ToArray();
     }
 
     private async Task<AcademicYear?> AbsenceYear(Guid studentId, DateOnly from, DateOnly to)
