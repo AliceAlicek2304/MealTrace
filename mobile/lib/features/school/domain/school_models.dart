@@ -229,7 +229,7 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.children ||
   SchoolOperation.parentMenus ||
   SchoolOperation.parentPhotos ||
-  SchoolOperation.parentPhotoContent => adminRoles,
+  SchoolOperation.parentPhotoContent => const ['PARENT'],
   SchoolOperation.adminPhotos ||
   SchoolOperation.adminPhotoContent ||
   SchoolOperation.reviewServingPhoto => adminRoles,

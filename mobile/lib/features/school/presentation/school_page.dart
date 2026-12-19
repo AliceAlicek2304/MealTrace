@@ -85,6 +85,8 @@ class _SchoolPageState extends State<SchoolPage> {
       if (summary?.record('current') != null)
         'baseSettlementId': summary!.record('current')!['id'],
       if (record != null) ...record.fields,
+      if (widget.operation == SchoolOperation.portions)
+        'dayId': widget.contextValues['dayId'],
       if (record?.text('id').isNotEmpty == true) 'id': record!['id'],
       if ([
             SchoolOperation.workflowDays,
@@ -273,12 +275,28 @@ class _SchoolPageState extends State<SchoolPage> {
           SchoolOperation.portions,
           '${displayValue(record.text('mealType'))} · ${displayValue(record['date'])}',
         );
+        if (widget.roles.contains('TEACHER') &&
+            !widget.roles.contains('ADMIN') &&
+            record.flag('isSettled') &&
+            !record.flag('isCancelled')) {
+          read(SchoolOperation.portions, 'Tạo yêu cầu điều chỉnh');
+        }
       case SchoolOperation.portions:
         read(
           SchoolOperation.amendments,
-          'Điều chỉnh sau chốt',
+          'Lịch sử điều chỉnh',
           extra: {'classId': record['classId']},
         );
+        if (widget.roles.contains('TEACHER') &&
+            !widget.roles.contains('ADMIN') &&
+            controller.result?.summary.flag('isSettled') == true &&
+            controller.result?.summary.flag('isCancelled') != true) {
+          read(
+            SchoolOperation.amendments,
+            'Tạo yêu cầu điều chỉnh',
+            extra: {'classId': record['classId']},
+          );
+        }
       case SchoolOperation.decisions:
         final summary = controller.result?.summary;
         final cutoff = DateTime.tryParse(summary?.text('cutoffAt') ?? '');

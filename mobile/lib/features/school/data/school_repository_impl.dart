@@ -625,22 +625,37 @@ class SchoolRepositoryImpl implements SchoolRepository {
           422 when operation == SchoolOperation.approveMonthlyReport =>
             switch (_errorCode(response.body)) {
               'REPORT_SOURCE_INCOMPLETE' =>
-                'Báo cáo thiếu dữ liệu nguồn. Kiểm tra phiếu nguồn trước khi phê duyệt.',
+                'Báo cáo chưa đủ dữ liệu để phê duyệt. Kiểm tra các mục cảnh báo bên trên (chốt suất, bản ghi phục vụ thực tế hoặc phân bổ phiếu nguồn).',
               'REPORT_NUTRITION_INCOMPLETE' =>
-                'Báo cáo thiếu dữ liệu dinh dưỡng.',
+                'Báo cáo thiếu dữ liệu dinh dưỡng. Kiểm tra phiên bản dinh dưỡng của nguyên liệu trong bản phục vụ trước khi phê duyệt.',
               _ =>
                 'Báo cáo thiếu dữ liệu cần thiết. Kiểm tra các mục chưa đầy đủ.',
             },
-          422 when operation == SchoolOperation.recomputeMonthlyReport =>
-            switch (_errorCode(response.body)) {
-              'HISTORICAL_INPUTS_INCOMPLETE' =>
-                'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.',
-              'HISTORICAL_MEAL_SCOPE_UNAVAILABLE' =>
-                'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.',
-              'HISTORICAL_SETTLEMENT_STALE' =>
-                'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.',
-              _ => _businessError(response.body),
-            },
+          422 when operation == SchoolOperation.recomputeMonthlyReport => switch (_errorCode(
+            response.body,
+          )) {
+            'HISTORICAL_INPUTS_INCOMPLETE' =>
+              'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.',
+            'HISTORICAL_NUTRIENT_PIN_MISSING' =>
+              'Bản phục vụ chưa lưu phiên bản dinh dưỡng đã dùng. Kiểm tra dữ liệu phiên bản của nguyên liệu trong bản phục vụ.',
+            'HISTORICAL_NUTRIENT_UNAVAILABLE' =>
+              'Ít nhất một nguyên liệu không có phiên bản dinh dưỡng áp dụng tại ngày bữa ăn và đã được ghi nhận trước mốc “Dữ liệu biết đến”. Kiểm tra lịch sử phiên bản, ngày hiệu lực và thời điểm ghi nhận.',
+            'HISTORICAL_SOURCE_UNAVAILABLE' =>
+              'Không tìm thấy phiên bản phiếu nguồn cần thiết tại mốc dữ liệu đã chọn. Kiểm tra lịch sử phiếu nguồn.',
+            'HISTORICAL_SOURCE_NOT_VALID_AT' =>
+              'Phiếu nguồn chưa có hiệu lực vào ngày bữa ăn. Kiểm tra ngày tham chiếu của phiếu nguồn.',
+            'HISTORICAL_SOURCE_LINEAGE_UNAVAILABLE' =>
+              'Thiếu mắt xích lịch sử của phiếu nguồn. Kiểm tra các phiên bản trước và sau của phiếu.',
+            'HISTORICAL_SUPPLIER_UNAVAILABLE' =>
+              'Không tìm thấy phiên bản nhà cung cấp liên quan tại mốc dữ liệu đã chọn. Kiểm tra lịch sử nhà cung cấp.',
+            'HISTORICAL_SUPPLIER_LINEAGE_UNAVAILABLE' =>
+              'Thiếu mắt xích lịch sử của nhà cung cấp. Kiểm tra các phiên bản trước và sau của nhà cung cấp.',
+            'HISTORICAL_MEAL_SCOPE_UNAVAILABLE' =>
+              'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.',
+            'HISTORICAL_SETTLEMENT_STALE' =>
+              'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.',
+            _ => _businessError(response.body),
+          },
           400 || 422 => _businessError(response.body),
           413 => 'Ảnh vượt quá 10 MB.',
           429 => 'Thao tác quá nhanh. Vui lòng chờ và thử lại.',

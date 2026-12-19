@@ -70,6 +70,13 @@ Từ trang đăng nhập, chọn Đăng ký tài khoản phụ huynh. Nhập h�
 
 OTP hiện dùng sandbox: chỉ số tester trong Notifications:Messaging:TestNumber, đã tham gia sandbox và còn cửa sổ hội thoại 24 giờ. Vonage ưu tiên, Twilio dự phòng gửi nội dung OTP thật trong phiên WhatsApp; không dùng ContentSid demo. Khi dùng thực tế cần cấu hình sender và template authentication được duyệt. Migration ParentSignupWhatsAppOtp tạo bảng challenge; OTP không trả qua API hoặc lưu trên thiết bị.
 
+## Bổ sung giao diện đồng bộ Web (19/12/2026)
+
+- Phụ huynh có thể mở các mục Liên kết trẻ, Trẻ đã liên kết, Thực đơn và Ảnh theo đúng quyền PARENT. Trang thực đơn có nút **7 ngày gần đây**, **Tuần trước** và bộ lọc ngày tùy chọn (tối đa 62 ngày); đổi trẻ vẫn giữ khoảng ngày đang xem.
+- Giáo viên mở **Suất ăn** → phiên đã chốt → lớp phụ trách → **Thao tác → Tạo yêu cầu điều chỉnh** → nút **Yêu cầu điều chỉnh sau chốt**. Chọn trẻ hoặc số suất, nhập lý do và xác nhận. Chỉ tạo yêu cầu; Admin duyệt mới áp dụng. BE cung cấp `canRequest` và bản chốt hiện hành để kiểm tra trước khi gửi.
+- Form tính lại báo cáo gợi ý mốc hiệu lực 23:59 ngày bữa cuối, mốc dữ liệu biết đến là hiện tại (UTC+7). Lỗi lịch sử dinh dưỡng/nguồn/nhà cung cấp được giải thích riêng. Truy xuất hiển thị tên nguyên liệu có trong snapshot; mã đầy đủ nằm trong mục mở rộng, snapshot cũ thiếu tên được ghi rõ.
+- PDF/CSV tải từ BE dùng cùng bộ xuất với Web. Không có định dạng PDF riêng trên Android.
+
 ## Phụ huynh yêu cầu liên kết trẻ
 
 Mở Chức năng → Liên kết trẻ. Chọn năm học và tên lớp, nhập họ tên trẻ, chọn quan hệ và ghi chú. Không cần mã lớp/mã trẻ; gửi yêu cầu chưa cấp quyền xem trẻ. Có thể xem lịch sử hoặc hủy yêu cầu đang chờ. Chỉ có danh mục lớp, không công khai danh sách trẻ. Nếu lớp có trẻ trùng họ tên, liên hệ giáo viên để đối chiếu và liên kết đúng trẻ.

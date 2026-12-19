@@ -18,7 +18,11 @@ void main() {
         final repo = SchoolRepositoryImpl(
           MockClient((request) async {
             sent = request;
-            if (operation == SchoolOperation.parentPhotoContent) {
+            if ([
+              SchoolOperation.parentPhotoContent,
+              SchoolOperation.servingPhotoContent,
+              SchoolOperation.adminPhotoContent,
+            ].contains(operation)) {
               return http.Response.bytes(
                 [255, 216, 255],
                 200,
@@ -114,7 +118,11 @@ void main() {
         expect(sent!.url.host, 'example.test');
         expect(sent!.url.path, startsWith('/api/'));
         expect(sent!.url.toString(), isNot(contains('{')));
-        if (operation == SchoolOperation.parentPhotoContent) {
+        if ([
+          SchoolOperation.parentPhotoContent,
+          SchoolOperation.servingPhotoContent,
+          SchoolOperation.adminPhotoContent,
+        ].contains(operation)) {
           expect(result.bytes, [255, 216, 255]);
         } else if (operation == SchoolOperation.monthlyReportCsv ||
             operation == SchoolOperation.monthlyReportPdf) {
@@ -164,6 +172,12 @@ void main() {
     );
   }
   const recomputeErrors = {
+    'HISTORICAL_NUTRIENT_PIN_MISSING':
+        'Bản phục vụ chưa lưu phiên bản dinh dưỡng đã dùng. Kiểm tra dữ liệu phiên bản của nguyên liệu trong bản phục vụ.',
+    'HISTORICAL_NUTRIENT_UNAVAILABLE':
+        'Ít nhất một nguyên liệu không có phiên bản dinh dưỡng áp dụng tại ngày bữa ăn và đã được ghi nhận trước mốc “Dữ liệu biết đến”. Kiểm tra lịch sử phiên bản, ngày hiệu lực và thời điểm ghi nhận.',
+    'HISTORICAL_SOURCE_NOT_VALID_AT':
+        'Phiếu nguồn chưa có hiệu lực vào ngày bữa ăn. Kiểm tra ngày tham chiếu của phiếu nguồn.',
     'HISTORICAL_INPUTS_INCOMPLETE':
         'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.',
     'HISTORICAL_MEAL_SCOPE_UNAVAILABLE':

@@ -27,10 +27,6 @@ void main() {
     ]);
     final features = Directory('../be/src/MealTrace.Api/Features');
     const deferred = {
-      // Photo moderation is done in Web.
-      'GET /api/admin/photos',
-      'GET /api/admin/photos/{}/content',
-      'POST /api/admin/photos/{}/review',
       'GET /api/kitchen/nutrition-references',
       'POST /api/admin/nutrition-references',
     };

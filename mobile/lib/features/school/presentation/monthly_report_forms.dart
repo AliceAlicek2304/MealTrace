@@ -548,6 +548,15 @@ class _MonthlyRecomputeFormState extends State<MonthlyRecomputeForm> {
   DateTime? knownAt;
   bool busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    knownAt = DateTime.now().toUtc();
+    validAt = widget.latestMealDate == null
+        ? knownAt
+        : DateTime.tryParse('${widget.latestMealDate}T23:59:00+07:00');
+  }
+
   Future<void> selectTime({required bool effective}) async {
     final current = effective ? validAt : knownAt;
     final selected = (current ?? DateTime.now().toUtc()).add(
@@ -634,7 +643,7 @@ class _MonthlyRecomputeFormState extends State<MonthlyRecomputeForm> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
-                  'Ngày bữa ăn cuối trong bản đã duyệt: ${widget.latestMealDate}. '
+                  'Ngày bữa ăn cuối trong bản đã duyệt: ${shortDate(widget.latestMealDate!)}. '
                   'Mốc hiệu lực cần bao phủ ngày này; hệ thống vẫn kiểm tra '
                   'tính đầy đủ của dữ liệu lịch sử.',
                 ),
@@ -650,7 +659,7 @@ class _MonthlyRecomputeFormState extends State<MonthlyRecomputeForm> {
               onTap: busy ? null : () => selectTime(effective: true),
             ),
             ListTile(
-              title: const Text('Ghi nhận dữ liệu đến'),
+              title: const Text('Dữ liệu biết đến'),
               subtitle: Text(
                 knownAt == null
                     ? 'Chưa chọn'
@@ -658,6 +667,13 @@ class _MonthlyRecomputeFormState extends State<MonthlyRecomputeForm> {
               ),
               trailing: const Icon(Icons.schedule),
               onTap: busy ? null : () => selectTime(effective: false),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'Mốc hiệu lực không được sau mốc dữ liệu biết đến. '
+                'Mốc dữ liệu biết đến không được sau hiện tại.',
+              ),
             ),
             TextField(
               controller: reason,
