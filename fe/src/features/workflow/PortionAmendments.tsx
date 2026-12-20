@@ -189,7 +189,7 @@ function CandidateSelection({ model, data }: ContentProps) {
 function RequestHistory({ model, data }: ContentProps) {
   const { isAdmin, setReason, setTarget, page, searchWaiting, query, setPage } = model
   return <>
-<div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">Trẻ / mã trẻ</th><th scope="col">Thay đổi</th><th scope="col">Trạng thái</th><th scope="col">Lý do</th><th scope="col">Người đề xuất / bản căn cứ</th><th scope="col">Thao tác</th></tr></thead><tbody>
+<div className="table-wrap"><ResponsiveTable className="wf-amendments-table"><thead><tr><th scope="col">Trẻ / mã trẻ</th><th scope="col">Thay đổi</th><th scope="col">Trạng thái</th><th scope="col">Lý do</th><th scope="col">Người đề xuất / bản căn cứ</th><th scope="col">Thao tác</th></tr></thead><tbody>
       {data.items.map(item => <tr key={item.id}><td><strong>{requestStudentNames(item)}</strong><small className="record-secondary">{requestStudentCodes(item)}</small></td><td>{item.willEat ? '+' : '−'}{item.quantity} suất</td>
         <td><div className="wf-status-group"><span className={`wf-pill ${requestStatusPillClasses[item.status]}`}>{statuses[item.status]}</span>{item.status === 'EXPIRED' && <small>Tự đóng do bếp khóa chế biến / ghi nhận phục vụ</small>}</div></td>
         <td>{item.reason}{item.reviewedAt && <small>{item.reviewedByName} · {time(item.reviewedAt)}: {item.reviewReason}</small>}</td><td>{item.requestedByName}<small>{time(item.requestedAt)} · bản {item.baseVersion}</small></td>

@@ -143,7 +143,7 @@ export default function App() {
       <main><PageLoadBoundary key={page}><Suspense fallback={<output aria-live="polite" className="empty compact">Đang mở chức năng…</output>}><PageContent page={page} user={user} onPasswordChanged={clearSession} onOpenPortions={intent => {
         const nextHash = portionsHash(intent)
         if (window.location.hash !== nextHash) window.location.hash = nextHash
-        setPage('portions')
+        setPage('portions', true)
       }} /></Suspense></PageLoadBoundary></main>
     </div>
   </div>
