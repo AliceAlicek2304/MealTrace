@@ -1,9 +1,9 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, Leaf, LogOut, ShieldCheck, UserRound, Users, School, ClipboardList, CalendarOff, Menu } from 'lucide-react'
+import { CalendarDays, Leaf, LogOut, ShieldCheck, UserRound, Users, School, ClipboardCheck, ClipboardList, CalendarOff, Menu } from 'lucide-react'
 import { Modal } from './components/Modal'
 import { api, apiErrorMessage, getAccessToken, setAccessToken } from './lib/api'
-import { canOpenPage, defaultPage, pageFromHash, usePageNavigation } from './lib/navigation'
+import { canOpenPage, defaultPage, pageFromHash, portionsHash, usePageNavigation, type PortionsDeepLink } from './lib/navigation'
 import type { CurrentUser, LoginResponse } from './features/access/authApi'
 import { LoginPage } from './features/access/LoginPage'
 import { ProfilePage } from './features/access/ProfilePage'
@@ -20,6 +20,7 @@ const ParentLinksPage = lazy(() => import('./features/workflow/ParentLinksPage')
 const AccountsPage = lazy(() => import('./features/access/AccountsPage').then(module => ({ default: module.AccountsPage })))
 const MealDaysPage = lazy(() => import('./features/meals/MealDaysPage').then(module => ({ default: module.MealDaysPage })))
 const ClassesPage = lazy(() => import('./features/workflow/ClassesPage').then(module => ({ default: module.ClassesPage })))
+const AttendancePage = lazy(() => import('./features/workflow/AttendancePage').then(module => ({ default: module.AttendancePage })))
 const AbsencesPage = lazy(() => import('./features/workflow/AbsencesPage').then(module => ({ default: module.AbsencesPage })))
 const PortionsPage = lazy(() => import('./features/workflow/PortionsPage').then(module => ({ default: module.PortionsPage })))
 const MealCalendarPage = lazy(() => import('./features/workflow/MealCalendarPage').then(module => ({ default: module.MealCalendarPage })))
@@ -35,7 +36,7 @@ class PageLoadBoundary extends Component<Readonly<{ children: ReactNode }>, { fa
 
 const mealRoles = new Set(['ADMIN', 'KITCHEN_STAFF'])
 const pageLabels: Record<NonNullable<ReturnType<typeof usePageNavigation>[0]>, string> = {
-  catalog: 'Nguyên liệu & công thức', audit: 'Lịch sử xử lý', kitchen: 'Tiếp nhận suất ăn', links: 'Liên kết trẻ', accounts: 'Quản lý tài khoản', classes: 'Lớp và trẻ', calendar: 'Lịch bữa ăn',
+  catalog: 'Nguyên liệu & công thức', audit: 'Lịch sử xử lý', kitchen: 'Tiếp nhận suất ăn', links: 'Liên kết trẻ', accounts: 'Quản lý tài khoản', classes: 'Lớp và trẻ', attendance: 'Điểm danh', calendar: 'Lịch bữa ăn',
   portions: 'Số suất', absences: 'Báo vắng', meals: 'Theo dõi bữa ăn', profile: 'Thông tin cá nhân',
   sources: 'Nguồn nguyên liệu', menus: 'Thực đơn', 'parent-menus': 'Thực đơn của trẻ',
   'photo-review': 'Ảnh minh chứng',
@@ -139,7 +140,11 @@ export default function App() {
     </aside>
     <div className="content">
       <header><span>MealTrace / {pageName}</span><span className="user-actions"><span>{user.fullName}</span><button type="button" onClick={() => { void logout() }}><LogOut size={16} /> Đăng xuất</button></span></header>
-      <main><PageLoadBoundary key={page}><Suspense fallback={<output aria-live="polite" className="empty compact">Đang mở chức năng…</output>}><PageContent page={page} user={user} onPasswordChanged={clearSession} /></Suspense></PageLoadBoundary></main>
+      <main><PageLoadBoundary key={page}><Suspense fallback={<output aria-live="polite" className="empty compact">Đang mở chức năng…</output>}><PageContent page={page} user={user} onPasswordChanged={clearSession} onOpenPortions={intent => {
+        const nextHash = portionsHash(intent)
+        if (window.location.hash !== nextHash) window.location.hash = nextHash
+        setPage('portions')
+      }} /></Suspense></PageLoadBoundary></main>
     </div>
   </div>
 }
@@ -160,6 +165,7 @@ function AppNavigation({ id, page, isAdmin, canRegisterStudents, canSeePortions,
   const items = [
     { id: 'accounts', label: 'Quản lý tài khoản', icon: Users, visible: isAdmin },
     { id: 'classes', label: 'Lớp và trẻ', icon: School, visible: canRegisterStudents },
+    { id: 'attendance', label: 'Điểm danh', icon: ClipboardCheck, visible: canRegisterStudents },
     { id: 'calendar', label: 'Lịch bữa ăn', icon: CalendarDays, visible: isAdmin },
     { id: 'portions', label: 'Số suất', icon: ClipboardList, visible: canSeePortions },
     { id: 'absences', label: 'Báo vắng', icon: CalendarOff, visible: isParent },
@@ -183,10 +189,11 @@ function AppNavigation({ id, page, isAdmin, canRegisterStudents, canSeePortions,
   </nav>
 }
 
-function PageContent({ page, user, onPasswordChanged }: Readonly<{
+function PageContent({ page, user, onPasswordChanged, onOpenPortions }: Readonly<{
   page: ReturnType<typeof usePageNavigation>[0]
   user: CurrentUser
   onPasswordChanged: () => void
+  onOpenPortions: (intent: PortionsDeepLink) => void
 }>) {
   const profile = <ProfilePage user={user} onPasswordChanged={onPasswordChanged} />
   if (page && !canOpenPage(page, user.roles, user.inspectorAccessUntil)) return profile
@@ -202,6 +209,7 @@ function PageContent({ page, user, onPasswordChanged }: Readonly<{
     case 'kitchen': return <KitchenSettlementsPage canAcknowledge={!isAdmin && user.roles.includes('KITCHEN_STAFF')} />
     case 'accounts': return <AccountsPage />
     case 'classes': return <ClassesPage isAdmin={isAdmin} />
+    case 'attendance': return <AttendancePage roles={user.roles} onOpenPortions={onOpenPortions} />
     case 'calendar': return <MealCalendarPage />
     case 'portions': return <PortionsPage roles={user.roles} />
     case 'absences': return <AbsencesPage />

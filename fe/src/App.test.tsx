@@ -11,6 +11,8 @@ vi.mock('./features/workflow/ClassesPage', () => ({ ClassesPage: () => {
   return <h1>Danh sách lớp thử</h1>
 } }))
 vi.mock('./features/workflow/PortionsPage', () => ({ PortionsPage: () => <h1>Số suất thử</h1> }))
+vi.mock('./features/workflow/AttendancePage', () => ({ AttendancePage: () => <h1>Điểm danh thử</h1> }))
+vi.mock('./features/workflow/AbsencesPage', () => ({ AbsencesPage: () => <h1>Báo vắng thử</h1> }))
 vi.mock('./features/access/ProfilePage', () => ({ ProfilePage: () => <h1>Hồ sơ thử</h1> }))
 
 const user = { id: 'teacher', fullName: 'Giáo viên A', roles: ['TEACHER'], email: 'teacher@example.test', inspectorAccessUntil: null }
@@ -70,13 +72,37 @@ describe('Session restoration and navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Danh sách lớp thử' })).toBeTruthy()
   })
 
-  it('redirects a teacher from attendance while the demo API is unavailable', async () => {
+  it('allows a teacher to open attendance directly and from navigation', async () => {
     setAccessToken('test-token')
     window.history.replaceState(null, '', '#/attendance')
     vi.spyOn(api, 'get').mockResolvedValue({ data: user })
     mount()
-    expect(await screen.findByRole('heading', { name: 'Số suất thử' })).toBeTruthy()
-    expect(window.location.hash).toBe('#/portions')
+    expect(await screen.findByRole('heading', { name: 'Điểm danh thử' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Điểm danh' })).toBeTruthy()
+    expect(window.location.hash).toBe('#/attendance')
+  })
+
+  it('allows an admin to open attendance', async () => {
+    setAccessToken('test-token')
+    window.history.replaceState(null, '', '#/attendance')
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { ...user, id: 'admin', roles: ['ADMIN'], fullName: 'Quản trị viên' } })
+    mount()
+    expect(await screen.findByRole('heading', { name: 'Điểm danh thử' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Điểm danh' })).toBeTruthy()
+  })
+
+  it.each([
+    { role: 'KITCHEN_STAFF', heading: 'Số suất thử', targetHash: '#/portions' },
+    { role: 'PARENT', heading: 'Báo vắng thử', targetHash: '#/absences' },
+  ])('redirects $role away from attendance without requesting teacher attendance', async ({ role, heading, targetHash }) => {
+    setAccessToken('test-token')
+    window.history.replaceState(null, '', '#/attendance')
+    const get = vi.spyOn(api, 'get').mockResolvedValue({ data: { ...user, id: role.toLowerCase(), roles: [role] } })
+    mount()
+    expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
+    expect(window.location.hash).toBe(targetHash)
+    expect(screen.queryByRole('button', { name: 'Điểm danh' })).toBeNull()
+    expect(get.mock.calls.some(([path]) => String(path).includes('/teacher/attendance'))).toBe(false)
   })
 
   it('redirects a teacher away from an admin page', async () => {
