@@ -74,3 +74,105 @@ describe('Meal session creation', () => {
     expect((mealPicker as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(label)
   })
 })
+
+describe('Pending amendments badge and deep link from attendance', () => {
+  it('shows pendingAmendmentCount badge and Admin quick action button opening amendments tab', async () => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open') } })
+
+    const day = {
+      id: 'meal-pending',
+      date: '2026-10-06',
+      mealType: 'Lunch',
+      schoolYear: '2026-2027',
+      cutoffAt: '2026-10-06T00:00:00Z',
+      isSettled: true,
+      isCancelled: false,
+      cancellationReason: null,
+      pendingAmendmentCount: 2,
+    }
+    const snapshot = { id: 's1', version: 1, count: 10, kitchenAdjustment: 0, students: [], decisions: [] }
+    vi.spyOn(api, 'get').mockImplementation(async url => {
+      if (url.endsWith('/workflow')) return { data: { items: [day], total: 1 } }
+      if (url.endsWith('/portions')) {
+        return { data: { ...day, classes: [{ classId: 'cls-1', className: 'M1', schoolYear: '2026-2027', studentIds: [], studentNames: [], absentStudentIds: [], isSettled: true, version: 1, originalCount: 10, count: 10, kitchenAdjustment: 0 }] } }
+      }
+      return {
+        data: {
+          className: 'M1',
+          canRequest: false,
+          original: snapshot,
+          current: snapshot,
+          hasOriginalSources: true,
+          hasCompleteRoster: true,
+          added: [],
+          removed: [],
+          candidates: [],
+          candidateTotal: 0,
+          items: [],
+          total: 0,
+        },
+      }
+    })
+
+    cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={cache}><PortionsPage roles={['ADMIN']} /></QueryClientProvider>)
+
+    expect(await screen.findByText('2 chờ duyệt')).toBeTruthy()
+    const quickBtn = screen.getByRole('button', { name: 'Xử lý điều chỉnh Bữa trưa ngày 06/10/2026' })
+    fireEvent.click(quickBtn)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Bữa trưa · 06/10/2026' })
+    expect(await within(dialog).findByText('Đối chiếu suất ăn')).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Điều chỉnh sau chốt' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('opens directly from attendance deep-link hash with preselected tab, class, and student filter, then normalizes hash on close', async () => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open') } })
+
+    window.history.replaceState(null, '', '#/portions?mealId=meal-dl&date=2026-10-06&classId=cls-2&tab=exceptions&q=HS-09')
+    const day = {
+      id: 'meal-dl',
+      date: '2026-10-06',
+      mealType: 'Lunch',
+      schoolYear: '2026-2027',
+      cutoffAt: '2099-10-06T00:00:00Z',
+      isSettled: false,
+      isCancelled: false,
+      cancellationReason: null,
+      pendingAmendmentCount: 0,
+    }
+    const get = vi.spyOn(api, 'get').mockImplementation(async url => {
+      if (url.endsWith('/workflow')) return { data: { items: [day], total: 1 } }
+      if (url.endsWith('/portions')) return { data: { ...day, classes: [] } }
+      return {
+        data: {
+          items: [],
+          total: 0,
+          canEdit: true,
+          isSettled: false,
+          isCancelled: false,
+          cancellationReason: null,
+          cutoffAt: '2099-10-06T00:00:00Z',
+          classes: [{ id: 'cls-1', name: 'M1' }, { id: 'cls-2', name: 'M2' }],
+        },
+      }
+    })
+
+    cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={cache}><PortionsPage roles={['TEACHER']} /></QueryClientProvider>)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Bữa trưa · 06/10/2026' })
+    expect(within(dialog).getByRole('button', { name: 'Nguồn / Ngoại lệ' }).getAttribute('aria-pressed')).toBe('true')
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/meal-days/meal-dl/decisions', {
+      params: { search: 'HS-09', classId: 'cls-2', page: 1 },
+    }))
+    expect((within(dialog).getByPlaceholderText('Mã hoặc tên trẻ') as HTMLInputElement).value).toBe('HS-09')
+    expect((within(dialog).getByLabelText('Lớp') as HTMLSelectElement).value).toBe('cls-2')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng cửa sổ' }))
+    expect(window.location.hash).toBe('#/portions')
+    window.history.replaceState(null, '', '/')
+  })
+})

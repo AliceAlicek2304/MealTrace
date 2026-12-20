@@ -342,6 +342,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
   gap: 10px;
+  width: 100%;
   min-width: 0;
 }
 
@@ -461,6 +462,20 @@
 
 .att-readonly-banner {
   margin-bottom: 18px;
+}
+
+.wf-status-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wf-late-absence-note {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  min-width: 0;
 }
 
 .table-wrap td.att-reconciliation-cell {
