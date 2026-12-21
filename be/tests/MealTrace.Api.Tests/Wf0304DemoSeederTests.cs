@@ -381,4 +381,158 @@ public sealed class Wf0304DemoSeederTests
             Assert.Equal(HttpStatusCode.Created, postServing.StatusCode);
         }
     }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private static DateTimeOffset VnAt(DateOnly date, int hour, int minute) =>
+        new DateTimeOffset(date.ToDateTime(new TimeOnly(hour, minute)), SchoolTime.Offset).ToUniversalTime();
+
+    [PostgresFact]
+    public async Task MultiDayAbsence_DaytimeAndAfter21hUtc7_ProducesExpectedPerSessionImpacts()
+    {
+        var baseDate = SchoolTime.Today(DateTimeOffset.UtcNow);
+        var tomorrow = baseDate.AddDays(1);
+        var dayAfterTomorrow = baseDate.AddDays(2);
+
+        // 1. Daytime golden window: 10:00+07:00 (before today 21:00+07:00 Breakfast cutoff for tomorrow)
+        await AssertAtClockAsync(
+            clockNow: VnAt(baseDate, 10, 0),
+            baseDate: baseDate,
+            tomorrow: tomorrow,
+            dayAfterTomorrow: dayAfterTomorrow,
+            expectedKhangLateCount: 2,
+            expectedKhangTimelyCount: 3,
+            expectTomorrowBreakfastLateForKhang: false,
+            expectedChiReplaceLateCount: 2,
+            expectedChiReplaceTimelyCount: 6,
+            expectedTomorrowBreakfastWillEatAfterCancel: true,
+            expectedTomorrowLunchWillEatAfterCancel: true);
+
+        // 2. After 21:00 UTC+7: 21:30+07:00 (tomorrow Breakfast cutoff today 21:00+07:00 has passed)
+        await AssertAtClockAsync(
+            clockNow: VnAt(baseDate, 21, 30),
+            baseDate: baseDate,
+            tomorrow: tomorrow,
+            dayAfterTomorrow: dayAfterTomorrow,
+            expectedKhangLateCount: 3,
+            expectedKhangTimelyCount: 2,
+            expectTomorrowBreakfastLateForKhang: true,
+            expectedChiReplaceLateCount: 3,
+            expectedChiReplaceTimelyCount: 5,
+            expectedTomorrowBreakfastWillEatAfterCancel: false,
+            expectedTomorrowLunchWillEatAfterCancel: true);
+    }
+
+    private static async Task AssertAtClockAsync(
+        DateTimeOffset clockNow,
+        DateOnly baseDate,
+        DateOnly tomorrow,
+        DateOnly dayAfterTomorrow,
+        int expectedKhangLateCount,
+        int expectedKhangTimelyCount,
+        bool expectTomorrowBreakfastLateForKhang,
+        int expectedChiReplaceLateCount,
+        int expectedChiReplaceTimelyCount,
+        bool expectedTomorrowBreakfastWillEatAfterCancel,
+        bool expectedTomorrowLunchWillEatAfterCancel)
+    {
+        using var factory = new AuthTestFactory(postgres: true, clock: new FixedClock(clockNow));
+        using var client = factory.CreateClient();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
+        }
+
+        await Wf0304DemoSeeder.SeedForIntegrationTestAsync(factory.Services);
+
+        Guid mam1Id;
+        Guid hd201Id;
+        Guid hm203Id;
+        Guid tomorrowBreakfastId;
+        Guid tomorrowLunchId;
+        Guid phChiOriginalAbsenceId;
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            mam1Id = (await db.Classes.AsNoTracking()
+                .SingleAsync(c => c.SchoolYear == Wf0304DemoSeeder.DemoSchoolYear && c.Name == "Mầm 1 - Hoa Mai")).Id;
+            hd201Id = (await db.Students.AsNoTracking().SingleAsync(s => s.StudentCode == "HD-201")).Id;
+            hm203Id = (await db.Students.AsNoTracking().SingleAsync(s => s.StudentCode == "HM-203")).Id;
+            tomorrowBreakfastId = (await db.MealDays.AsNoTracking()
+                .SingleAsync(d => d.Date == tomorrow && d.MealType == "Breakfast")).Id;
+            tomorrowLunchId = (await db.MealDays.AsNoTracking()
+                .SingleAsync(d => d.Date == tomorrow && d.MealType == "Lunch")).Id;
+
+            var phChiAbsence = await db.MealAbsences.AsNoTracking()
+                .SingleAsync(a => a.StudentId == hm203Id && a.CancelledAt == null);
+            Assert.True(phChiAbsence.ReportedAt < VnAt(baseDate, 21, 0));
+            phChiOriginalAbsenceId = phChiAbsence.Id;
+        }
+
+        // ph.khang submits [today, tomorrow] -> 5 sessions total
+        await Authorize(client, "ph.khang@demo.mealtrace.local", Wf0304DemoSeeder.DefaultDemoPassword);
+        var khangRes = await client.PostAsJsonAsync("/api/parent/absences", new
+        {
+            studentId = hd201Id,
+            fromDate = baseDate,
+            toDate = tomorrow,
+            reason = "Kiểm tra ảnh hưởng báo vắng nhiều ngày theo khung giờ"
+        });
+        Assert.Equal(HttpStatusCode.Created, khangRes.StatusCode);
+        var khangJson = await khangRes.Content.ReadFromJsonAsync<JsonElement>();
+        var khangAffected = khangJson.GetProperty("affectedSessions").EnumerateArray().ToArray();
+        Assert.Equal(5, khangAffected.Length);
+        Assert.Equal(expectedKhangLateCount,
+            khangAffected.Count(s => s.GetProperty("impact").GetString() == "LATE_AFTER_CUTOFF"));
+        Assert.Equal(expectedKhangTimelyCount,
+            khangAffected.Count(s => s.GetProperty("impact").GetString() == "APPLIED_BEFORE_CUTOFF"));
+
+        var khangTomorrowBreakfast = khangAffected.Single(s =>
+            DateOnly.Parse(s.GetProperty("date").GetString()!) == tomorrow &&
+            s.GetProperty("mealType").GetString() == "Breakfast");
+        Assert.Equal(
+            expectTomorrowBreakfastLateForKhang ? "LATE_AFTER_CUTOFF" : "APPLIED_BEFORE_CUTOFF",
+            khangTomorrowBreakfast.GetProperty("impact").GetString());
+
+        // ph.chi replaces [today, today+3] -> [today, today+2] (8 sessions total), then cancels
+        await Authorize(client, "ph.chi@demo.mealtrace.local", Wf0304DemoSeeder.DefaultDemoPassword);
+        var replaceRes = await client.PostAsJsonAsync($"/api/parent/absences/{phChiOriginalAbsenceId}/replace", new
+        {
+            studentId = hm203Id,
+            fromDate = baseDate,
+            toDate = dayAfterTomorrow,
+            reason = "Điều chỉnh lịch về quê còn 3 ngày"
+        });
+        Assert.Equal(HttpStatusCode.OK, replaceRes.StatusCode);
+        var replaceJson = await replaceRes.Content.ReadFromJsonAsync<JsonElement>();
+        var chiAffected = replaceJson.GetProperty("affectedSessions").EnumerateArray().ToArray();
+        Assert.Equal(8, chiAffected.Length);
+        Assert.Equal(expectedChiReplaceLateCount,
+            chiAffected.Count(s => s.GetProperty("impact").GetString() == "LATE_AFTER_CUTOFF"));
+        Assert.Equal(expectedChiReplaceTimelyCount,
+            chiAffected.Count(s => s.GetProperty("impact").GetString() == "APPLIED_BEFORE_CUTOFF"));
+
+        var replacedAbsenceId = replaceJson.GetProperty("id").GetGuid();
+        var cancelRes = await client.PostAsync($"/api/parent/absences/{replacedAbsenceId}/cancel", null);
+        Assert.Equal(HttpStatusCode.NoContent, cancelRes.StatusCode);
+
+        // Verify Admin decisions on tomorrow Breakfast & tomorrow Lunch after cancellation
+        await Authorize(client, "admin.wf0304@demo.mealtrace.local", Wf0304DemoSeeder.DefaultDemoPassword);
+        var breakfastDecisions = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/meal-days/{tomorrowBreakfastId}/decisions?classId={mam1Id}&pageSize=50");
+        var hm203Breakfast = breakfastDecisions.GetProperty("items").EnumerateArray()
+            .Single(x => x.GetProperty("studentCode").GetString() == "HM-203");
+        Assert.Equal(expectedTomorrowBreakfastWillEatAfterCancel, hm203Breakfast.GetProperty("willEat").GetBoolean());
+
+        var lunchDecisions = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/meal-days/{tomorrowLunchId}/decisions?classId={mam1Id}&pageSize=50");
+        var hm203Lunch = lunchDecisions.GetProperty("items").EnumerateArray()
+            .Single(x => x.GetProperty("studentCode").GetString() == "HM-203");
+        Assert.Equal(expectedTomorrowLunchWillEatAfterCancel, hm203Lunch.GetProperty("willEat").GetBoolean());
+    }
 }

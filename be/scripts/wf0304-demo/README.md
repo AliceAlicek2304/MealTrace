@@ -24,6 +24,22 @@ Yêu cầu: .NET 8 SDK và PostgreSQL local đang chạy (chỉ cần thêm `psq
 ```
 *(Nếu `psql` không nằm trong `PATH` hoặc thư mục cài đặt chuẩn, truyền thêm `-PostgresBin "<duong-dan-thu-muc-bin-postgres>"`.)*
 
+> [!WARNING]
+> **Cảnh báo quan trọng khi dùng `-Reset`:**
+> - Cờ `-Reset` sẽ thực hiện **`DROP DATABASE IF EXISTS`** (ngắt mọi kết nối hiện tại) rồi tạo mới hoàn toàn CSDL mục tiêu từ đầu — **mọi dữ liệu cũ trong DB đó sẽ bị xóa sạch**.
+> - Mặc định script **chỉ cho phép reset trực tiếp đúng DB `mealtrace_wf0304_demo`**.
+> - Nếu chỉ định tên DB khác (dù có chứa `demo`/`local`, ví dụ `mealtrace_other_demo`), script bắt buộc phải **nhập xác nhận chính xác từng ký tự tên DB** ở chế độ tương tác, hoặc truyền thêm **`-ConfirmResetDatabase "<ten-db>"`** ở chế độ dòng lệnh/tự động. Nếu nhập sai hoặc thiếu tham số xác nhận khi chạy không tương tác, script sẽ hủy ngay trước khi chạm vào PostgreSQL.
+
+### Khung giờ chạy seed & demo phù hợp (UTC+7)
+
+- **Khung giờ vàng:** **`08:00 – 20:59 UTC+7`** *(khuyến nghị **`08:00 – 20:30 UTC+7`** để có dư thời gian trình diễn trước mốc 21:00)*. Toàn bộ các mốc dữ liệu seeded trong ngày `today` kết thúc tại **`07:35 UTC+7`** nên đều nằm trong quá khứ: `today · Breakfast` và `today · Lunch` đã qua giờ chốt/đã chốt suất, trong khi `tomorrow · Breakfast` vẫn chưa chạm giờ chốt `21:00` hôm nay.
+- **Nếu chạy trước `08:00 UTC+7` (`00:00 – 07:59`):** Một số bản ghi seeded trong `today` (`06:10 – 07:35 UTC+7`, mốc chốt trưa `07:00`) nằm sau giờ hiện tại, có thể gây lệch khi kiểm thử theo đồng hồ thời gian thực.
+- **Nếu chạy sau `21:00 UTC+7` (`21:00 – 23:59`):** Đã qua giờ chốt `21:00` hôm nay của **`tomorrow · Bữa sáng`**:
+  - Khi khởi chạy API, `MealSettlementWorker` sẽ **tự động chốt `tomorrow · Bữa sáng`**.
+  - Đơn vắng nhiều ngày `[today, tomorrow]` của `ph.khang` sẽ cho kết quả **3 phiên trễ (`today Breakfast`, `today Lunch`, `tomorrow Breakfast`) / 2 phiên đúng hạn (`tomorrow Lunch`, `tomorrow Snack`)** thay vì `2 trễ / 3 đúng hạn`.
+  - Đơn vắng `[today, today+3]` của `ph.chi` (được seed trước `21:00`) nếu sửa hoặc hủy sau `21:00` sẽ **giữ nguyên suất vắng ở `tomorrow · Bữa sáng`** và chỉ áp dụng thay đổi từ `tomorrow · Bữa trưa` trở đi.
+  - **Cách chuyển hướng khi demo buổi tối (`> 21:00`):** Với `ph.khang`, chọn khoảng **`[today + 1, today + 2]`** (trễ `tomorrow Breakfast`, đúng hạn `tomorrow Lunch/Snack` + cả 3 bữa `today + 2`) hoặc **`[today + 2, today + 3]`** (nếu đã tạo phiên hoặc muốn thấy `dayAfterTomorrow Breakfast` đúng hạn trước `21:00` ngày mai). Với trường hợp `ph.chi`, có thể dùng chính kịch bản sau `21:00` để minh họa cơ chế bảo vệ chốt suất `tomorrow · Bữa sáng` khi phụ huynh sửa/hủy muộn.
+
 ### Chạy API trỏ vào DB demo vừa seed
 Đặt biến môi trường `ConnectionStrings__MealTrace` trỏ vào `mealtrace_wf0304_demo` (và `Seed__Enabled=false` để không trộn thêm dữ liệu `DevelopmentSeeder` mặc định) rồi khởi chạy `MealTrace.Api`.
 

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Khoi tao hoac reset du lieu demo local cho WF-03, WF-04 va Serving (Chi chay tren PostgreSQL local co ten DB chua 'demo' hoac 'local').
 .EXAMPLE
@@ -16,10 +16,12 @@ param(
     [string]$Password = '',
     [string]$DemoPassword = 'MealTraceDemo!2026',
     [string]$PostgresBin = '',
-    [switch]$Reset
+    [switch]$Reset,
+    [string]$ConfirmResetDatabase = ''
 )
 
 $ErrorActionPreference = 'Stop'
+$DefaultDemoDatabase = 'mealtrace_wf0304_demo'
 
 $normalizedHost = if ($null -eq $DbHost) { '' } else { $DbHost.Trim() }
 $allowedHosts = @('localhost', '127.0.0.1', '::1')
@@ -44,6 +46,39 @@ if ([string]::IsNullOrWhiteSpace($Username)) {
 
 if ([string]::IsNullOrWhiteSpace($DemoPassword) -or $DemoPassword.Length -lt 8) {
     throw 'DemoPassword phai co it nhat 8 ky tu va dap ung quy tac mat khau Identity.'
+}
+
+if ($Reset -and ($normalizedDatabase -cne $DefaultDemoDatabase)) {
+    $hasExplicitConfirm = $PSBoundParameters.ContainsKey('ConfirmResetDatabase') -or -not [string]::IsNullOrEmpty($ConfirmResetDatabase)
+    if ($hasExplicitConfirm) {
+        if ($ConfirmResetDatabase -cne $normalizedDatabase) {
+            throw "Tu choi reset: -ConfirmResetDatabase '$ConfirmResetDatabase' khong khop chinh xac voi Database '$normalizedDatabase'."
+        }
+    }
+    elseif ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+        Write-Warning "CANH BAO: -Reset se thuc hien DROP DATABASE va xoa toan bo du lieu cua '$normalizedDatabase' (khac DB mac dinh '$DefaultDemoDatabase')."
+        $typedDatabase = Read-Host "Nhap chinh xac ten database '$normalizedDatabase' de xac nhan reset"
+        if ($typedDatabase -cne $normalizedDatabase) {
+            throw "Huy thao tac reset vi ten xac nhan khong khop chinh xac '$normalizedDatabase'."
+        }
+    }
+    else {
+        throw "Tu choi reset database '$normalizedDatabase' trong moi truong khong tuong tac (mac dinh chi reset truc tiep '$DefaultDemoDatabase'). Truyen them -ConfirmResetDatabase `"$normalizedDatabase`" de xac nhan."
+    }
+}
+
+function Write-DemoTimeWindowNotice {
+    $vnNow = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(7))
+    $vnText = $vnNow.ToString('yyyy-MM-dd HH:mm:ss')
+    if ($vnNow.Hour -lt 8) {
+        Write-Host "[CANH BAO GIO DEMO] Hien tai la $vnText UTC+7 (< 08:00). Cac su kien seeded trong ngay (06:10-07:35 UTC+7, chot trua 07:00) nam sau thoi diem hien tai; khung gio demo ly tuong la 08:00-20:59 UTC+7."
+    }
+    elseif ($vnNow.Hour -ge 21) {
+        Write-Host "[CANH BAO GIO DEMO] Hien tai la $vnText UTC+7 (>= 21:00). Bua sang ngay mai (tomorrow Breakfast) da qua gio chot 21:00 UTC+7 hom nay: MealSettlementWorker khi chay API se tu chot tomorrow Breakfast; don bao vang [today, tomorrow] cua ph.khang se chia 3 tre / 2 dung han, con don [today, today+3] cua ph.chi khi sua/huy se giu nguyen suat tomorrow Breakfast."
+    }
+    else {
+        Write-Host "[KHUNG GIO DEMO] Hien tai la $vnText UTC+7 — dang trong khung gio vang demo (08:00-20:59 UTC+7; khuyen nghi 08:00-20:30 UTC+7)."
+    }
 }
 
 function Resolve-PsqlPath {
@@ -173,6 +208,8 @@ try {
         [Environment]::SetEnvironmentVariable('PGPASSWORD', $Password, 'Process')
     }
 
+    Write-DemoTimeWindowNotice
+
     if ($Reset) {
         $psqlPath = Resolve-PsqlPath -ExplicitBin $PostgresBin
         if (-not $psqlPath) {
@@ -215,8 +252,14 @@ try {
     Write-Host '  - PARENT (2 con): ph.khang@demo.mealtrace.local      (0911000013 - Pham Quoc Dung: HD-201 & SC-201)'
     Write-Host '  - PARENT (HM203): ph.chi@demo.mealtrace.local        (0911000014 - Hoang Thi Thanh Van)'
     Write-Host ''
+    Write-DemoTimeWindowNotice
     Write-Host "De reset sach du lieu va demo lai tu dau, chay:"
-    Write-Host "  .\be\scripts\wf0304-demo\run-demo-seed.ps1 -DbHost $normalizedHost -Port $Port -Database $normalizedDatabase -Username $Username -Reset"
+    if ($normalizedDatabase -ceq $DefaultDemoDatabase) {
+        Write-Host "  .\be\scripts\wf0304-demo\run-demo-seed.ps1 -DbHost $normalizedHost -Port $Port -Database $normalizedDatabase -Username $Username -Reset"
+    }
+    else {
+        Write-Host "  .\be\scripts\wf0304-demo\run-demo-seed.ps1 -DbHost $normalizedHost -Port $Port -Database $normalizedDatabase -Username $Username -Reset -ConfirmResetDatabase `"$normalizedDatabase`""
+    }
 }
 finally {
     Pop-Location

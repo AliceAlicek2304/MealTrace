@@ -22,6 +22,7 @@ namespace MealTrace.Infrastructure.Persistence;
 
 public static class Wf0304DemoSeeder
 {
+    public const string DefaultDemoDatabase = "mealtrace_wf0304_demo";
     public const string DefaultDemoPassword = "MealTraceDemo!2026";
     public const string DemoSchoolYear = "2026-2027";
 
@@ -768,7 +769,7 @@ public static class Wf0304DemoSeeder
     {
         var publishedAtYesterday = VnAt(yesterday.AddDays(-2), 16, 0);
         var publishedAtToday = VnAt(yesterday.AddDays(-1), 16, 0);
-        var publishedAtFuture = VnAt(today, 8, 0);
+        var publishedAtFuture = VnAt(yesterday, 16, 0);
 
         var yesterdayLunch = await EnsureMealDayAsync(db, yesterday, "Lunch", VnAt(yesterday, 7, 5), publishedAtYesterday, ct);
         var todayBreakfast = await EnsureMealDayAsync(db, today, "Breakfast", VnAt(yesterday, 21, 5), publishedAtToday, ct);
