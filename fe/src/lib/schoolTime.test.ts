@@ -126,6 +126,8 @@ describe('School timezone', () => {
       timelySessionsCount: 0,
       nextTimelySessions: [],
       status: 'NONE',
+      mode: 'ESTIMATED_SCHEDULE',
+      unscheduledServingDays: 0,
     })
 
     const todaySkipped = previewAbsenceCutoffs('2026-10-06', '2026-10-07', ['2026-10-06'], now)
@@ -155,5 +157,84 @@ describe('School timezone', () => {
       mealType: 'Breakfast',
       cutoffAt: '2026-08-31T21:00:00+07:00',
     })
+  })
+
+  it('uses ACTUAL scheduled meal sessions when all serving days are scheduled (e.g. 5 sessions across 2 days)', () => {
+    const now = new Date('2026-10-06T10:00:00+07:00')
+    const preview = previewAbsenceCutoffs(
+      '2026-10-06',
+      '2026-10-07',
+      [],
+      now,
+      [
+        { date: '2026-10-07', mealType: 'Snack' },
+        { date: '2026-10-06', mealType: 'Lunch' },
+        { date: '2026-10-06', mealType: 'Breakfast' },
+        { date: '2026-10-06', mealType: 'Lunch', cutoffAt: '2026-10-06T07:00:00+07:00' },
+        { date: '2026-10-07', mealType: 'Breakfast' },
+        { date: '2026-10-07', mealType: 'Lunch' },
+        { date: '2026-10-08', mealType: 'Lunch' }, // outside range, ignored
+      ],
+    )
+
+    expect(preview.mode).toBe('ACTUAL')
+    expect(preview.unscheduledServingDays).toBe(0)
+    expect(preview.totalDays).toBe(2)
+    expect(preview.servingDays).toBe(2)
+    expect(preview.status).toBe('PARTIAL_LATE')
+    expect(preview.lateSessions).toEqual([
+      { date: '2026-10-06', mealType: 'Breakfast', cutoffAt: '2026-10-05T21:00:00+07:00' },
+      { date: '2026-10-06', mealType: 'Lunch', cutoffAt: '2026-10-06T07:00:00+07:00' },
+    ])
+    expect(preview.timelySessionsCount).toBe(3)
+    expect(preview.nextTimelySessions).toEqual([
+      { date: '2026-10-07', mealType: 'Breakfast', cutoffAt: '2026-10-06T21:00:00+07:00' },
+      { date: '2026-10-07', mealType: 'Lunch', cutoffAt: '2026-10-07T07:00:00+07:00' },
+      { date: '2026-10-07', mealType: 'Snack', cutoffAt: '2026-10-07T07:00:00+07:00' },
+    ])
+  })
+
+  it('uses PARTIAL_ACTUAL and avoids ALL_LATE when unscheduled future serving days exist', () => {
+    const now = new Date('2026-10-06T10:00:00+07:00')
+    const preview = previewAbsenceCutoffs(
+      '2026-10-06',
+      '2026-10-07',
+      [],
+      now,
+      [
+        { date: '2026-10-06', mealType: 'Breakfast' },
+        { date: '2026-10-06', mealType: 'Lunch' },
+      ],
+    )
+
+    expect(preview.mode).toBe('PARTIAL_ACTUAL')
+    expect(preview.unscheduledServingDays).toBe(1)
+    expect(preview.lateSessions).toHaveLength(2)
+    expect(preview.timelySessionsCount).toBe(0)
+    expect(preview.status).toBe('PARTIAL_LATE')
+
+    const timelyTodayWithUnscheduledTomorrow = previewAbsenceCutoffs(
+      '2026-10-06',
+      '2026-10-07',
+      [],
+      new Date('2026-10-05T20:00:00+07:00'),
+      [{ date: '2026-10-06', mealType: 'Breakfast' }],
+    )
+    expect(timelyTodayWithUnscheduledTomorrow.mode).toBe('PARTIAL_ACTUAL')
+    expect(timelyTodayWithUnscheduledTomorrow.status).toBe('ALL_TIMELY')
+  })
+
+  it('falls back to ESTIMATED_SCHEDULE when actualSessions is empty, null, or undefined and honors < / >= boundaries', () => {
+    const emptyActual = previewAbsenceCutoffs('2026-10-06', '2026-10-06', [], new Date('2026-10-06T06:59:59+07:00'), [])
+    expect(emptyActual.mode).toBe('ESTIMATED_SCHEDULE')
+    expect(emptyActual.unscheduledServingDays).toBe(1)
+    expect(emptyActual.status).toBe('PARTIAL_LATE')
+    expect(emptyActual.timelySessionsCount).toBe(2)
+
+    const nullActualAtBoundary = previewAbsenceCutoffs('2026-10-06', '2026-10-06', [], new Date('2026-10-06T07:00:00+07:00'), null)
+    expect(nullActualAtBoundary.mode).toBe('ESTIMATED_SCHEDULE')
+    expect(nullActualAtBoundary.status).toBe('ALL_LATE')
+    expect(nullActualAtBoundary.lateSessions).toHaveLength(3)
+    expect(nullActualAtBoundary.timelySessionsCount).toBe(0)
   })
 })
