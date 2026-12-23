@@ -14,7 +14,7 @@ param(
     [string]$Database = 'mealtrace_wf0304_demo',
     [string]$Username = 'postgres',
     [string]$Password = '',
-    [string]$DemoPassword = 'MealTraceDemo!2026',
+    [string]$DemoPassword = $env:Seed__DemoPassword,
     [string]$PostgresBin = '',
     [switch]$Reset,
     [string]$ConfirmResetDatabase = ''
@@ -240,7 +240,6 @@ try {
     Write-Host ''
     Write-Host '=== HOAN TAT SEED DU LIEU DEMO WF-03/04 & SERVING ==='
     Write-Host "PostgreSQL target : Host=$normalizedHost;Port=$Port;Database=$normalizedDatabase;Username=$Username"
-    Write-Host "Demo password     : $DemoPassword"
     Write-Host 'Accounts:'
     Write-Host '  - ADMIN         : admin.wf0304@demo.mealtrace.local  (0911000001 - Nguyen Minh Quan)'
     Write-Host '  - TEACHER Mam 1 : gv.mam@demo.mealtrace.local        (0911000002 - Tran Thi Thu Ha)'

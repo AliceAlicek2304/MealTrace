@@ -13,6 +13,14 @@ Trình khởi tạo [`Wf0304DemoSeeder.cs`](../../src/MealTrace.Infrastructure/P
 
 Yêu cầu: .NET 8 SDK và PostgreSQL local đang chạy (chỉ cần thêm `psql` trên `PATH`, `$env:PG_BIN` hoặc `-PostgresBin` khi dùng cờ `-Reset`).
 
+Trước khi chạy, nhập mật khẩu riêng cho tài khoản demo, tối thiểu 8 ký tự và đáp ứng quy tắc Identity. Sau khi dùng xong, chạy `Remove-Item Env:Seed__DemoPassword` để xóa biến khỏi phiên hiện tại.
+
+```powershell
+$secret = Read-Host 'Mật khẩu tài khoản demo local' -AsSecureString
+$env:Seed__DemoPassword = [System.Net.NetworkCredential]::new('', $secret).Password
+$secret.Dispose()
+```
+
 ### Chạy lần đầu hoặc chạy lại (Idempotent — không nhân bản dòng)
 ```powershell
 .\be\scripts\wf0304-demo\run-demo-seed.ps1 -Password "<mat-khau-postgres-local>"
@@ -45,7 +53,7 @@ Yêu cầu: .NET 8 SDK và PostgreSQL local đang chạy (chỉ cần thêm `psq
 
 ## 3. Danh sách tài khoản demo
 
-Mật khẩu tổng hợp mặc định cho môi trường local (có thể đổi bằng `-DemoPassword` hoặc `Seed:DemoPassword`): **`MealTraceDemo!2026`** *(chỉ dùng cho dữ liệu giả lập local, không sử dụng ngoài môi trường phát triển)*.
+Tài khoản mới dùng mật khẩu demo đã nhập ở mục 2. Chạy lại seed không đổi mật khẩu tài khoản đã tồn tại.
 
 | Vai trò | Email đăng nhập | SĐT giả lập | Họ tên | Phạm vi / Liên kết con |
 |---|---|---|---|---|
