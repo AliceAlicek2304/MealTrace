@@ -31,12 +31,22 @@ public sealed class PortionAmendmentService(IPortionAmendmentRepository reposito
         var number = Math.Clamp(page ?? 1, 1, 100000);
         var total = await repository.CountAmendmentsAsync(dayId, classId);
         var items = await repository.ListAmendmentsAsync(dayId, classId, number);
+        var kitchenStatus = await repository.GetClassAmendmentKitchenStatusAsync(day, classId);
+        var hasCompleteRoster = current.Count - current.KitchenAdjustment == current.Students.Count;
+        var teacherCanRequest = currentActor.IsInRole(RoleNames.Admin)
+            || (currentActor.IsInRole(RoleNames.Teacher) && await repository.HasTeacherAssignmentAsync(classId, Actor()));
         return Result.Success(new ClassAmendmentsResponse
         {
             ClassId = classId,
             ClassName = current.ClassName,
-            HasCompleteRoster = current.Count - current.KitchenAdjustment == current.Students.Count,
-            CanRequest = !day.IsCancelled && current.Count - current.KitchenAdjustment == current.Students.Count && (currentActor.IsInRole(RoleNames.Admin) || (currentActor.IsInRole(RoleNames.Teacher) && await repository.HasTeacherAssignmentAsync(classId, Actor()))),
+            HasCompleteRoster = hasCompleteRoster,
+            CanRequest = !day.IsCancelled
+                && hasCompleteRoster
+                && teacherCanRequest
+                && !kitchenStatus.IsPreparationLocked
+                && !kitchenStatus.HasServing
+                && !kitchenStatus.IsReportApproved,
+            KitchenStatus = kitchenStatus,
             Original = Snapshot(root),
             Current = Snapshot(current),
             HasOriginalSources = root.Decisions.Count > 0,
@@ -98,6 +108,8 @@ public sealed class PortionAmendmentService(IPortionAmendmentRepository reposito
         var current = await Latest(dayId, input.ClassId);
         if (current is null)
             return Result.Invalid("Lớp chưa có bản chốt.");
+        if (await CheckOption8AGuardsAsync(day, input.ClassId) is { } guardError)
+            return guardError;
         if (current.Count - current.KitchenAdjustment != current.Students.Count)
             return Result.Conflict("Bản cũ thiếu danh sách trẻ để đối chiếu tổng suất; chưa thể điều chỉnh theo trẻ.");
         if (current.Id != input.BaseSettlementId)
@@ -189,8 +201,13 @@ public sealed class PortionAmendmentService(IPortionAmendmentRepository reposito
         var request = await repository.FindTrackedAmendmentAsync(requestId, dayId);
         if (request is null)
             return Result.NotFound();
-        if (request.Resolution is not null)
+        if (request.Resolution is not null && request.Resolution.Outcome != PortionAmendmentResolution.Outcomes.Expired)
             return Result.Conflict("Yêu cầu đã được xử lý.");
+        if (request.BaseSettlement.ClassId is Guid classId
+            && await CheckOption8AGuardsAsync(day, classId) is { } guardError)
+            return guardError;
+        if (request.Resolution is not null)
+            return Result.Conflict("Yêu cầu đã hết hạn xử lý.");
         var reviewer = await ActorName();
         PortionSettlement? applied = null;
         if (input.Approve)
@@ -252,6 +269,9 @@ public sealed class PortionAmendmentService(IPortionAmendmentRepository reposito
         {
             AmendmentId = requestId,
             Approved = input.Approve,
+            Outcome = input.Approve
+                ? PortionAmendmentResolution.Outcomes.Approved
+                : PortionAmendmentResolution.Outcomes.Rejected,
             AppliedSettlement = applied,
             Reason = input.Reason.Trim(),
             ReviewedBy = Actor(),
@@ -266,6 +286,17 @@ public sealed class PortionAmendmentService(IPortionAmendmentRepository reposito
             SettlementId = applied?.Id,
             Version = applied?.Version
         });
+    }
+
+    private async Task<Failure?> CheckOption8AGuardsAsync(MealDay day, Guid classId)
+    {
+        if (await repository.IsInApprovedMonthlyReportAsync(day, classId))
+            return Result.Conflict("Kỳ báo cáo chứa bữa ăn này đã được duyệt, không thể điều chỉnh.", "REPORT_PERIOD_LOCKED");
+        if (await repository.HasServingForClassAsync(day.Id, classId))
+            return Result.Conflict("Lớp đã ghi nhận Serving, không thể tạo hoặc duyệt điều chỉnh.", "SERVING_ALREADY_RECORDED");
+        if (await repository.IsPreparationLockedForClassAsync(day.Id, classId))
+            return Result.Conflict("Bếp đã bắt đầu chế biến cho bữa ăn/lớp này, không thể tạo hoặc duyệt điều chỉnh.", "KITCHEN_PREPARATION_LOCKED");
+        return null;
     }
 
     private static SettlementSnapshot Snapshot(PortionSettlement x) => new SettlementSnapshot

@@ -338,7 +338,8 @@ internal sealed class WorkflowRepository(MealTraceDbContext db, TimeProvider clo
                 CutoffAt = x.CutoffAt,
                 IsCancelled = x.IsCancelled,
                 CancellationReason = x.CancellationReason,
-                IsSettled = x.SettledAt != null
+                IsSettled = x.SettledAt != null,
+                PendingAmendmentCount = db.PortionAmendments.Count(a => a.BaseSettlement.MealDayId == x.Id && a.Resolution == null)
             }).ToListAsync();
         });
     }
@@ -349,6 +350,13 @@ internal sealed class WorkflowRepository(MealTraceDbContext db, TimeProvider clo
             return await db.MealDays.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         });
     }
+    public Task<List<MealDay>> ListMealDaysInRangeAsync(DateOnly fromDate, DateOnly toDate, string? schoolYear, CancellationToken ct = default) =>
+        PersistenceErrors.ExecuteAsync(() => db.MealDays.AsNoTracking()
+            .Where(x => !x.IsCancelled && x.Date >= fromDate && x.Date <= toDate && (schoolYear == null || x.SchoolYear == null || x.SchoolYear == schoolYear))
+            .OrderBy(x => x.Date)
+            .ThenBy(x => x.CutoffAt)
+            .ThenBy(x => x.MealType)
+            .ToListAsync(ct));
     public async Task<Guid[]> ListAssignedClassIdsAsync(CancellationToken ct, Guid userId)
     {
         return await PersistenceErrors.ExecuteAsync(async () =>

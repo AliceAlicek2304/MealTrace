@@ -9,4 +9,5 @@ public interface IKitchenSettlementService
     Task<KitchenSettlementDiffResponse> GetSettlementDiffAsync(Guid mealDayId, CancellationToken ct);
     Task<SettlementAcknowledgementResponse> AcknowledgeSettlementAsync(Guid mealDayId, AcknowledgeSettlementRequest request, CancellationToken ct);
     Task<List<SettlementAcknowledgementResponse>> ListAcknowledgementsAsync(Guid mealDayId, CancellationToken ct);
+    Task<KitchenPreparationLockWriteResult> LockPreparationAsync(Guid mealDayId, LockPreparationRequest request, CancellationToken ct);
 }

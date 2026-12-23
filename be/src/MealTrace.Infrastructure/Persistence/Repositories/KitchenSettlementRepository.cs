@@ -1,4 +1,5 @@
 using MealTrace.Application.Abstractions.Repositories;
+using MealTrace.Application.Models.Persistence;
 using MealTrace.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using MealTrace.Domain.Time;
@@ -39,6 +40,7 @@ public class KitchenSettlementRepository : IKitchenSettlementRepository
             .ThenBy(d => d.Id)
             .Skip(skip).Take(take)
             .Include(d => d.Settlements)
+                .ThenInclude(s => s.Students)
             .Include(d => d.Acknowledgements)
             .AsSplitQuery()
             .AsNoTracking()
@@ -78,4 +80,54 @@ public class KitchenSettlementRepository : IKitchenSettlementRepository
             .AsNoTracking()
             .ToListAsync(ct);
     }
+
+    public async Task<KitchenMealDayVisibility> GetMealDayVisibilityAsync(Guid[] mealDayIds, CancellationToken ct)
+    {
+        if (mealDayIds.Length == 0)
+            return new KitchenMealDayVisibility([], [], []);
+
+        return await PersistenceErrors.ExecuteAsync(async () =>
+        {
+            var pendingCounts = await _db.PortionAmendments.AsNoTracking()
+                .Where(a => a.Resolution == null && mealDayIds.Contains(a.BaseSettlement.MealDayId))
+                .GroupBy(a => a.BaseSettlement.MealDayId)
+                .Select(g => new { MealDayId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.MealDayId, x => x.Count, ct);
+
+            var locks = await _db.KitchenPreparationLocks.AsNoTracking()
+                .Where(l => mealDayIds.Contains(l.MealDayId))
+                .Select(l => new KitchenPreparationLockRow(l.MealDayId, l.ClassId, l.LockedAt))
+                .ToListAsync(ct);
+
+            var servingKeys = await _db.Servings.AsNoTracking()
+                .Where(s => mealDayIds.Contains(s.MealDayId) && s.Versions.Any())
+                .Select(s => new KitchenServingClassKey(s.MealDayId, s.ClassId))
+                .Distinct()
+                .ToListAsync(ct);
+
+            return new KitchenMealDayVisibility(pendingCounts, locks, servingKeys.ToHashSet());
+        });
+    }
+
+    public Task<List<KitchenPreparationLock>> ListPreparationLocksAsync(Guid mealDayId, CancellationToken ct) =>
+        PersistenceErrors.ExecuteAsync(() => _db.KitchenPreparationLocks.AsNoTracking()
+            .Where(l => l.MealDayId == mealDayId)
+            .OrderBy(l => l.LockedAt)
+            .ThenBy(l => l.Id)
+            .ToListAsync(ct));
+
+    public Task<List<PortionAmendment>> ListPendingAmendmentsForUpdateAsync(Guid mealDayId, Guid? classId, CancellationToken ct) =>
+        PersistenceErrors.ExecuteAsync(() => _db.PortionAmendments
+            .Where(a => a.Resolution == null
+                && a.BaseSettlement.MealDayId == mealDayId
+                && (classId == null || a.BaseSettlement.ClassId == classId))
+            .OrderBy(a => a.RequestedAt)
+            .ThenBy(a => a.Id)
+            .ToListAsync(ct));
+
+    public void AddPreparationLock(KitchenPreparationLock preparationLock) =>
+        _db.KitchenPreparationLocks.Add(preparationLock);
+
+    public void AddAmendmentResolutions(IEnumerable<PortionAmendmentResolution> resolutions) =>
+        _db.PortionAmendmentResolutions.AddRange(resolutions);
 }

@@ -288,7 +288,11 @@ public sealed class ServingIntegrationTests
         string? snapshotToken = null,
         Guid? recipeVersionId = null,
         int servedPortions = 1,
-        Guid? menuVersionId = null) =>
+        Guid? menuVersionId = null,
+        int? cookedPortions = null,
+        int? mealServedPortions = null,
+        string? varianceReason = null,
+        bool confirmClosePendingAmendments = false) =>
         new(
             ClientRequestId: clientRequestId,
             MealDayId: h.Seed.DayId,
@@ -318,7 +322,11 @@ public sealed class ServingIntegrationTests
                             ],
                             SourceGap: null)
                     ])
-            ]);
+            ],
+            CookedPortions: cookedPortions ?? servedPortions,
+            MealServedPortions: mealServedPortions ?? servedPortions,
+            VarianceReason: varianceReason,
+            ConfirmClosePendingAmendments: confirmClosePendingAmendments);
 
     private static async Task RunWithReadDbAsync(ServingHarness h, bool postgres, Func<MealTraceDbContext, Task> assertAsync)
     {
@@ -437,7 +445,9 @@ public sealed class ServingIntegrationTests
                             Allocations: [new SourceAllocationInput(source3, 850m, "g")],
                             SourceGap: null)
                     ])
-            ]);
+            ],
+            CookedPortions: 1,
+            MealServedPortions: 1);
 
         var v2Res = await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", v2Request);
         Assert.Equal(HttpStatusCode.Created, v2Res.StatusCode);
@@ -600,7 +610,9 @@ public sealed class ServingIntegrationTests
         var staleVersionReq = new CreateServingVersionRequest(
             ExpectedVersion: 99,
             Reason: "Stale update",
-            Dishes: validReq.Dishes);
+            Dishes: validReq.Dishes,
+            CookedPortions: 1,
+            MealServedPortions: 1);
         var staleRes = await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{first.Id}/versions", staleVersionReq);
         Assert.Equal(HttpStatusCode.Conflict, staleRes.StatusCode);
 
@@ -613,7 +625,9 @@ public sealed class ServingIntegrationTests
         var v2Payload = new CreateServingVersionRequest(
             ExpectedVersion: 1,
             Reason: "Concurrent correction",
-            Dishes: validReq.Dishes);
+            Dishes: validReq.Dishes,
+            CookedPortions: 1,
+            MealServedPortions: 1);
         using var client2 = h.Factory.CreateClient();
         await Authorize(client2, h.KitchenEmail, h.Seed.Password);
         var versionRace = await Task.WhenAll(
@@ -659,7 +673,7 @@ public sealed class ServingIntegrationTests
         Assert.Equal(HttpStatusCode.Created, createdRes.StatusCode);
         var created = (await createdRes.Content.ReadFromJsonAsync<ServingResponse>())!;
 
-        var versionReq = new CreateServingVersionRequest(1, "Cập nhật", createReq.Dishes);
+        var versionReq = new CreateServingVersionRequest(1, "Cập nhật", createReq.Dishes, CookedPortions: 1, MealServedPortions: 1);
         var foreignReq = BuildSplitServingRequest(
             h,
             Guid.NewGuid(),
@@ -766,18 +780,20 @@ public sealed class ServingIntegrationTests
         // New settlement_v2 + old acknowledged token_v1 -> 409 Conflict
         var staleTokenRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
             BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId,
-                settlementId: settlementV2Id, snapshotToken: h.SnapshotToken));
+                settlementId: settlementV2Id, snapshotToken: h.SnapshotToken, servedPortions: 2));
         Assert.Equal(HttpStatusCode.Conflict, staleTokenRes.StatusCode);
 
         var diffV2 = await h.Client.GetFromJsonAsync<JsonElement>($"/api/kitchen/settlements/{h.Seed.DayId}/diff");
         var tokenV2 = diffV2.GetProperty("snapshotToken").GetString()!;
         Assert.NotEqual(h.SnapshotToken, tokenV2);
 
-        // Fresh token_v2 before acknowledge -> 400 BadRequest
+        // Fresh token_v2 before acknowledge -> 409 Conflict (KITCHEN_ACK_REQUIRED)
         var unackedRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
             BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId,
-                settlementId: settlementV2Id, snapshotToken: tokenV2));
-        Assert.Equal(HttpStatusCode.BadRequest, unackedRes.StatusCode);
+                settlementId: settlementV2Id, snapshotToken: tokenV2, servedPortions: 2));
+        Assert.Equal(HttpStatusCode.Conflict, unackedRes.StatusCode);
+        var unackedBody = await unackedRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("KITCHEN_ACK_REQUIRED", unackedBody.GetProperty("code").GetString());
 
         // Kitchen acknowledges token_v2
         var ackV2Res = await h.Client.PostAsJsonAsync($"/api/kitchen/settlements/{h.Seed.DayId}/acknowledge", new
@@ -796,7 +812,7 @@ public sealed class ServingIntegrationTests
         // Fresh settlement_v2 + fresh acknowledged token_v2 -> 201 Created
         var freshRes = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
             BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId,
-                settlementId: settlementV2Id, snapshotToken: tokenV2));
+                settlementId: settlementV2Id, snapshotToken: tokenV2, servedPortions: 2));
         Assert.Equal(HttpStatusCode.Created, freshRes.StatusCode);
     }
 
@@ -1095,7 +1111,9 @@ public sealed class ServingIntegrationTests
                             Allocations: [new SourceAllocationInput(futureSourceVersionId, 850m, "g")],
                             SourceGap: null)
                     ])
-            ]);
+            ],
+            CookedPortions: 1,
+            MealServedPortions: 1);
         await AssertBadRequestCodeAsync(
             await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", v2FutureReq),
             "SOURCE_REFERENCE_DATE_IN_FUTURE");
@@ -1122,7 +1140,9 @@ public sealed class ServingIntegrationTests
                             Allocations: [new SourceAllocationInput(mlSourceVersionId, 850m, "ml")],
                             SourceGap: null)
                     ])
-            ]);
+            ],
+            CookedPortions: 1,
+            MealServedPortions: 1);
         await AssertBadRequestCodeAsync(
             await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", v2MlReq),
             "SOURCE_UNIT_MISMATCH");
@@ -1153,7 +1173,9 @@ public sealed class ServingIntegrationTests
                             ],
                             SourceGap: null)
                     ])
-            ]);
+            ],
+            CookedPortions: 1,
+            MealServedPortions: 1);
         var v2KgRes = await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", v2KgReq);
         Assert.Equal(HttpStatusCode.Created, v2KgRes.StatusCode);
     }
@@ -1203,9 +1225,9 @@ public sealed class ServingIntegrationTests
             futureSourceVersionId = futureVer.Id;
         }
 
-        // Advance PortionSettlement and SnapshotToken to v2 via amendment + admin approval
+        // Option 8A: Once Class A has Serving v1, amending Class A is blocked with 409 SERVING_ALREADY_RECORDED.
         await Authorize(h.Client, h.Seed.TeacherEmail, h.Seed.Password);
-        var submitRes = await h.Client.PostAsJsonAsync($"/api/meal-days/{h.Seed.DayId}/amendments", new
+        var blockedSubmitRes = await h.Client.PostAsJsonAsync($"/api/meal-days/{h.Seed.DayId}/amendments", new
         {
             classId = h.Seed.ClassId,
             studentId = h.Seed.AbsentId,
@@ -1213,13 +1235,26 @@ public sealed class ServingIntegrationTests
             willEat = true,
             reason = "Bổ sung suất sau khi bếp đã ghi nhận v1"
         });
-        var amendmentId = await EventId(submitRes);
+        Assert.Equal(HttpStatusCode.Conflict, blockedSubmitRes.StatusCode);
+        var blockedSubmitBody = await blockedSubmitRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("SERVING_ALREADY_RECORDED", blockedSubmitBody.GetProperty("code").GetString());
 
+        // Advance MealDay's SnapshotToken T1 -> T2 via an unsettled-serving Class B amendment + Admin approval.
         await Authorize(h.Client, h.Seed.AdminEmail, h.Seed.Password);
+        var classBSubmitRes = await h.Client.PostAsJsonAsync($"/api/meal-days/{h.Seed.DayId}/amendments", new
+        {
+            classId = h.Seed.ForeignClassId,
+            baseSettlementId = h.ForeignSettlementId,
+            willEat = true,
+            quantity = 1,
+            reason = "Tăng suất lớp B khi lớp A đã ghi Serving v1"
+        });
+        var amendmentId = await EventId(classBSubmitRes);
+
         var reviewRes = await h.Client.PostAsJsonAsync($"/api/meal-days/{h.Seed.DayId}/amendments/{amendmentId}/review", new
         {
             approve = true,
-            reason = "Duyệt bổ sung suất ăn"
+            reason = "Duyệt bổ sung suất ăn lớp B"
         });
         reviewRes.EnsureSuccessStatusCode();
 
@@ -1228,7 +1263,7 @@ public sealed class ServingIntegrationTests
         var tokenV2 = diffV2.GetProperty("snapshotToken").GetString()!;
         Assert.NotEqual(h.SnapshotToken, tokenV2);
 
-        // Even though v1's settlement/token are now stale, v2 correction STILL validates new dishes/sources
+        // Even though MealDay's SnapshotToken is now T2, Class A's v2 correction STILL validates new dishes/sources
         var invalidSourceV2Req = new CreateServingVersionRequest(
             ExpectedVersion: 1,
             Reason: "Thử sửa v2 với phiếu nguồn tương lai",
@@ -1250,7 +1285,9 @@ public sealed class ServingIntegrationTests
                             Allocations: [new SourceAllocationInput(futureSourceVersionId, 850m, "g")],
                             SourceGap: null)
                     ])
-            ]);
+            ],
+            CookedPortions: 1,
+            MealServedPortions: 1);
         var invalidSourceRes = await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", invalidSourceV2Req);
         Assert.Equal(HttpStatusCode.BadRequest, invalidSourceRes.StatusCode);
 
@@ -1265,14 +1302,16 @@ public sealed class ServingIntegrationTests
                     ServedPortions: 1,
                     SubstitutionReason: null,
                     Ingredients: [])
-            ]);
+            ],
+            CookedPortions: 1,
+            MealServedPortions: 1);
         var invalidDishRes = await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", invalidDishV2Req);
         Assert.Equal(HttpStatusCode.BadRequest, invalidDishRes.StatusCode);
 
-        // Valid v2 correction succeeds even with stale v1 settlement/token
+        // Option 4B: Valid Class A v2 correction succeeds and preserves Class A's pinned (settlementA_v1, T1)
         var validV2Req = new CreateServingVersionRequest(
             ExpectedVersion: 1,
-            Reason: "Điều chỉnh khẩu phần sau khi settlement đã lên v2",
+            Reason: "Điều chỉnh khẩu phần sau khi MealDay token đã lên v2",
             Dishes:
             [
                 new ServedDishInput(
@@ -1291,7 +1330,9 @@ public sealed class ServingIntegrationTests
                             Allocations: [new SourceAllocationInput(h.Source3VersionId, 850m, "g")],
                             SourceGap: null)
                     ])
-            ]);
+            ],
+            CookedPortions: 1,
+            MealServedPortions: 1);
         var v2Res = await h.Client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions", validV2Req);
         Assert.Equal(HttpStatusCode.Created, v2Res.StatusCode);
         var v2 = (await v2Res.Content.ReadFromJsonAsync<ServingResponse>())!;
@@ -1335,5 +1376,147 @@ public sealed class ServingIntegrationTests
             Assert.Equal(h.Source3VersionId, v2Alloc.SourceEntryVersionId);
             Assert.Equal(850m, v2Alloc.Quantity);
         });
+    }
+
+    // ---- Scenario 7: Option 4B - preserve pinned class settlement on Serving v2/v3 across multi-class token bumps ----
+
+    [Fact]
+    public Task Option4B_PreservePinnedClassSettlementOnV2AndV3_WhenOtherClassAdvancesToken_Sqlite() =>
+        RunOption4BPreservePinnedClassSettlementAsync(postgres: false);
+
+    [PostgresFact]
+    public Task Option4B_PreservePinnedClassSettlementOnV2AndV3_WhenOtherClassAdvancesToken_Postgres() =>
+        RunOption4BPreservePinnedClassSettlementAsync(postgres: true);
+
+    private static async Task RunOption4BPreservePinnedClassSettlementAsync(bool postgres)
+    {
+        using var h = await CreateSettledHarnessAsync(postgres);
+
+        var v1Res = await h.Client.PostAsJsonAsync("/api/kitchen/servings",
+            BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId));
+        Assert.Equal(HttpStatusCode.Created, v1Res.StatusCode);
+        var v1 = (await v1Res.Content.ReadFromJsonAsync<ServingResponse>())!;
+
+        // Class B gets an approved amendment, advancing MealDay SnapshotToken T1 -> T2 without Kitchen acknowledging T2.
+        await Authorize(h.Client, h.Seed.AdminEmail, h.Seed.Password);
+        var classBSubmitRes = await h.Client.PostAsJsonAsync($"/api/meal-days/{h.Seed.DayId}/amendments", new
+        {
+            classId = h.Seed.ForeignClassId,
+            baseSettlementId = h.ForeignSettlementId,
+            willEat = true,
+            quantity = 1,
+            reason = "Bổ sung suất lớp B làm đổi snapshot token toàn ngày"
+        });
+        var amendmentId = await EventId(classBSubmitRes);
+        (await h.Client.PostAsJsonAsync($"/api/meal-days/{h.Seed.DayId}/amendments/{amendmentId}/review", new
+        {
+            approve = true,
+            reason = "Duyệt bổ sung lớp B"
+        })).EnsureSuccessStatusCode();
+
+        await Authorize(h.Client, h.KitchenEmail, h.Seed.Password);
+        var diffV2 = await h.Client.GetFromJsonAsync<JsonElement>($"/api/kitchen/settlements/{h.Seed.DayId}/diff");
+        var tokenV2 = diffV2.GetProperty("snapshotToken").GetString()!;
+        Assert.NotEqual(h.SnapshotToken, tokenV2);
+
+        CreateServingVersionRequest BuildVersionReq(int expectedVersion, string reason, Guid settlementId, string snapshotToken) =>
+            new(
+                ExpectedVersion: expectedVersion,
+                Reason: reason,
+                Dishes:
+                [
+                    new ServedDishInput(
+                        PlannedRecipeVersionId: h.RecipeVersionId,
+                        ActualRecipeVersionId: h.AltRecipeVersionId,
+                        ServedPortions: 1,
+                        SubstitutionReason: "Đổi món phù hợp khẩu phần",
+                        Ingredients:
+                        [
+                            new IngredientUseInput(
+                                IngredientId: h.IngredientId,
+                                NutrientVersionId: h.IngredientVersionId,
+                                Quantity: 850m,
+                                Unit: "g",
+                                WeightBasis: "gross",
+                                Allocations: [new SourceAllocationInput(h.Source3VersionId, 850m, "g")],
+                                SourceGap: null)
+                        ])
+                ],
+                SettlementId: settlementId,
+                SnapshotToken: snapshotToken,
+                CookedPortions: 1,
+                MealServedPortions: 1);
+
+        // v2: passing mobile-cached (settlementA_v1, T1) succeeds with 201 and preserves (settlementA_v1, T1).
+        var v2Res = await h.Client.PostAsJsonAsync(
+            $"/api/kitchen/servings/{v1.Id}/versions",
+            BuildVersionReq(1, "Sửa v2 với token T1 đã cache", h.SettlementId, h.SnapshotToken));
+        Assert.Equal(HttpStatusCode.Created, v2Res.StatusCode);
+        var v2 = (await v2Res.Content.ReadFromJsonAsync<ServingResponse>())!;
+        Assert.Equal(2, v2.Version);
+
+        // v3: passing reloaded unacked (settlementA_v1, T2) succeeds with 201 and STILL preserves (settlementA_v1, T1).
+        var v3Res = await h.Client.PostAsJsonAsync(
+            $"/api/kitchen/servings/{v1.Id}/versions",
+            BuildVersionReq(2, "Sửa v3 với token T2 chưa ack", h.SettlementId, tokenV2));
+        Assert.Equal(HttpStatusCode.Created, v3Res.StatusCode);
+        var v3 = (await v3Res.Content.ReadFromJsonAsync<ServingResponse>())!;
+        Assert.Equal(3, v3.Version);
+
+        await RunWithReadDbAsync(h, postgres, async db =>
+        {
+            var versions = await db.ServingVersions.AsNoTracking()
+                .Where(v => v.ServingId == v1.Id)
+                .OrderBy(v => v.Version)
+                .ToListAsync();
+            Assert.Equal(3, versions.Count);
+            Assert.All(versions, v =>
+            {
+                Assert.Equal(h.SettlementId, v.SettlementId);
+                Assert.Equal(h.SnapshotToken, v.SnapshotToken);
+            });
+        });
+
+        // Negative checks: once Class A's own settlement is superseded (settlementA_v2 inserted in DB),
+        // editing with (settlementA_v1, T1) -> 409 STALE_SETTLEMENT; editing with (settlementA_v2, unackedNewToken) -> 409 KITCHEN_ACK_REQUIRED.
+        Guid settlementAV2Id;
+        using (var scope = h.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var original = await db.PortionSettlements.AsNoTracking().SingleAsync(s => s.Id == h.SettlementId);
+            var settlementAV2 = new PortionSettlement
+            {
+                MealDayId = original.MealDayId,
+                ClassId = original.ClassId,
+                ClassName = original.ClassName,
+                Version = original.Version + 1,
+                SupersedesId = original.Id,
+                Count = original.Count,
+                KitchenAdjustment = original.KitchenAdjustment,
+                CutoffAt = original.CutoffAt,
+                SettledAt = DateTimeOffset.UtcNow,
+                SettledBy = original.SettledBy,
+                Reason = "Cập nhật chốt lớp A để kiểm thử negative case"
+            };
+            db.PortionSettlements.Add(settlementAV2);
+            await db.SaveChangesAsync();
+            settlementAV2Id = settlementAV2.Id;
+        }
+
+        var diffAfterClassASuperseded = await h.Client.GetFromJsonAsync<JsonElement>($"/api/kitchen/settlements/{h.Seed.DayId}/diff");
+        var unackedNewToken = diffAfterClassASuperseded.GetProperty("snapshotToken").GetString()!;
+        Assert.NotEqual(tokenV2, unackedNewToken);
+
+        var staleRes = await h.Client.PostAsJsonAsync(
+            $"/api/kitchen/servings/{v1.Id}/versions",
+            BuildVersionReq(3, "Thử sửa khi chốt lớp A đã lên v2", h.SettlementId, h.SnapshotToken));
+        Assert.Equal(HttpStatusCode.Conflict, staleRes.StatusCode);
+        Assert.Equal("STALE_SETTLEMENT", (await staleRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        var ackRequiredRes = await h.Client.PostAsJsonAsync(
+            $"/api/kitchen/servings/{v1.Id}/versions",
+            BuildVersionReq(3, "Thử sửa với settlementA_v2 nhưng chưa ack token mới", settlementAV2Id, unackedNewToken));
+        Assert.Equal(HttpStatusCode.Conflict, ackRequiredRes.StatusCode);
+        Assert.Equal("KITCHEN_ACK_REQUIRED", (await ackRequiredRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 }

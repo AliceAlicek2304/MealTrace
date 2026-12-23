@@ -46,6 +46,9 @@ public sealed class ServingPersistenceTests : IDisposable
         Assert.Equal(128, servingVersionType.FindProperty(nameof(ServingVersion.SnapshotToken))?.GetMaxLength());
         Assert.Equal(64, servingVersionType.FindProperty(nameof(ServingVersion.ResponsibleStaffId))?.GetMaxLength());
         Assert.Equal(500, servingVersionType.FindProperty(nameof(ServingVersion.CorrectionReason))?.GetMaxLength());
+        Assert.Equal(500, servingVersionType.FindProperty(nameof(ServingVersion.VarianceReason))?.GetMaxLength());
+        Assert.NotNull(servingVersionType.FindProperty(nameof(ServingVersion.CookedPortions)));
+        Assert.NotNull(servingVersionType.FindProperty(nameof(ServingVersion.MealServedPortions)));
         Assert.Equal(64, servingVersionType.FindProperty(nameof(ServingVersion.RequestPayloadHash))?.GetMaxLength());
 
         var priorVersionFk = servingVersionType.GetForeignKeys()
@@ -65,6 +68,7 @@ public sealed class ServingPersistenceTests : IDisposable
         var servedDishType = model.FindEntityType(typeof(ServedDish));
         Assert.NotNull(servedDishType);
         Assert.Equal(500, servedDishType.FindProperty(nameof(ServedDish.SubstitutionReason))?.GetMaxLength());
+        Assert.NotNull(servedDishType.FindProperty(nameof(ServedDish.DishCookedPortions)));
         var versionToDishFk = servedDishType.GetForeignKeys()
             .Single(fk => fk.Properties.Select(p => p.Name).SequenceEqual([nameof(ServedDish.ServingVersionId)]));
         Assert.Equal(DeleteBehavior.Restrict, versionToDishFk.DeleteBehavior);
@@ -88,6 +92,21 @@ public sealed class ServingPersistenceTests : IDisposable
         var useToAllocationFk = sourceAllocationType.GetForeignKeys()
             .Single(fk => fk.Properties.Select(p => p.Name).SequenceEqual([nameof(SourceAllocation.IngredientUseId)]));
         Assert.Equal(DeleteBehavior.Restrict, useToAllocationFk.DeleteBehavior);
+
+        var lockType = model.FindEntityType(typeof(KitchenPreparationLock));
+        Assert.NotNull(lockType);
+        Assert.Equal(64, lockType.FindProperty(nameof(KitchenPreparationLock.SnapshotToken))?.GetMaxLength());
+        Assert.Equal(256, lockType.FindProperty(nameof(KitchenPreparationLock.LockedByName))?.GetMaxLength());
+        Assert.Equal(500, lockType.FindProperty(nameof(KitchenPreparationLock.Note))?.GetMaxLength());
+        Assert.All(lockType.GetForeignKeys(), fk => Assert.Equal(DeleteBehavior.Restrict, fk.DeleteBehavior));
+        var classLockIndex = lockType.GetIndexes()
+            .Single(ix => ix.Properties.Select(p => p.Name).SequenceEqual([nameof(KitchenPreparationLock.MealDayId), nameof(KitchenPreparationLock.ClassId)]));
+        Assert.True(classLockIndex.IsUnique);
+        Assert.Equal("\"ClassId\" IS NOT NULL", classLockIndex.GetFilter());
+        var dayLockIndex = lockType.GetIndexes()
+            .Single(ix => ix.Properties.Select(p => p.Name).SequenceEqual([nameof(KitchenPreparationLock.MealDayId)]));
+        Assert.True(dayLockIndex.IsUnique);
+        Assert.Equal("\"ClassId\" IS NULL", dayLockIndex.GetFilter());
     }
 
     private static ServingVersion SeedServingVersion(MealTraceDbContext db)
@@ -167,5 +186,73 @@ public sealed class ServingPersistenceTests : IDisposable
 
         using var read = CreateDbContext();
         Assert.Equal(dish.Id, Assert.Single(read.ServedDishes).Id);
+    }
+
+    [Fact]
+    public void ServedDish_AllowsZeroPortions_AndCheckConstraintsRejectInvalidPortions()
+    {
+        using var db = CreateDbContext();
+        var version = SeedServingVersion(db);
+        var recipe = new Recipe { Name = "Zero dish" };
+        var recipeVersion = new RecipeVersion { Recipe = recipe, Version = 1 };
+        var zeroDish = new ServedDish
+        {
+            ServingVersion = version,
+            PlannedRecipeVersionId = recipeVersion.Id,
+            ActualRecipeVersionId = recipeVersion.Id,
+            ServedPortions = 0,
+            DishCookedPortions = 10
+        };
+        db.AddRange(recipe, recipeVersion, zeroDish);
+        db.SaveChanges();
+
+        var negativeDish = new ServedDish
+        {
+            ServingVersion = version,
+            PlannedRecipeVersionId = recipeVersion.Id,
+            ActualRecipeVersionId = recipeVersion.Id,
+            ServedPortions = -1
+        };
+        db.ServedDishes.Add(negativeDish);
+        Assert.Throws<DbUpdateException>(() => db.SaveChanges());
+        db.Entry(negativeDish).State = EntityState.Detached;
+
+        var zeroDishCooked = new ServedDish
+        {
+            ServingVersion = version,
+            PlannedRecipeVersionId = recipeVersion.Id,
+            ActualRecipeVersionId = recipeVersion.Id,
+            ServedPortions = 0,
+            DishCookedPortions = 0
+        };
+        db.ServedDishes.Add(zeroDishCooked);
+        Assert.Throws<DbUpdateException>(() => db.SaveChanges());
+    }
+
+    [Fact]
+    public void KitchenPreparationLock_IsAppendOnly_ModifiedAndDeletedThrow()
+    {
+        using var db = CreateDbContext();
+        var version = SeedServingVersion(db);
+        var mealDayId = db.Servings.Single(s => s.Id == version.ServingId).MealDayId;
+        var prepLock = new KitchenPreparationLock
+        {
+            MealDayId = mealDayId,
+            SnapshotToken = new string('A', 64),
+            LockedByUserId = Guid.NewGuid(),
+            LockedByName = "Bếp",
+            Note = "Khóa"
+        };
+        db.KitchenPreparationLocks.Add(prepLock);
+        db.SaveChanges();
+
+        prepLock.Note = "Sửa";
+        var modEx = Assert.Throws<InvalidOperationException>(() => db.SaveChanges());
+        Assert.Contains("append-only", modEx.Message);
+
+        db.Entry(prepLock).State = EntityState.Unchanged;
+        db.KitchenPreparationLocks.Remove(prepLock);
+        var delEx = Assert.Throws<InvalidOperationException>(() => db.SaveChanges());
+        Assert.Contains("append-only", delEx.Message);
     }
 }

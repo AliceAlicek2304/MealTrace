@@ -11,4 +11,5 @@ public sealed record WorkflowMealDaySummary
     public bool IsCancelled { get; init; }
     public string? CancellationReason { get; init; }
     public bool IsSettled { get; init; }
+    public int PendingAmendmentCount { get; init; }
 }
