@@ -23,7 +23,6 @@ namespace MealTrace.Infrastructure.Persistence;
 public static class Wf0304DemoSeeder
 {
     public const string DefaultDemoDatabase = "mealtrace_wf0304_demo";
-    public const string DefaultDemoPassword = "MealTraceDemo!2026";
     public const string DemoSchoolYear = "2026-2027";
 
     private static readonly JsonSerializerOptions MenuSnapshotJsonOptions = new(JsonSerializerDefaults.Web)
@@ -201,6 +200,10 @@ public static class Wf0304DemoSeeder
         if (!string.IsNullOrWhiteSpace(configuredConnection))
             EnsureSafeLocalConnection(configuredConnection, requireDemoOrLocalDatabase);
 
+        var demoPassword = configuration["Seed:DemoPassword"];
+        if (string.IsNullOrWhiteSpace(demoPassword) || demoPassword.Length < 8)
+            throw new InvalidOperationException("Seed:DemoPassword must contain at least 8 characters.");
+
         if (applyMigrations)
             await db.Database.MigrateAsync(ct);
 
@@ -210,10 +213,6 @@ public static class Wf0304DemoSeeder
         var mealDecisions = sp.GetRequiredService<MealDecisionService>();
         var nutrition = sp.GetRequiredService<INutritionService>();
         var monthlyReports = sp.GetRequiredService<IMonthlyReportRepository>();
-
-        var demoPassword = configuration["Seed:DemoPassword"];
-        if (string.IsNullOrWhiteSpace(demoPassword))
-            demoPassword = DefaultDemoPassword;
 
         var today = SchoolTime.Today(clock.GetUtcNow());
         var yesterday = today.AddDays(-1);
