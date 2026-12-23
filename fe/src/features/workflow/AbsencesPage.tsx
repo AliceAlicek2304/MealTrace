@@ -86,6 +86,18 @@ function CutoffPreviewNotice({ fromDate, toDate, preview }: Readonly<{ fromDate:
   const scheduledServingDays = Math.max(0, preview.servingDays - preview.unscheduledServingDays)
   const shownLate = preview.lateSessions.slice(0, 6)
   const extraLateCount = preview.lateSessions.length - shownLate.length
+  const lateSessionList = (
+    <>
+      <ul>
+        {shownLate.map(session => (
+          <li key={`${session.date}-${session.mealType}`}>{formatSessionPreview(session)}</li>
+        ))}
+      </ul>
+      {extraLateCount > 0 && (
+        <p>… và {extraLateCount} {preview.mode === 'ESTIMATED_SCHEDULE' ? 'mốc khung giờ khác đã qua.' : 'phiên khác đã qua giờ chốt.'}</p>
+      )}
+    </>
+  )
   const nextTimelyText = preview.nextTimelySessions.map(formatSessionPreview).join(', ')
 
   return <>
@@ -110,12 +122,7 @@ function CutoffPreviewNotice({ fromDate, toDate, preview }: Readonly<{ fromDate:
           {preview.mode === 'ESTIMATED_SCHEDULE' ? (
             <>
               <strong>Dự kiến theo khung giờ chốt chuẩn: có mốc bữa đã qua giờ chốt nên sẽ giữ nguyên suất nếu nhà trường mở phiên:</strong>
-              <ul>
-                {shownLate.map(session => (
-                  <li key={`${session.date}-${session.mealType}`}>{formatSessionPreview(session)}</li>
-                ))}
-              </ul>
-              {extraLateCount > 0 && <p>… và {extraLateCount} mốc khung giờ khác đã qua.</p>}
+              {lateSessionList}
               <p>
                 Các mốc khung giờ còn lại chưa tới giờ chốt sẽ tự động trừ suất nếu có phiên mở
                 {nextTimelyText ? ` (sắp tới: ${nextTimelyText})` : ''}.
@@ -125,12 +132,7 @@ function CutoffPreviewNotice({ fromDate, toDate, preview }: Readonly<{ fromDate:
           ) : (
             <>
               <strong>Có {preview.lateSessions.length} phiên đã công bố đã qua giờ chốt nên vẫn giữ nguyên suất ăn:</strong>
-              <ul>
-                {shownLate.map(session => (
-                  <li key={`${session.date}-${session.mealType}`}>{formatSessionPreview(session)}</li>
-                ))}
-              </ul>
-              {extraLateCount > 0 && <p>… và {extraLateCount} phiên khác đã qua giờ chốt.</p>}
+              {lateSessionList}
               {preview.timelySessionsCount > 0 && (
                 <p>
                   Còn <strong>{preview.timelySessionsCount} phiên đúng hạn</strong> sẽ áp dụng trừ suất
@@ -160,23 +162,13 @@ function CutoffPreviewNotice({ fromDate, toDate, preview }: Readonly<{ fromDate:
           {preview.mode === 'ESTIMATED_SCHEDULE' ? (
             <>
               <strong>Dự kiến theo khung giờ chốt chuẩn: toàn bộ các mốc giờ chốt trong khoảng đã qua</strong>
-              <ul>
-                {shownLate.map(session => (
-                  <li key={`${session.date}-${session.mealType}`}>{formatSessionPreview(session)}</li>
-                ))}
-              </ul>
-              {extraLateCount > 0 && <p>… và {extraLateCount} mốc khung giờ khác đã qua.</p>}
+              {lateSessionList}
               <p>Chưa lấy được lịch thực đơn cụ thể nên chỉ đối chiếu theo các mốc giờ chốt chuẩn; hệ thống không tự trừ suất đối với các phiên đã qua giờ chốt và phụ huynh vẫn có thể gửi đơn để giáo viên nắm khi điểm danh (xem kết quả chính thức ngay sau khi gửi).</p>
             </>
           ) : (
             <>
               <strong>Tất cả {preview.lateSessions.length} phiên đã công bố trong khoảng đã qua giờ chốt</strong>
-              <ul>
-                {shownLate.map(session => (
-                  <li key={`${session.date}-${session.mealType}`}>{formatSessionPreview(session)}</li>
-                ))}
-              </ul>
-              {extraLateCount > 0 && <p>… và {extraLateCount} phiên khác đã qua giờ chốt.</p>}
+              {lateSessionList}
               <p>Hệ thống không tự trừ suất đối với các phiên đã qua giờ chốt; phụ huynh vẫn có thể gửi đơn để giáo viên nắm khi điểm danh.</p>
               {preview.mode === 'ACTUAL' && (
                 <p>Đối chiếu theo lịch thực đơn đã công bố; kết quả áp dụng chính thức sẽ hiển thị ngay sau khi gửi.</p>
@@ -384,64 +376,49 @@ export function AbsencesPage() {
     onError: async error => { toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' }); await children.refetch() },
   })
 
+  function canSubmit(
+    action: 'create' | 'edit' | 'cancel',
+    from: string, to: string, excluded: string[] | undefined,
+    sessions: ScheduledMealSession[] | undefined, previous: AbsenceCutoffPreview | null,
+    originalFrom?: string,
+  ) {
+    const now = new Date()
+    const todayAtSubmit = schoolToday(now)
+    const invalidDate = action === 'create'
+      ? from < todayAtSubmit
+      : to < todayAtSubmit || (action === 'edit' && from < todayAtSubmit && from !== originalFrom)
+    if (invalidDate) {
+      setNowTick(now.getTime())
+      setCutoffDriftNotice(driftMidnightMessage)
+      return false
+    }
+    const fresh = previewAbsenceCutoffs(laterSchoolDate(from, todayAtSubmit), to, excluded, now, sessions)
+    if (previous && hasCutoffWorsened(previous, fresh)) {
+      setNowTick(now.getTime())
+      setCutoffDriftNotice(driftCutoffMessage)
+      return false
+    }
+    setCutoffDriftNotice('')
+    return true
+  }
+
   function submitCreate(event: FormEvent) {
     event.preventDefault()
     if (report.isPending || unavailable || !child?.yearEndDate) return
-    const submitNow = new Date()
-    const freshToday = schoolToday(submitNow)
-    if (fromDate < freshToday) {
-      setNowTick(submitNow.getTime())
-      setCutoffDriftNotice(driftMidnightMessage)
-      return
-    }
-    const freshPreview = previewAbsenceCutoffs(fromDate, toDate, child.unavailableMealDates, submitNow, createActualSessions)
-    if (hasCutoffWorsened(createPreview, freshPreview)) {
-      setNowTick(submitNow.getTime())
-      setCutoffDriftNotice(driftCutoffMessage)
-      return
-    }
-    setCutoffDriftNotice('')
+    if (!canSubmit('create', fromDate, toDate, child.unavailableMealDates, createActualSessions, createPreview)) return
     report.mutate()
   }
 
   function submitEdit(event: FormEvent) {
     event.preventDefault()
     if (!editing || update.isPending || editUnavailable || !editReason.trim() || !editYear) return
-    const submitNow = new Date()
-    const freshToday = schoolToday(submitNow)
-    if (editTo < freshToday || (editFrom < freshToday && editFrom !== editing.fromDate)) {
-      setNowTick(submitNow.getTime())
-      setCutoffDriftNotice(driftMidnightMessage)
-      return
-    }
-    const freshEffectiveFrom = laterSchoolDate(editFrom, freshToday)
-    const freshPreview = previewAbsenceCutoffs(freshEffectiveFrom, editTo, editChild?.unavailableMealDates, submitNow, editActualSessions)
-    if (editPreview && hasCutoffWorsened(editPreview, freshPreview)) {
-      setNowTick(submitNow.getTime())
-      setCutoffDriftNotice(driftCutoffMessage)
-      return
-    }
-    setCutoffDriftNotice('')
+    if (!canSubmit('edit', editFrom, editTo, editChild?.unavailableMealDates, editActualSessions, editPreview, editing.fromDate)) return
     update.mutate()
   }
 
   function confirmCancel() {
     if (!cancelTarget || cancel.isPending) return
-    const submitNow = new Date()
-    const freshToday = schoolToday(submitNow)
-    if (cancelTarget.toDate < freshToday) {
-      setNowTick(submitNow.getTime())
-      setCutoffDriftNotice(driftMidnightMessage)
-      return
-    }
-    const freshCancelFrom = laterSchoolDate(cancelTarget.fromDate, freshToday)
-    const freshPreview = previewAbsenceCutoffs(freshCancelFrom, cancelTarget.toDate, cancelChild?.unavailableMealDates, submitNow, cancelActualSessions)
-    if (cancelPreview && hasCutoffWorsened(cancelPreview, freshPreview)) {
-      setNowTick(submitNow.getTime())
-      setCutoffDriftNotice(driftCutoffMessage)
-      return
-    }
-    setCutoffDriftNotice('')
+    if (!canSubmit('cancel', cancelTarget.fromDate, cancelTarget.toDate, cancelChild?.unavailableMealDates, cancelActualSessions, cancelPreview)) return
     cancel.mutate(cancelTarget.id)
   }
 
