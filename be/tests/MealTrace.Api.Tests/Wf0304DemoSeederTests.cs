@@ -54,6 +54,8 @@ public sealed class Wf0304DemoSeederTests
     public async Task SeedAsync_SeedsAllWf0304Scenarios_AndIsIdempotentOnRepeat()
     {
         using var factory = new AuthTestFactory(postgres: true);
+        var demoPassword = $"Aa1!{Guid.NewGuid():N}";
+        factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["Seed:DemoPassword"] = demoPassword;
         using var client = factory.CreateClient();
         using (var scope = factory.Services.CreateScope())
         {
@@ -182,7 +184,7 @@ public sealed class Wf0304DemoSeederTests
         }
 
         // 1. Multi-child Parent (ph.khang) sees 2 siblings & submits [today, tomorrow] showing LATE_AFTER_CUTOFF + APPLIED_BEFORE_CUTOFF
-        await Authorize(client, "ph.khang@demo.mealtrace.local", Wf0304DemoSeeder.DefaultDemoPassword);
+        await Authorize(client, "ph.khang@demo.mealtrace.local", demoPassword);
         var children = await client.GetFromJsonAsync<JsonElement[]>("/api/parent/students");
         Assert.NotNull(children);
         Assert.Equal(2, children.Length);
@@ -203,7 +205,7 @@ public sealed class Wf0304DemoSeederTests
         Assert.Contains(affected, s => s.GetProperty("impact").GetString() == "APPLIED_BEFORE_CUTOFF");
 
         // 2. Teacher (gv.mam) sees all 3 discrepancy types on Mầm 1
-        await Authorize(client, "gv.mam@demo.mealtrace.local", Wf0304DemoSeeder.DefaultDemoPassword);
+        await Authorize(client, "gv.mam@demo.mealtrace.local", demoPassword);
         var attendance = await client.GetFromJsonAsync<JsonElement>(
             $"/api/teacher/attendance?classId={mam1Id}&date={today:yyyy-MM-dd}");
         var attendanceStudents = attendance.GetProperty("students").EnumerateArray().ToArray();
@@ -229,7 +231,7 @@ public sealed class Wf0304DemoSeederTests
                 .GetProperty("discrepancy").GetString());
 
         // 3. Admin sees pendingAmendmentCount = 1, lateAbsence, Option 8A locks, and approved report
-        await Authorize(client, "admin.wf0304@demo.mealtrace.local", Wf0304DemoSeeder.DefaultDemoPassword);
+        await Authorize(client, "admin.wf0304@demo.mealtrace.local", demoPassword);
         var workflow = await client.GetFromJsonAsync<JsonElement>($"/api/meal-days/workflow?date={today:yyyy-MM-dd}");
         var breakfastSummary = workflow.GetProperty("items").EnumerateArray()
             .Single(x => x.GetProperty("id").GetGuid() == todayBreakfastId);
@@ -308,7 +310,7 @@ public sealed class Wf0304DemoSeederTests
         Assert.Equal(HttpStatusCode.OK, approvedRes.StatusCode);
 
         // 4. Kitchen (bep.wf0304) can immediately record 20/19, 20/0, 20/21 on Today Lunch
-        await Authorize(client, "bep.wf0304@demo.mealtrace.local", Wf0304DemoSeeder.DefaultDemoPassword);
+        await Authorize(client, "bep.wf0304@demo.mealtrace.local", demoPassword);
         var lunchDiff = await client.GetFromJsonAsync<JsonElement>($"/api/kitchen/settlements/{todayLunchId}/diff");
         Assert.True(lunchDiff.GetProperty("isAcknowledged").GetBoolean());
         var lunchToken = lunchDiff.GetProperty("snapshotToken").GetString()!;
@@ -440,6 +442,8 @@ public sealed class Wf0304DemoSeederTests
         bool expectedTomorrowLunchWillEatAfterCancel)
     {
         using var factory = new AuthTestFactory(postgres: true, clock: new FixedClock(clockNow));
+        var demoPassword = $"Aa1!{Guid.NewGuid():N}";
+        factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["Seed:DemoPassword"] = demoPassword;
         using var client = factory.CreateClient();
         using (var scope = factory.Services.CreateScope())
         {
@@ -475,7 +479,7 @@ public sealed class Wf0304DemoSeederTests
         }
 
         // ph.khang submits [today, tomorrow] -> 5 sessions total
-        await Authorize(client, "ph.khang@demo.mealtrace.local", Wf0304DemoSeeder.DefaultDemoPassword);
+        await Authorize(client, "ph.khang@demo.mealtrace.local", demoPassword);
         var khangRes = await client.PostAsJsonAsync("/api/parent/absences", new
         {
             studentId = hd201Id,
@@ -500,7 +504,7 @@ public sealed class Wf0304DemoSeederTests
             khangTomorrowBreakfast.GetProperty("impact").GetString());
 
         // ph.chi replaces [today, today+3] -> [today, today+2] (8 sessions total), then cancels
-        await Authorize(client, "ph.chi@demo.mealtrace.local", Wf0304DemoSeeder.DefaultDemoPassword);
+        await Authorize(client, "ph.chi@demo.mealtrace.local", demoPassword);
         var replaceRes = await client.PostAsJsonAsync($"/api/parent/absences/{phChiOriginalAbsenceId}/replace", new
         {
             studentId = hm203Id,
@@ -522,7 +526,7 @@ public sealed class Wf0304DemoSeederTests
         Assert.Equal(HttpStatusCode.NoContent, cancelRes.StatusCode);
 
         // Verify Admin decisions on tomorrow Breakfast & tomorrow Lunch after cancellation
-        await Authorize(client, "admin.wf0304@demo.mealtrace.local", Wf0304DemoSeeder.DefaultDemoPassword);
+        await Authorize(client, "admin.wf0304@demo.mealtrace.local", demoPassword);
         var breakfastDecisions = await client.GetFromJsonAsync<JsonElement>(
             $"/api/meal-days/{tomorrowBreakfastId}/decisions?classId={mam1Id}&pageSize=50");
         var hm203Breakfast = breakfastDecisions.GetProperty("items").EnumerateArray()
