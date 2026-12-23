@@ -16,6 +16,47 @@ function setupDialogMock() {
   Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open') } })
 }
 
+function demoChild() {
+  return { studentId: 'child', fullName: 'Nguyễn An', className: 'A3', schoolYear: '2026-2027', yearStartDate: '2026-09-01', yearEndDate: '2027-05-31', unavailableMealDates: [] }
+}
+
+function morningAbsence() {
+  return {
+    id: 'abs-1',
+    studentId: 'child',
+    studentName: 'Nguyễn An',
+    fromDate: '2026-10-06',
+    toDate: '2026-10-06',
+    reason: 'Xin nghỉ sáng',
+    reportedAt: '2026-10-06T06:00:00+07:00',
+    cancelledAt: null,
+    schoolYear: '2026-2027',
+  }
+}
+
+function renderAbsences() {
+  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
+}
+
+async function openRegistration() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký không ăn' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký không ăn' }))
+  await dialog.findByRole('option', { name: 'Nguyễn An · A3' })
+  fireEvent.change(dialog.getByLabelText('Trẻ'), { target: { value: 'child' } })
+  return dialog
+}
+
+function mockMenus(items: { mealDayId: string, date: string, mealType: string }[]) {
+  const child = demoChild()
+  return vi.spyOn(api, 'get').mockImplementation(async url => {
+    if (url === '/parent/students') return { data: [child] }
+    if (url === '/academic-years') return { data: [] }
+    if (url === '/parent/students/child/menus') return { data: { items } }
+    return { data: { items: [], total: 0, students: [] } }
+  })
+}
+
 it('confirms that cutoff sessions retain their settled portions after a report', async () => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
   Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open') } })
@@ -23,12 +64,8 @@ it('confirms that cutoff sessions retain their settled portions after a report',
   const child = { studentId: 'child', fullName: 'Nguyễn An', className: 'A3', schoolYear: '2026-2027', yearStartDate: today, yearEndDate: '2027-05-31', unavailableMealDates: [] }
   vi.spyOn(api, 'get').mockImplementation(async url => ({ data: url === '/parent/students' ? [child] : url === '/academic-years' ? [] : { items: [], total: 0, students: [] } }))
   const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
-  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký không ăn' }))
-  const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký không ăn' }))
-  await dialog.findByRole('option', { name: 'Nguyễn An · A3' })
-  fireEvent.change(dialog.getByLabelText('Trẻ'), { target: { value: 'child' } })
+  renderAbsences()
+  const dialog = await openRegistration()
   fireEvent.change(dialog.getByLabelText('Lý do'), { target: { value: 'Gia đình có việc' } })
   fireEvent.click(dialog.getByRole('button', { name: 'Gửi đăng ký' }))
   await waitFor(() => expect(post).toHaveBeenCalledWith('/parent/absences', {
@@ -48,8 +85,7 @@ it('retries loading children inside the open form without losing the reason', as
     }
     return { data: url === '/academic-years' ? [] : { items: [], total: 0, students: [] } }
   })
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
+  renderAbsences()
   fireEvent.click(screen.getByRole('button', { name: 'Đăng ký không ăn' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký không ăn' }))
   fireEvent.change(dialog.getByLabelText('Lý do'), { target: { value: 'Gia đình có việc' } })
@@ -68,12 +104,8 @@ it('prevents submitting a closed school day while allowing a period with another
   const child = { studentId: 'child', fullName: 'Nguyễn An', className: 'A3', schoolYear: '2026-2027', yearStartDate: today, yearEndDate: tomorrow, unavailableMealDates: [today] }
   vi.spyOn(api, 'get').mockImplementation(async url => ({ data: url === '/parent/students' ? [child] : url === '/academic-years' ? [{ code: child.schoolYear, startDate: today, endDate: tomorrow }] : { items: [], total: 0, students: [] } }))
   const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
-  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký không ăn' }))
-  const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký không ăn' }))
-  await dialog.findByRole('option', { name: 'Nguyễn An · A3' })
-  fireEvent.change(dialog.getByLabelText('Trẻ'), { target: { value: 'child' } })
+  renderAbsences()
+  const dialog = await openRegistration()
   expect((dialog.getByRole('button', { name: 'Gửi đăng ký' }) as HTMLButtonElement).disabled).toBe(true)
   expect(dialog.getByRole('status').textContent).toContain('Nhà trường không phục vụ ăn')
   fireEvent.submit(dialog.getByLabelText('Lý do').closest('form')!)
@@ -150,18 +182,8 @@ it('renders affectedSessions breakdown after create and replace distinguishing t
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-06T06:30:00+07:00'))
 
-  const child = { studentId: 'child', fullName: 'Nguyễn An', className: 'A3', schoolYear: '2026-2027', yearStartDate: '2026-09-01', yearEndDate: '2027-05-31', unavailableMealDates: [] }
-  const existingRow = {
-    id: 'abs-1',
-    studentId: 'child',
-    studentName: 'Nguyễn An',
-    fromDate: '2026-10-06',
-    toDate: '2026-10-06',
-    reason: 'Xin nghỉ sáng',
-    reportedAt: '2026-10-06T06:00:00+07:00',
-    cancelledAt: null,
-    schoolYear: '2026-2027',
-  }
+  const child = demoChild()
+  const existingRow = morningAbsence()
   vi.spyOn(api, 'get').mockImplementation(async url => {
     if (url === '/parent/students') return { data: [child] }
     if (url === '/academic-years') return { data: [{ code: '2026-2027', startDate: '2026-09-01', endDate: '2027-05-31' }] }
@@ -190,13 +212,9 @@ it('renders affectedSessions breakdown after create and replace distinguishing t
     }
   })
 
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
+  renderAbsences()
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký không ăn' }))
-  const createDialog = within(screen.getByRole('dialog', { name: 'Đăng ký không ăn' }))
-  await createDialog.findByRole('option', { name: 'Nguyễn An · A3' })
-  fireEvent.change(createDialog.getByLabelText('Trẻ'), { target: { value: 'child' } })
+  const createDialog = await openRegistration()
   fireEvent.change(createDialog.getByLabelText('Lý do'), { target: { value: 'Khám răng' } })
   fireEvent.click(createDialog.getByRole('button', { name: 'Gửi đăng ký' }))
 
@@ -275,13 +293,9 @@ it('shows multi-day summary in create modal and separates kept vs restored sessi
   })
   const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
 
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
+  renderAbsences()
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký không ăn' }))
-  const createDialog = within(screen.getByRole('dialog', { name: 'Đăng ký không ăn' }))
-  await createDialog.findByRole('option', { name: 'Nguyễn An · A3' })
-  fireEvent.change(createDialog.getByLabelText('Trẻ'), { target: { value: 'child' } })
+  const createDialog = await openRegistration()
   fireEvent.change(createDialog.getByLabelText('Đến ngày'), { target: { value: '08/10/2026' } })
 
   expect(await createDialog.findByText(/Khoảng 3 ngày · 2 ngày có phục vụ bữa ăn \(6 phiên đã công bố\)/)).toBeTruthy()
@@ -305,33 +319,17 @@ it('uses 5 actual sessions from /parent/students/child/menus at 10:00+07:00 acro
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-06T10:00:00+07:00'))
 
-  const child = { studentId: 'child', fullName: 'Nguyễn An', className: 'A3', schoolYear: '2026-2027', yearStartDate: '2026-09-01', yearEndDate: '2027-05-31', unavailableMealDates: [] }
-  const get = vi.spyOn(api, 'get').mockImplementation(async url => {
-    if (url === '/parent/students') return { data: [child] }
-    if (url === '/academic-years') return { data: [] }
-    if (url === '/parent/students/child/menus') {
-      return {
-        data: {
-          items: [
-            { mealDayId: 'd6-b', date: '2026-10-06', mealType: 'Breakfast' },
-            { mealDayId: 'd6-l', date: '2026-10-06', mealType: 'Lunch' },
-            { mealDayId: 'd7-b', date: '2026-10-07', mealType: 'Breakfast' },
-            { mealDayId: 'd7-l', date: '2026-10-07', mealType: 'Lunch' },
-            { mealDayId: 'd7-s', date: '2026-10-07', mealType: 'Snack' },
-          ],
-        },
-      }
-    }
-    return { data: { items: [], total: 0, students: [] } }
-  })
+  const get = mockMenus([
+    { mealDayId: 'd6-b', date: '2026-10-06', mealType: 'Breakfast' },
+    { mealDayId: 'd6-l', date: '2026-10-06', mealType: 'Lunch' },
+    { mealDayId: 'd7-b', date: '2026-10-07', mealType: 'Breakfast' },
+    { mealDayId: 'd7-l', date: '2026-10-07', mealType: 'Lunch' },
+    { mealDayId: 'd7-s', date: '2026-10-07', mealType: 'Snack' },
+  ])
 
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
+  renderAbsences()
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký không ăn' }))
-  const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký không ăn' }))
-  await dialog.findByRole('option', { name: 'Nguyễn An · A3' })
-  fireEvent.change(dialog.getByLabelText('Trẻ'), { target: { value: 'child' } })
+  const dialog = await openRegistration()
   fireEvent.change(dialog.getByLabelText('Đến ngày'), { target: { value: '07/10/2026' } })
 
   await waitFor(() => expect(get).toHaveBeenCalledWith('/parent/students/child/menus', {
@@ -351,20 +349,16 @@ it('falls back to ESTIMATED_SCHEDULE without claiming exact meal counts when /me
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-06T08:30:00+07:00'))
 
-  const child = { studentId: 'child', fullName: 'Nguyễn An', className: 'A3', schoolYear: '2026-2027', yearStartDate: '2026-09-01', yearEndDate: '2027-05-31', unavailableMealDates: [] }
+  const child = demoChild()
   const get = vi.spyOn(api, 'get').mockImplementation(async url => {
     if (url === '/parent/students') return { data: [child] }
     if (url === '/academic-years') return { data: [] }
     return { data: { items: [], total: 0, students: [] } }
   })
 
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
+  renderAbsences()
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký không ăn' }))
-  const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký không ăn' }))
-  await dialog.findByRole('option', { name: 'Nguyễn An · A3' })
-  fireEvent.change(dialog.getByLabelText('Trẻ'), { target: { value: 'child' } })
+  const dialog = await openRegistration()
   fireEvent.change(dialog.getByLabelText('Đến ngày'), { target: { value: '07/10/2026' } })
 
   await waitFor(() => expect(get).toHaveBeenCalledWith('/parent/students/child/menus', {
@@ -391,32 +385,16 @@ it('recomputes cutoff on Create submit after crossing 07:00 and requires a secon
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-06T06:59:30+07:00'))
 
-  const child = { studentId: 'child', fullName: 'Nguyễn An', className: 'A3', schoolYear: '2026-2027', yearStartDate: '2026-09-01', yearEndDate: '2027-05-31', unavailableMealDates: [] }
-  vi.spyOn(api, 'get').mockImplementation(async url => {
-    if (url === '/parent/students') return { data: [child] }
-    if (url === '/academic-years') return { data: [] }
-    if (url === '/parent/students/child/menus') {
-      return {
-        data: {
-          items: [
-            { mealDayId: 'm1', date: '2026-10-06', mealType: 'Breakfast' },
-            { mealDayId: 'm2', date: '2026-10-06', mealType: 'Lunch' },
-            { mealDayId: 'm3', date: '2026-10-06', mealType: 'Snack' },
-          ],
-        },
-      }
-    }
-    return { data: { items: [], total: 0, students: [] } }
-  })
+  mockMenus([
+    { mealDayId: 'm1', date: '2026-10-06', mealType: 'Breakfast' },
+    { mealDayId: 'm2', date: '2026-10-06', mealType: 'Lunch' },
+    { mealDayId: 'm3', date: '2026-10-06', mealType: 'Snack' },
+  ])
   const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { id: 'abs-after-drift', affectedSessions: [] } })
 
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
+  renderAbsences()
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký không ăn' }))
-  const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký không ăn' }))
-  await dialog.findByRole('option', { name: 'Nguyễn An · A3' })
-  fireEvent.change(dialog.getByLabelText('Trẻ'), { target: { value: 'child' } })
+  const dialog = await openRegistration()
   await waitFor(() => expect(dialog.getByRole('alert').textContent).toContain('2 phiên đúng hạn'))
   fireEvent.change(dialog.getByLabelText('Lý do'), { target: { value: 'Nghỉ đột xuất' } })
 
@@ -439,18 +417,8 @@ it('recomputes cutoff on Replace submit and blocks submit when crossing midnight
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-06T06:59:30+07:00'))
 
-  const child = { studentId: 'child', fullName: 'Nguyễn An', className: 'A3', schoolYear: '2026-2027', yearStartDate: '2026-09-01', yearEndDate: '2027-05-31', unavailableMealDates: [] }
-  const existingRow = {
-    id: 'abs-1',
-    studentId: 'child',
-    studentName: 'Nguyễn An',
-    fromDate: '2026-10-06',
-    toDate: '2026-10-06',
-    reason: 'Xin nghỉ sáng',
-    reportedAt: '2026-10-06T06:00:00+07:00',
-    cancelledAt: null,
-    schoolYear: '2026-2027',
-  }
+  const child = demoChild()
+  const existingRow = morningAbsence()
   vi.spyOn(api, 'get').mockImplementation(async url => {
     if (url === '/parent/students') return { data: [child] }
     if (url === '/academic-years') return { data: [{ code: '2026-2027', startDate: '2026-09-01', endDate: '2027-05-31' }] }
@@ -458,8 +426,7 @@ it('recomputes cutoff on Replace submit and blocks submit when crossing midnight
   })
   const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { id: 'abs-2', replacedId: 'abs-1', affectedSessions: [] } })
 
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const view = render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
+  const view = renderAbsences()
 
   fireEvent.click(await screen.findByRole('button', { name: 'Sửa' }))
   const editDialog = within(screen.getByRole('dialog', { name: 'Cập nhật: Nguyễn An' }))
@@ -480,10 +447,7 @@ it('recomputes cutoff on Replace submit and blocks submit when crossing midnight
   cache.clear()
   render(<QueryClientProvider client={cache}><AbsencesPage /></QueryClientProvider>)
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Đăng ký không ăn' }))
-  const createDialog = within(screen.getByRole('dialog', { name: 'Đăng ký không ăn' }))
-  await createDialog.findByRole('option', { name: 'Nguyễn An · A3' })
-  fireEvent.change(createDialog.getByLabelText('Trẻ'), { target: { value: 'child' } })
+  const createDialog = await openRegistration()
   fireEvent.change(createDialog.getByLabelText('Lý do'), { target: { value: 'Nghỉ qua ngày' } })
 
   vi.setSystemTime(new Date('2026-10-07T00:00:10+07:00'))
