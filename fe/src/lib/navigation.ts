@@ -12,12 +12,21 @@ export type Page =
   | 'links'
   | 'accounts'
   | 'classes'
+  | 'attendance'
   | 'calendar'
   | 'portions'
   | 'absences'
   | 'meals'
   | 'reports'
   | 'profile'
+
+export type PortionsDeepLink = {
+  mealId?: string
+  date?: string
+  classId?: string
+  tab?: 'portions' | 'exceptions' | 'amendments'
+  q?: string
+}
 
 const permissions: Record<Page, string[]> = {
   catalog: ['ADMIN', 'KITCHEN_STAFF'],
@@ -31,6 +40,7 @@ const permissions: Record<Page, string[]> = {
   links: ['ADMIN', 'TEACHER', 'PARENT'],
   accounts: ['ADMIN'],
   classes: ['ADMIN', 'TEACHER'],
+  attendance: ['ADMIN', 'TEACHER'],
   calendar: ['ADMIN'],
   portions: ['ADMIN', 'TEACHER', 'KITCHEN_STAFF'],
   absences: ['PARENT'],
@@ -41,10 +51,41 @@ const permissions: Record<Page, string[]> = {
 export function pageFromHash(): Page | null {
   const [path, query] = window.location.hash.slice(2).split('?', 2)
   return window.location.hash.startsWith('#/') &&
-    (query === undefined || path === 'reports') &&
+    (query === undefined || path === 'reports' || path === 'portions') &&
     Object.hasOwn(permissions, path)
     ? path as Page
     : null
+}
+
+export function parsePortionsHashIntent(hash = window.location.hash): PortionsDeepLink {
+  if (!hash.startsWith('#/')) return {}
+  const [path, query] = hash.slice(2).split('?', 2)
+  if (path !== 'portions' || !query) return {}
+  const params = new URLSearchParams(query)
+  const mealId = params.get('mealId')?.trim() || undefined
+  const date = params.get('date')?.trim() || undefined
+  const classId = params.get('classId')?.trim() || undefined
+  const rawTab = params.get('tab')?.trim()
+  const tab = rawTab === 'portions' || rawTab === 'exceptions' || rawTab === 'amendments' ? rawTab : undefined
+  const q = params.get('q')?.trim() || undefined
+  return {
+    ...(mealId ? { mealId } : {}),
+    ...(date ? { date } : {}),
+    ...(classId ? { classId } : {}),
+    ...(tab ? { tab } : {}),
+    ...(q ? { q } : {}),
+  }
+}
+
+export function portionsHash(intent: PortionsDeepLink): string {
+  const params = new URLSearchParams()
+  if (intent.mealId) params.set('mealId', intent.mealId)
+  if (intent.date) params.set('date', intent.date)
+  if (intent.classId) params.set('classId', intent.classId)
+  if (intent.tab) params.set('tab', intent.tab)
+  if (intent.q) params.set('q', intent.q)
+  const query = params.toString()
+  return query ? `#/portions?${query}` : '#/portions'
 }
 
 export function canOpenPage(page: Page, roles: string[], inspectorAccessUntil?: string | null) {

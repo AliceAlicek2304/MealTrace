@@ -30,3 +30,9 @@ export function apiErrorMessage(error: unknown): string {
   }
   return 'Có lỗi xảy ra. Vui lòng thử lại.'
 }
+
+export function apiErrorCode(error: unknown): string | null {
+  if (!axios.isAxiosError(error)) return null
+  const code = error.response?.data?.code
+  return typeof code === 'string' && code.trim() ? code : null
+}

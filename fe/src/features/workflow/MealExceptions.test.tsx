@@ -79,4 +79,43 @@ describe('Current portion query failures and incomplete snapshots', () => {
     expect(await screen.findByText('Chưa đủ dữ liệu')).toBeTruthy()
     expect(screen.queryByText('Không có suất')).toBeNull()
   })
+
+  it('shows lateAbsence warning badge in both table and exception modal and supports initial filters', async () => {
+    const lateStudent = {
+      ...student,
+      lateAbsence: {
+        absenceId: 'abs-late-1',
+        reportedAt: '2026-10-06T00:35:00Z',
+        reason: 'Sốt buổi sáng',
+      },
+    }
+    const get = vi.spyOn(api, 'get').mockImplementation(async () => ({
+      data: {
+        items: [lateStudent],
+        total: 1,
+        canEdit: true,
+        isSettled: false,
+        isCancelled: false,
+        cancellationReason: null,
+        cutoffAt: '2099-10-06T00:30:00Z',
+        classes: [{ id: 'class', name: 'M1' }],
+      },
+    }))
+
+    render(<QueryClientProvider client={cache}><MealExceptions mealId="meal" initialClassId="class" initialSearch="HS-1" /></QueryClientProvider>)
+
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/meal-days/meal/decisions', {
+      params: { search: 'HS-1', classId: 'class', page: 1 },
+    }))
+    const row = (await screen.findByText('Trẻ A')).closest('tr')!
+    expect(within(row).getByText('PH báo vắng trễ lúc 07:35')).toBeTruthy()
+    expect(within(row).getByText(/Sốt buổi sáng · Báo sau giờ chốt, chưa trừ suất tự động\./)).toBeTruthy()
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Ghi ngoại lệ' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Ngoại lệ: Trẻ A' }))
+    const note = dialog.getByRole('note')
+    expect(note.textContent).toContain('PH báo vắng trễ lúc 07:35')
+    expect(note.textContent).toContain('Sốt buổi sáng')
+    expect(note.textContent).toContain('Báo sau giờ chốt, chưa trừ suất tự động.')
+  })
 })

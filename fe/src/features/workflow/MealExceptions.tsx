@@ -1,11 +1,13 @@
+import './workflow.css'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { FilterPanel } from '../../components/FilterPanel'
 import { useDeadline } from '../../lib/useDeadline'
-import { schoolDateTime } from '../../lib/schoolTime'
+import { schoolDateTime, schoolTime } from '../../lib/schoolTime'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { SearchFeedback } from '../../components/SearchFeedback'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CircleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, apiErrorMessage } from '../../lib/api'
 import { Modal } from '../../components/Modal'
@@ -13,10 +15,31 @@ import { Pagination } from '../../components/Pagination'
 import { QueryState } from '../../components/QueryState'
 import { currentStudentPortion, type CurrentClassPortion } from './currentPortion'
 
-type Decision = { studentId: string; studentCode: string; fullName: string; classId: string; className: string;
-  willEat: boolean; source: string; parentReportedAbsent: boolean; latestEventId: string | null; latestAction: string | null; latestReason: string | null }
-type Decisions = { items: Decision[]; total: number; canEdit: boolean; isSettled: boolean; isCancelled: boolean; cancellationReason: string | null; cutoffAt: string;
-  classes: { id: string; name: string }[] }
+type LateAbsenceInfo = { absenceId: string; reportedAt: string; reason: string }
+type Decision = {
+  studentId: string
+  studentCode: string
+  fullName: string
+  classId: string
+  className: string
+  willEat: boolean
+  source: string
+  parentReportedAbsent: boolean
+  latestEventId: string | null
+  latestAction: string | null
+  latestReason: string | null
+  lateAbsence?: LateAbsenceInfo | null
+}
+type Decisions = {
+  items: Decision[]
+  total: number
+  canEdit: boolean
+  isSettled: boolean
+  isCancelled: boolean
+  cancellationReason: string | null
+  cutoffAt: string
+  classes: { id: string; name: string }[]
+}
 type Action = 'EAT' | 'ABSENT' | 'DEFAULT'
 type Event = { id: string; action: Action; reason: string | null; recordedAt: string; actorName: string | null; isLegacy: boolean; sequence: number }
 type History = { items: Event[]; total: number }
@@ -31,17 +54,36 @@ function CurrentPortionCell({ student, room, loading, error }: Readonly<{ studen
   return <><strong>{current ? 'Có suất' : 'Không có suất'}</strong><small>Bản {room?.version}{current !== student.willEat ? ' · Đã điều chỉnh' : ''}</small></>
 }
 
-export function MealExceptions({ mealId }: Readonly<{ mealId: string }>) {
+export function MealExceptions({
+  mealId,
+  initialClassId = '',
+  initialSearch = '',
+}: Readonly<{
+  mealId: string
+  initialClassId?: string
+  initialSearch?: string
+}>) {
   const cache = useQueryClient()
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch)
   const searchTerm = useDebouncedValue(search.trim())
   const searchWaiting = search.trim() !== searchTerm
-  const [classId, setClassId] = useState('')
+  const [classId, setClassId] = useState(initialClassId)
   const [page, setPage] = useState(1)
   const [target, setTarget] = useState<{ kind: 'edit' | 'history'; student: Decision } | null>(null)
   const [action, setAction] = useState<Action>('ABSENT')
   const [reason, setReason] = useState('')
   const [historyPage, setHistoryPage] = useState(1)
+
+  useEffect(() => {
+    setSearch(initialSearch)
+    setPage(1)
+  }, [initialSearch])
+
+  useEffect(() => {
+    setClassId(initialClassId)
+    setPage(1)
+  }, [initialClassId])
+
   const decisions = useQuery({ queryKey: ['meal-decisions', mealId, searchTerm, classId, page], enabled: !searchWaiting, refetchInterval: 15000,
     queryFn: async () => (await api.get<Decisions>(`/meal-days/${mealId}/decisions`, { params: { search: searchTerm, classId: classId || undefined, page } })).data })
   const applied = useQuery({ queryKey: ['portions', mealId], enabled: !!decisions.data?.isSettled, refetchInterval: 15000,
@@ -92,8 +134,17 @@ export function MealExceptions({ mealId }: Readonly<{ mealId: string }>) {
       <div className="table-wrap"><ResponsiveTable><thead><tr><th scope="col">Trẻ / mã trẻ</th><th scope="col">Lớp</th><th scope="col">{decisions.data?.isSettled ? 'Suất tại giờ chốt' : 'Suất dự kiến'}</th>{decisions.data?.isSettled && <th scope="col">Suất hiện hành</th>}<th scope="col">{decisions.data?.isSettled ? 'Nguồn tại giờ chốt / lý do' : 'Nguồn / lý do'}</th><th scope="col">Thao tác</th></tr></thead><tbody>
       {decisions.data?.items.map(student => {
         const room = appliedRooms.get(student.classId)
-        return <tr key={student.studentId}><td><strong>{student.fullName}</strong><small className="record-secondary">{student.studentCode}</small></td><td>{student.className}</td><td>{student.willEat ? 'Có suất' : 'Không có suất'}</td>{decisions.data.isSettled && <td><CurrentPortionCell student={student} room={room} loading={applied.isPending} error={applied.isError} /></td>}<td>{sourceLabel[student.source] ?? student.source}
-        {student.latestReason && <small>{student.latestReason}</small>}</td>
+        return <tr key={student.studentId}><td><strong>{student.fullName}</strong><small className="record-secondary">{student.studentCode}</small></td><td>{student.className}</td><td>{student.willEat ? 'Có suất' : 'Không có suất'}</td>{decisions.data.isSettled && <td><CurrentPortionCell student={student} room={room} loading={applied.isPending} error={applied.isError} /></td>}
+        <td>
+          <div>{sourceLabel[student.source] ?? student.source}</div>
+          {student.latestReason && <small>{student.latestReason}</small>}
+          {student.lateAbsence && (
+            <div className="wf-late-absence-note">
+              <span className="wf-pill wf-pill--amber">PH báo vắng trễ lúc {schoolTime(student.lateAbsence.reportedAt)}</span>
+              <small>{student.lateAbsence.reason} · Báo sau giờ chốt, chưa trừ suất tự động.</small>
+            </div>
+          )}
+        </td>
         <td><div className="table-actions"><button type="button" className="button secondary" disabled={!canEdit || decisions.isFetching} onClick={() => open(student, 'edit')}>Ghi ngoại lệ</button>
           <button type="button" className="button secondary" data-compact-label="Lịch sử" aria-label={decisions.data.isSettled ? "Lịch sử ngoại lệ trước chốt" : "Lịch sử"} title={decisions.data.isSettled ? 'Lịch sử ngoại lệ trước chốt' : 'Lịch sử'} onClick={() => open(student, 'history')}>{decisions.data.isSettled ? 'Lịch sử ngoại lệ trước chốt' : 'Lịch sử'}</button></div></td></tr>})}
       </tbody></ResponsiveTable></div>
@@ -102,6 +153,16 @@ export function MealExceptions({ mealId }: Readonly<{ mealId: string }>) {
     {target && <Modal title={`${target.kind === 'edit' ? 'Ngoại lệ' : 'Lịch sử'}: ${target.student.fullName}`} description={`${target.student.studentCode} · ${target.student.className}`} busy={save.isPending} onClose={() => setTarget(null)}>
       {target.kind === 'edit' && <form className="workflow-form" onSubmit={e => { e.preventDefault(); if (!save.isPending && canEdit) save.mutate() }}>
         <p className="form-help">Hiện tại: {sourceLabel[target.student.source]}. {target.student.parentReportedAbsent ? 'Phụ huynh đã đăng ký không ăn / báo vắng.' : ''}</p>
+        {target.student.lateAbsence && (
+          <div className="wf-banner wf-banner--warn" role="note">
+            <CircleAlert size={18} />
+            <div className="wf-banner-body">
+              <strong>PH báo vắng trễ lúc {schoolTime(target.student.lateAbsence.reportedAt)}</strong>
+              <p>{target.student.lateAbsence.reason}</p>
+              <p>Báo sau giờ chốt, chưa trừ suất tự động.</p>
+            </div>
+          </div>
+        )}
         <label className="field">Thao tác<select value={action} onChange={e => setAction(e.target.value as Action)} disabled={save.isPending || !canEdit}>
           <option value="EAT">Dự kiến có suất</option><option value="ABSENT">Dự kiến không có suất</option><option value="DEFAULT">Khôi phục mặc định</option></select></label>
         <p className="form-help">Khôi phục mặc định bỏ ngoại lệ nhưng vẫn áp dụng đăng ký không ăn / báo vắng của phụ huynh.</p>
