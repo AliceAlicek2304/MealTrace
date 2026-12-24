@@ -6,6 +6,7 @@ import '../domain/school_models.dart';
 import '../domain/serving_draft.dart';
 import 'kitchen_workflow_widgets.dart';
 import 'school_controller.dart';
+import 'preparation_review.dart';
 import 'serving_ingredient_editor.dart';
 
 class ServingEditor extends StatefulWidget {
@@ -179,6 +180,12 @@ class _ServingEditorState extends State<ServingEditor> {
             )
           : await submitKitchenAction(
               context,
+              review: PreparationReview(
+                widget.controller,
+                widget.creation?['mealDayId'] as String? ?? '',
+                widget.creation?['classId'] as String? ?? '',
+                widget.creation?['snapshotToken'] as String? ?? '',
+              ),
               scope: widget.title,
               action: 'lưu phục vụ',
               submit: (confirm) => widget.controller.execute(

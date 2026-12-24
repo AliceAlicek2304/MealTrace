@@ -159,88 +159,141 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Kitchen explicitly confirms closing pending requests only for the selected class',
-    (tester) async {
-      final repo = FakeSchoolRepository();
-      final writes = <Map<String, Object?>>[];
-      const date = '2026-12-28';
-      repo.handler = (operation, context, input) async {
-        if (operation == SchoolOperation.lockPreparation) {
-          writes.add(input);
-          if (input['confirmClosePendingAmendments'] == false) {
-            throw const SchoolFailure(
-              'Chờ duyệt',
-              status: 409,
-              code: 'PENDING_AMENDMENTS_EXIST',
-              pendingCount: 1,
+  for (final change in [
+    'none',
+    'extra',
+    'replacement',
+    'network',
+    'poll',
+    'whole',
+  ]) {
+    testWidgets(
+      'Kitchen explicitly confirms closing pending requests in the selected scope: $change',
+      (tester) async {
+        final repo = FakeSchoolRepository();
+        final writes = <Map<String, Object?>>[];
+        const date = '2026-12-28';
+        var changed = false;
+        final whole = change == 'whole';
+        repo.handler = (operation, context, input) async {
+          if (operation == SchoolOperation.amendments) {
+            if (changed && change == 'network') {
+              throw const SchoolFailure('Mất kết nối');
+            }
+            expect(input['classId'], schoolId);
+            final ids = [
+              'a',
+              if (changed && change == 'replacement') 'c' else 'b',
+              if (changed && (change == 'extra' || change == 'poll' || whole))
+                'c',
+            ];
+            return SchoolResult(
+              summary: SchoolRecord({
+                'classId': schoolId,
+                'page': 1,
+                'total': ids.length,
+                'pageSize': 25,
+              }),
+              records: [
+                for (final id in ids)
+                  SchoolRecord({'id': id, 'status': 'PENDING'}),
+              ],
+            );
+          }
+          if (operation == SchoolOperation.lockPreparation) {
+            writes.add(input);
+            if (input['confirmClosePendingAmendments'] == false) {
+              throw const SchoolFailure(
+                'Chờ duyệt',
+                status: 409,
+                code: 'PENDING_AMENDMENTS_EXIST',
+                pendingCount: 2,
+              );
+            }
+            return SchoolResult(
+              summary: SchoolRecord({'expiredAmendmentCount': 2}),
+              records: [],
             );
           }
           return SchoolResult(
-            summary: SchoolRecord({'expiredAmendmentCount': 1}),
+            summary: SchoolRecord({
+              'date': date,
+              'pendingAmendmentCount':
+                  changed && (change == 'extra' || change == 'poll' || whole)
+                  ? 3
+                  : 2,
+              'snapshotToken': 'a' * 64,
+              'isAcknowledged': true,
+              'publishedMenu': {
+                'version': 2,
+                'dishes': ['Canh bí đỏ'],
+              },
+              'isPreparationLocked': writes.length == 2,
+              'classDiffs': [
+                {
+                  'classId': schoolId,
+                  'className': 'A1',
+                  'isPreparationLocked': writes.length == 2,
+                },
+              ],
+            }),
             records: [],
           );
-        }
-        return SchoolResult(
-          summary: SchoolRecord({
-            'date': date,
-            'snapshotToken': 'a' * 64,
-            'isAcknowledged': true,
-            'publishedMenu': {
-              'version': 2,
-              'dishes': ['Canh bí đỏ'],
-            },
-            'isPreparationLocked': writes.length == 2,
-            'classDiffs': [
-              {
-                'classId': schoolId,
-                'className': 'A1',
-                'isPreparationLocked': writes.length == 2,
-              },
-            ],
-          }),
-          records: [],
-        );
-      };
-      await tester.pumpWidget(
-        MaterialApp(
-          home: KitchenSettlementDetailPage(
-            repository: repo,
-            roles: ['KITCHEN_STAFF'],
-            onUnauthorized: () async {},
-            today: () => date,
-            day: SchoolRecord({
-              'date': date,
-              'mealDayId': schoolId,
-              'sessionType': 'Lunch',
-            }),
+        };
+        await tester.pumpWidget(
+          MaterialApp(
+            home: KitchenSettlementDetailPage(
+              repository: repo,
+              roles: ['KITCHEN_STAFF'],
+              onUnauthorized: () async {},
+              today: () => date,
+              day: SchoolRecord({
+                'date': date,
+                'mealDayId': schoolId,
+                'sessionType': 'Lunch',
+              }),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Canh bí đỏ'), findsOneWidget);
-      final start = find.text('Bắt đầu chế biến lớp này');
-      await tester.ensureVisible(start);
-      await tester.tap(start);
-      await tester.pumpAndSettle();
-      expect(writes, isEmpty);
-      await tester.tap(find.text('Khóa chế biến'));
-      await tester.pumpAndSettle();
-      expect(writes.single, {
-        'classId': schoolId,
-        'snapshotToken': 'a' * 64,
-        'confirmClosePendingAmendments': false,
-      });
-      await tester.tap(find.text('Đóng yêu cầu và khóa chế biến'));
-      await tester.pumpAndSettle();
-      expect(writes.last, {
-        ...writes.first,
-        'confirmClosePendingAmendments': true,
-      });
-      expect(find.text('Đã khóa chế biến tất cả lớp.'), findsOneWidget);
-    },
-  );
-
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Canh bí đỏ'), findsOneWidget);
+        final start = find.text(
+          whole ? 'Bắt đầu chế biến tất cả lớp' : 'Bắt đầu chế biến lớp này',
+        );
+        await tester.ensureVisible(start);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(writes, isEmpty);
+        await tester.tap(find.text('Khóa chế biến'));
+        await tester.pumpAndSettle();
+        expect(writes.single, {
+          if (!whole) 'classId': schoolId,
+          'snapshotToken': 'a' * 64,
+          'confirmClosePendingAmendments': false,
+        });
+        changed = change != 'none';
+        if (change == 'poll') {
+          await tester.pump(const Duration(seconds: 16));
+          await tester.pumpAndSettle();
+          expect(find.text('Đóng yêu cầu và khóa chế biến'), findsNothing);
+          expect(writes, hasLength(1));
+          return;
+        }
+        await tester.tap(find.text('Đóng yêu cầu và khóa chế biến'));
+        await tester.pumpAndSettle();
+        if (changed) {
+          expect(writes, hasLength(1));
+          expect(find.text('Đóng yêu cầu và khóa chế biến'), findsNothing);
+          return;
+        }
+        expect(writes.last, {
+          ...writes.first,
+          'confirmClosePendingAmendments': true,
+        });
+        expect(find.text('Đã khóa chế biến tất cả lớp.'), findsOneWidget);
+      },
+    );
+  }
   testWidgets('Kitchen cannot submit a reviewed snapshot after midnight', (
     tester,
   ) async {

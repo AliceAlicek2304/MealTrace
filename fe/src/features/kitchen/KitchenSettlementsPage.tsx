@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { isAxiosError } from 'axios'
+import { pendingKey, reviewAgain, reviewKey } from './preparationReview'
 import { CookingSources } from './CookingSources'
 import { Modal } from '../../components/Modal'
 import { Pagination } from '../../components/Pagination'
@@ -40,10 +41,13 @@ function receptionLabel(item: KitchenSummary) {
   return item.lastAcknowledgedAt ? 'Cần xác nhận lại' : 'Cần xác nhận'
 }
 
-type LockRequest = { classId: string | null; scope: string; snapshotToken: string; pending?: number }
+type LockRequest = { classId: string | null; scope: string; snapshotToken: string; key: string; pending?: { count: number; ids: string } }
 
 function KitchenDetail({ item, canAcknowledge, onClose }: Readonly<{ item: KitchenSummary; canAcknowledge: boolean; onClose: () => void }>) {
   const cache = useQueryClient()
+  // React Query notifies on the next render. Block a second click synchronously.
+  const writing = useRef(false)
+  const finishWrite = () => { writing.current = false }
   const [reviewed, setReviewed] = useState('')
   const [scope, setScope] = useState('')
   const [request, setRequest] = useState<LockRequest | null>(null)
@@ -70,19 +74,51 @@ function KitchenDetail({ item, canAcknowledge, onClose }: Readonly<{ item: Kitch
       await reload()
     },
     onError: handleError,
+    onSettled: finishWrite,
   })
+  const validRequest = request && !query.isError && query.data && request.classId === (scope || null) &&
+    request.key === reviewKey(query.data, request.classId) ? request : null
+  useEffect(() => {
+    if (request && !validRequest) {
+      setRequest(null)
+      toast.error(reviewAgain, { toasterId: 'edit-modal' })
+    }
+  }, [request, validRequest])
+
   const preparation = useMutation({
-    mutationFn: (target: LockRequest) => lockPreparation(item.mealDayId, target.snapshotToken, target.classId, target.pending !== undefined),
-    onSuccess: async result => {
+    mutationFn: async (target: LockRequest) => {
+      const data = query.data
+      if (!data || target !== validRequest || !isToday()) throw new Error(reviewAgain)
+      const ids = target.pending && await pendingKey(item.mealDayId, data, target.classId, target.pending.count)
+      const fresh = await query.refetch({ throwOnError: true })
+      if (!fresh.data || !isToday() || ids !== target.pending?.ids || target.key !== reviewKey(fresh.data, target.classId)) {
+        throw new Error(reviewAgain)
+      }
+      try {
+        return await lockPreparation(item.mealDayId, target.snapshotToken, target.classId, !!target.pending)
+      } catch (error) {
+        if (!isAxiosError(error) || error.response?.status !== 409 || apiErrorCode(error) !== 'PENDING_AMENDMENTS_EXIST' || target.pending) throw error
+        const count = error.response.data?.pendingCount
+        const ids = await pendingKey(item.mealDayId, data, target.classId, count)
+        return { count, ids }
+      }
+    },
+    onSuccess: async (result, target) => {
+      if ('ids' in result) {
+        setRequest(current => current === target ? { ...target, pending: result } : null)
+        return
+      }
       toast.success(`Đã khóa chế biến. Số yêu cầu hết hạn: ${result.expiredAmendmentCount}.`)
       await reload()
     },
-    onError: async (error, target) => {
-      if (isAxiosError(error) && error.response?.status === 409 && apiErrorCode(error) === 'PENDING_AMENDMENTS_EXIST' && target.pending === undefined) {
-        setRequest({ ...target, pending: error.response.data?.pendingCount ?? query.data?.pendingAmendmentCount ?? 0 })
-        return
+    onSettled: finishWrite,
+    onError: async error => {
+      setRequest(null)
+      if (isAxiosError(error)) await handleError(error)
+      else {
+        toast.error(reviewAgain, { toasterId: 'edit-modal' })
+        await query.refetch()
       }
-      await handleError(error)
     },
   })
   const busy = mutation.isPending || preparation.isPending
@@ -91,7 +127,9 @@ function KitchenDetail({ item, canAcknowledge, onClose }: Readonly<{ item: Kitch
   const canConfirm = canAcknowledge && isToday() && checked && !query.data?.isAcknowledged && !query.isFetching && !query.isError && !busy
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (canConfirm && isToday()) mutation.mutate()
+    if (writing.current || !canConfirm || !isToday()) return
+    writing.current = true
+    mutation.mutate()
   }
   function receptionControls(data: KitchenDiff) {
 
@@ -100,10 +138,15 @@ function KitchenDetail({ item, canAcknowledge, onClose }: Readonly<{ item: Kitch
       {data.isPreparationLocked && <p>Đã khóa chế biến tất cả lớp.</p>}
       {canAcknowledge && isToday() && !data.isPreparationLocked && data.snapshotToken &&
         <PreparationControls data={data} scope={scope} setScope={setScope}
-          request={request?.snapshotToken === data.snapshotToken ? request : null} setRequest={setRequest}
+          request={validRequest} setRequest={setRequest}
           disabled={busy || query.isFetching} onConfirm={target => {
-            if (isToday() && target.snapshotToken === data.snapshotToken) preparation.mutate(target)
-            else void reload()
+            if (writing.current || busy || query.isFetching) return
+            if (!isToday() || target !== validRequest) {
+              void reload()
+              return
+            }
+            writing.current = true
+            preparation.mutate(target)
           }} />}
     </>
     if (!isToday()) return <p>Chỉ được tiếp nhận suất trong ngày ăn theo giờ Việt Nam.</p>
@@ -150,10 +193,11 @@ function PreparationControls({ data, scope, setScope, request, setRequest, disab
   if (!request) return <>
     <label className="field">Phạm vi chế biến<select value={scope} disabled={disabled} onChange={e => setScope(e.target.value)}>
       <option value="">Tất cả lớp</option>
+      {scope && !room && <option value={scope} disabled>Lớp đã thay đổi, vui lòng chọn lại</option>}
       {rooms.map(r => <option key={r.classId} value={r.classId}>{r.className}</option>)}
     </select></label>
     <button type="button" className="button primary" disabled={disabled || (!!scope && !room)}
-      onClick={() => setRequest({ classId: room?.classId ?? null, scope: room?.className ?? 'Tất cả lớp', snapshotToken: data.snapshotToken })}>
+      onClick={() => setRequest({ key: reviewKey(data, room?.classId ?? null), classId: room?.classId ?? null, scope: room?.className ?? 'Tất cả lớp', snapshotToken: data.snapshotToken })}>
       Bắt đầu chế biến
     </button>
   </>
@@ -161,7 +205,7 @@ function PreparationControls({ data, scope, setScope, request, setRequest, disab
   return <div className="entry" role="alert">
     <strong>{request.scope}</strong>
     <p>{pending
-      ? `Có ${request.pending} yêu cầu đang chờ. Tiếp tục sẽ đóng tất cả yêu cầu đang chờ trong phạm vi này và giữ nguyên số suất.`
+      ? `Có ${request.pending?.count} yêu cầu đang chờ. Tiếp tục sẽ đóng tất cả yêu cầu đang chờ trong phạm vi này và giữ nguyên số suất.`
       : 'Sau khi khóa chế biến, giáo viên không thể đề xuất và quản lý không thể duyệt điều chỉnh suất trong phạm vi này.'}</p>
     <div className="list-toolbar">
       <button type="button" className="button secondary" disabled={disabled} onClick={() => setRequest(null)}>{pending ? 'Đợi duyệt' : 'Quay lại'}</button>

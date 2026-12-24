@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../domain/school_models.dart';
 import 'school_controller.dart';
+import 'preparation_review.dart';
 import '../../../core/presentation/meal_widgets.dart';
 import 'school_widgets.dart';
 import 'kitchen_settlement_week.dart';
@@ -503,14 +504,22 @@ class _KitchenSettlementDetailPageState
       !detail!.flag('isPreparationLocked') &&
       detail!.text('snapshotToken').isNotEmpty;
 
+  bool confirming = false;
+
   Future<void> lockPreparation([SchoolRecord? room]) async {
-    if (!canLock || (room != null && room.text('classId').isEmpty)) return;
+    if (confirming ||
+        !canLock ||
+        (room != null && room.text('classId').isEmpty)) {
+      return;
+    }
+    confirming = true;
     final token = detail!.text('snapshotToken');
     final scope =
         "${room?.text('className') ?? 'Tất cả lớp'} · ${mealName(widget.day.text('sessionType'))} · ${shortDate(widget.day.text('date'))}";
     final agreed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
+        scrollable: true,
         title: const Text('Bắt đầu chế biến?'),
         content: Text(
           '$scope\nSau khi khóa, giáo viên không thể đề xuất và quản lý không thể duyệt tăng giảm suất trong phạm vi này.',
@@ -527,11 +536,19 @@ class _KitchenSettlementDetailPageState
         ],
       ),
     );
+    confirming = false;
     if (!mounted || agreed != true || !canLock) return;
     setState(() => saving = true);
     try {
       final result = await submitKitchenAction(
         context,
+        review: PreparationReview(
+          controller,
+          widget.day.text('mealDayId'),
+          room?.text('classId'),
+          token,
+          initial: detail,
+        ),
         scope: scope,
         action: 'khóa chế biến',
         submit: (confirm) {

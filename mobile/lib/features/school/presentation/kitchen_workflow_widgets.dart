@@ -1,47 +1,124 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import '../../../core/presentation/meal_widgets.dart';
 import '../domain/school_models.dart';
 import 'school_controller.dart';
+import 'preparation_review.dart';
 
 typedef WorkflowInput = Map<String, Object?>;
 
 /// First request never expires amendments. Only a deliberate, scoped retry can do so.
 Future<SchoolResult?> submitKitchenAction(
   BuildContext context, {
+  required PreparationReview review,
   required String scope,
   required String action,
   required Future<SchoolResult> Function(bool confirmClose) submit,
 }) async {
   try {
+    if (review.initial != null) await review.refresh();
+    if (!context.mounted) return null;
     return await submit(false);
   } on SchoolFailure catch (failure) {
     if (failure.status != 409 || failure.code != 'PENDING_AMENDMENTS_EXIST') {
       rethrow;
     }
+    final count = failure.pendingCount;
+    if (count == null) throw reviewAgain;
+    final baseline = review.initial ?? await review.refresh();
+    final ids = await review.pendingIds(baseline, count);
     if (!context.mounted) return null;
-    final confirm = await showDialog<bool>(
+    final confirm = await showDialog<_PendingDecision>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Còn yêu cầu chờ duyệt'),
-        content: Text(
-          '$scope\nCó ${failure.pendingCount ?? ''} yêu cầu đang chờ. Nếu tiếp tục, tất cả yêu cầu đang chờ trong phạm vi này sẽ hết hạn. Số suất giữ nguyên.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Đợi duyệt'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text('Đóng yêu cầu và $action'),
-          ),
-        ],
-      ),
+      builder: (_) => _PendingDialog(scope, action, count, () async {
+        final fresh = await review.refresh();
+        return review.matches(baseline, fresh);
+      }),
     );
-    if (!context.mounted || confirm != true) return null;
+    if (!context.mounted) return null;
+    if (confirm == _PendingDecision.stale) throw reviewAgain;
+    if (confirm != _PendingDecision.close) return null;
+    final updated = await review.pendingIds(baseline, count);
+    final fresh = await review.refresh();
+    if (!listEquals(updated, ids) || !review.matches(baseline, fresh)) {
+      throw reviewAgain;
+    }
+    if (!context.mounted) return null;
     return submit(true);
   }
+}
+
+enum _PendingDecision { stale, close }
+
+class _PendingDialog extends StatefulWidget {
+  const _PendingDialog(this.scope, this.action, this.count, this.check);
+  final String scope;
+  final String action;
+  final int count;
+  final Future<bool> Function() check;
+
+  @override
+  State<_PendingDialog> createState() => _PendingDialogState();
+}
+
+class _PendingDialogState extends State<_PendingDialog> {
+  Timer? timer;
+  bool checking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(seconds: 15), (_) => validate());
+  }
+
+  Future<void> validate() async {
+    if (checking || !mounted) return;
+    setState(() => checking = true);
+    bool valid = false;
+    try {
+      valid = await widget.check();
+    } on SchoolFailure {
+      // A failed refresh must not leave a destructive action enabled.
+    }
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (!valid) {
+      Navigator.pop(context, _PendingDecision.stale);
+      return;
+    }
+    setState(() => checking = false);
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: const Text('Còn yêu cầu chờ duyệt'),
+    content: Text(
+      '${widget.scope}\nCó ${widget.count} yêu cầu đang chờ. Nếu tiếp tục, tất cả yêu cầu trong phạm vi này sẽ hết hạn. Số suất giữ nguyên.',
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Đợi duyệt'),
+      ),
+      FilledButton(
+        onPressed: checking
+            ? null
+            : () => Navigator.pop(context, _PendingDecision.close),
+        child: Text(
+          checking ? 'Đang đối chiếu…' : 'Đóng yêu cầu và ${widget.action}',
+        ),
+      ),
+    ],
+  );
 }
 
 String mealName(String value) {
