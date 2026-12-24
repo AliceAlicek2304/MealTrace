@@ -24,6 +24,7 @@ class ServingIngredientEditor extends StatefulWidget {
 }
 
 class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
+  bool showGapError = false;
   late String ingredientId = widget.initial?.text('ingredientId') ?? '';
   late String name = widget.initial?.text('ingredientName') ?? '';
   late String unit = widget.initial?.text('unit') ?? 'g';
@@ -150,7 +151,7 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
       return;
     }
     if (missing > 0 && reason.text.trim().isEmpty) {
-      workflowNotice(context, 'Nhập lý do cho phần chưa có phiếu nguồn.');
+      setState(() => showGapError = true);
       return;
     }
     Navigator.of(context).pop(
@@ -263,9 +264,16 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
               const SizedBox(height: 12),
               TextField(
                 controller: reason,
+                onChanged: (_) {
+                  if (showGapError) setState(() => showGapError = false);
+                },
                 maxLength: 500,
                 decoration: InputDecoration(
                   labelText: 'Lý do thiếu $difference $unit',
+                  errorMaxLines: 3,
+                  errorText: showGapError && reason.text.trim().isEmpty
+                      ? 'Nhập lý do cho phần chưa có phiếu nguồn.'
+                      : null,
                 ),
               ),
             ],

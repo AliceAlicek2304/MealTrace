@@ -165,7 +165,7 @@ function KitchenDetail({ item, canAcknowledge, onClose }: Readonly<{ item: Kitch
           <div className="table-wrap"><ResponsiveTable><thead><tr><th>Lớp</th><th>Gốc → hiện hành</th><th>Phiên bản</th><th>Đối chiếu trẻ</th></tr></thead><tbody>{query.data.classDiffs.map(room => <tr key={room.classId}><td><strong>{room.className}</strong>{room.hasServing && <small>Đã phục vụ</small>}{room.isPreparationLocked && <small>Đã khóa chế biến</small>}</td><td>{room.originalCount} → {room.appliedCount}<small>Điều chỉnh tổng suất: {room.kitchenAdjustment}</small></td><td>Bản {room.currentVersion}</td><td>{room.hasCompleteRoster ? <details><summary>+{room.addedStudents.length} / −{room.removedStudents.length} trẻ</summary><p>Thêm: {room.addedStudents.map(x => x.studentName).join(', ') || 'Không có'}</p><p>Bớt: {room.removedStudents.map(x => x.studentName).join(', ') || 'Không có'}</p></details> : <span>Chưa đủ dữ liệu lịch sử để đối chiếu trẻ</span>}</td></tr>)}</tbody></ResponsiveTable></div>
           {receptionControls(query.data)}
           {(query.data.isPreparationLocked || query.data.classDiffs.some(room => room.isPreparationLocked)) &&
-            <CookingSources key={item.mealDayId} mealDayId={item.mealDayId} rooms={query.data.classDiffs} />}
+            <CookingSources key={item.mealDayId} date={item.date} mealDayId={item.mealDayId} rooms={query.data.classDiffs} />}
         </>}
       </QueryState>
       <details className="entry"><summary>Lịch sử tiếp nhận</summary><QueryState loadingMessage="Đang tải…" loading={history.isPending} error={history.isError} errorMessage={apiErrorMessage(history.error)} onRetry={() => void history.refetch()}>

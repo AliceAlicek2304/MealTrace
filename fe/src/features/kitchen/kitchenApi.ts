@@ -24,6 +24,7 @@ export function acknowledgeKitchen(id: string, snapshotToken: string, note: stri
 }
 
 export type CookingPreparation = {
+  menuVersionId: string
   revision: number
   recordedAt: string
   staffName: string

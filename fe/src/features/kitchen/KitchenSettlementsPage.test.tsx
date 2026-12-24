@@ -149,10 +149,13 @@ it('loads the chosen class on demand and shows the actual supplier, lot and gap'
   const get = vi.spyOn(api, 'get').mockImplementation(async url => {
     if (url.endsWith('/search')) return { data: { items: [day], total: 1 } }
     if (url.endsWith('/diff')) return { data: { ...detail, isAcknowledged: true, isPreparationLocked: true } }
+    if (url.endsWith('/menus')) return { data: { items: [{ id: 'menu', mealDayId: 'day-1', latest: { versionId: 'new' } }] } }
+    if (url.endsWith('/menus/menu/history')) return { data: { items: [{ versionId: 'saved', dishes: [{ recipeVersionId: 'planned', recipeName: 'Canh cải' }] }] } }
     if (url.endsWith('/preparation')) return { status: 200, data: {
+      menuVersionId: 'saved',
       revision: 1, recordedAt: '2026-12-24T03:00:00Z', staffName: 'Bếp A',
       recipeNames: { recipe: 'Rau xào' }, ingredientNames: { veg: 'Rau cải' }, sourceLabels: { lot: 'HTX A · Lô 22' },
-      dishes: [{ plannedRecipeVersionId: 'recipe', actualRecipeVersionId: 'recipe', ingredients: [{
+      dishes: [{ plannedRecipeVersionId: 'planned', actualRecipeVersionId: 'recipe', substitutionReason: 'Đổi món', ingredients: [{
         ingredientId: 'veg', quantity: 200, unit: 'g', weightBasis: 'gross',
         allocations: [{ sourceEntryVersionId: 'lot', quantity: 150, unit: 'g' }],
         sourceGap: { missingQuantity: 50, unit: 'g', reason: 'Chờ phiếu nhập' },
@@ -166,6 +169,9 @@ it('loads the chosen class on demand and shows the actual supplier, lot and gap'
   expect(get.mock.calls.some(([url]) => url.endsWith('/preparation'))).toBe(false)
   fireEvent.change(select, { target: { value: 'class-1' } })
   expect(await screen.findByText('150 g · HTX A · Lô 22')).toBeTruthy()
+  expect(screen.getByText('Rau xào')).toBeTruthy()
+  await screen.findByText('Món dự kiến · Canh cải')
+  expect(screen.getByText('Lý do đổi món · Đổi món')).toBeTruthy()
   expect(screen.getByText('Thiếu nguồn 50 g · Chờ phiếu nhập')).toBeTruthy()
   expect(get).toHaveBeenCalledWith('/kitchen/servings/preparation', expect.objectContaining({ params: { mealDayId: 'day-1', classId: 'class-1' } }))
 })

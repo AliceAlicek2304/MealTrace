@@ -3,10 +3,23 @@ import { useQuery } from '@tanstack/react-query'
 import { QueryState } from '../../components/QueryState'
 import { apiErrorMessage } from '../../lib/api'
 import { schoolDateTime } from '../../lib/schoolTime'
+import { operationsApi } from './operationsApi'
 import { cookingPreparation, type KitchenDiff } from './kitchenApi'
 
-export function CookingSources({ mealDayId, rooms }: Readonly<{
+// The preparation endpoint only resolves the actual recipe. Match planned names
+// by the saved menu version, including when a newer menu has since been published.
+async function plannedNames(mealDayId: string, date: string, versionId: string, signal: AbortSignal): Promise<Record<string, string>> {
+  const result = await operationsApi.menus({ from: date, to: date }, 1, signal)
+  const menu = result.items.find(row => row.mealDayId === mealDayId)
+  if (!menu) return {}
+  const version = menu.latest.versionId === versionId ? menu.latest :
+    (await operationsApi.menuHistory(menu.id, signal)).items.find(row => row.versionId === versionId)
+  return Object.fromEntries(version?.dishes.map(dish => [dish.recipeVersionId, dish.recipeName]) ?? [])
+}
+
+export function CookingSources({ mealDayId, date, rooms }: Readonly<{
   mealDayId: string
+  date: string
   rooms: KitchenDiff['classDiffs']
 }>) {
   const [selected, setSelected] = useState('')
@@ -17,6 +30,13 @@ export function CookingSources({ mealDayId, rooms }: Readonly<{
     enabled: !!classId,
   })
   const record = query.data
+  const versionId = record?.menuVersionId ?? ''
+  const planned = useQuery({
+    queryKey: ['cooking-planned', mealDayId, date, versionId],
+    enabled: !!versionId && record?.dishes.some(dish => dish.plannedRecipeVersionId !== dish.actualRecipeVersionId),
+    queryFn: ({ signal }) => plannedNames(mealDayId, date, versionId, signal),
+    retry: false,
+  })
   return <section className="entry">
     <label className="field">Nguồn nguyên liệu khi chế biến
       <select value={classId} onChange={event => setSelected(event.target.value)}>
@@ -34,6 +54,9 @@ export function CookingSources({ mealDayId, rooms }: Readonly<{
           <p>Bản chế biến {record.revision} · {record.staffName} · {schoolDateTime(record.recordedAt)}</p>
           {record.dishes.map(dish => <article className="entry" key={dish.plannedRecipeVersionId}>
             <strong>{record.recipeNames[dish.actualRecipeVersionId] || 'Món thực tế'}</strong>
+            {dish.actualRecipeVersionId !== dish.plannedRecipeVersionId &&
+              <p>Món dự kiến · {record.recipeNames[dish.plannedRecipeVersionId] || planned.data?.[dish.plannedRecipeVersionId] ||
+                (planned.isFetching ? 'Đang tải…' : 'Chưa có tên món trong bản thực đơn này')}</p>}
             {dish.substitutionReason && <p>Lý do đổi món · {dish.substitutionReason}</p>}
             {dish.ingredients.map(item => <div key={item.ingredientId}>
               <p>{record.ingredientNames[item.ingredientId] || 'Nguyên liệu'} · {item.quantity} {item.unit} · {item.weightBasis === 'edible' ? 'Phần ăn được' : 'Trước sơ chế'}</p>

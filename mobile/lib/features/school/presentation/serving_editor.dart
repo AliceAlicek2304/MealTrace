@@ -96,6 +96,17 @@ class _ServingEditorState extends State<ServingEditor> {
     super.dispose();
   }
 
+  String servingName(ServingDishDraft dish) {
+    final actual = dish.fields['actualName'];
+    if (dish.fields['plannedRecipeVersionId'] !=
+            dish.fields['actualRecipeVersionId'] &&
+        actual is String &&
+        actual.trim().isNotEmpty) {
+      return actual;
+    }
+    return dish.label;
+  }
+
   Future<void> editDish(int index) async {
     final edited = await openWorkflow<ServingDishDraft>(
       context,
@@ -318,7 +329,7 @@ class _ServingEditorState extends State<ServingEditor> {
             ),
             for (final (index, dish) in dishes.indexed)
               WorkflowCard(
-                title: dish.label,
+                title: servingName(dish),
                 subtitle: dish.fields['servedPortions'] != null
                     ? '${dish.fields['servedPortions']} suất'
                     : 'Chưa nhập số suất',
