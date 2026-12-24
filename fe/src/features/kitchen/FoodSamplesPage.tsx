@@ -29,7 +29,7 @@ export default function FoodSamplesPage() {
   const [params, setParams] = useState<Record<string, string>>({})
   const [date, setDate] = useState('')
   const [page, setPage] = useState(1)
-  const [selected, select] = useState<string>()
+  const [selected, setSelected] = useState<string>()
   const query = useQuery({
     queryKey: ['food-samples', params, page],
     queryFn: async ({ signal }) => (await api.get<{ items: Sample[]; total: number }>(path, { params: { ...params, page }, signal })).data,
@@ -39,7 +39,11 @@ export default function FoodSamplesPage() {
     const fields = new FormData(event.currentTarget)
     fields.set('date', date)
     const filters: Record<string, string> = {}
-    fields.forEach((value, key) => { if (String(value).trim()) filters[key] = String(value).trim() })
+    fields.forEach((value, key) => {
+      if (typeof value !== 'string') return
+      const trimmed = value.trim()
+      if (trimmed) filters[key] = trimmed
+    })
     setParams(filters)
     setPage(1)
   }
@@ -69,7 +73,7 @@ export default function FoodSamplesPage() {
         <div className="table-wrap"><ResponsiveTable>
           <thead><tr><th>Mã mẫu</th><th>Món và bữa ăn</th><th>Người lấy</th><th>Vị trí lưu</th><th>Trạng thái</th></tr></thead>
           <tbody>{query.data?.items.map(s => <tr key={s.id}>
-            <td><button type="button" className="button secondary" onClick={() => select(s.id)}>{s.code}</button></td>
+            <td><button type="button" className="button secondary" onClick={() => setSelected(s.id)}>{s.code}</button></td>
             <td><strong>{s.dishName}</strong><small>{session(s)}</small></td>
             <td>{s.takenBy}<small>{schoolDateTime(s.takenAt)}</small></td>
             <td>{s.location}<small>{s.quantity} {s.unit}</small></td>
@@ -80,7 +84,7 @@ export default function FoodSamplesPage() {
         {query.data && <Pagination page={page} pageSize={20} total={query.data.total} busy={query.isFetching} onChange={setPage} />}
       </QueryState>
     </div>
-    {selected && <SampleDetail id={selected} onClose={() => select(undefined)} />}
+    {selected && <SampleDetail id={selected} onClose={() => setSelected(undefined)} />}
   </section>
 }
 

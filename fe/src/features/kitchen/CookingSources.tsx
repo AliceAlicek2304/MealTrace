@@ -38,7 +38,8 @@ export function CookingSources({ mealDayId, date, rooms }: Readonly<{
     retry: false,
   })
   return <section className="entry">
-    <label className="field">Nguồn nguyên liệu khi chế biến
+    <label className="field">
+      <span>Nguồn nguyên liệu khi chế biến</span>
       <select value={classId} onChange={event => setSelected(event.target.value)}>
         <option value="">Chọn lớp để xem nguồn</option>
         {rooms.map(room => <option key={room.classId} value={room.classId}>{room.className}</option>)}

@@ -44,5 +44,6 @@ export async function pendingKey(dayId: string, data: KitchenDiff, classId: stri
     ids.push(...batch.flat())
   }
   if (ids.length !== expected) throw new Error(reviewAgain)
-  return JSON.stringify(ids.sort())
+  ids.sort((a, b) => a.localeCompare(b))
+  return JSON.stringify(ids)
 }
