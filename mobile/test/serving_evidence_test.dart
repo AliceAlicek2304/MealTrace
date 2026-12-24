@@ -15,6 +15,10 @@ import 'package:mealtrace_mobile/features/school/domain/serving_evidence.dart';
 import 'package:mealtrace_mobile/features/school/presentation/photo_sync_controller.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_controller.dart';
 import 'package:mealtrace_mobile/features/school/presentation/serving_editor.dart';
+import 'package:mealtrace_mobile/features/school/presentation/food_sample_form.dart';
+import 'package:mealtrace_mobile/features/school/presentation/serving_photo_page.dart';
+
+import 'support/school_fixtures.dart' show FakeSchoolRepository;
 
 const servingId = '3e736a80-6274-4819-a4e5-ff6dc146bb41';
 const versionId = '75f869d0-a069-45fb-bd37-d2309aaa3135';
@@ -28,6 +32,146 @@ http.Response json(Object body, [int status = 200]) => http.Response(
 );
 
 void main() {
+  test(
+    'sample label switches date at Vietnamese midnight and is scoped to kitchen staff',
+    () {
+      expect(
+        newSampleCode(DateTime.utc(2026, 12, 24, 17)),
+        matches(RegExp(r'^MT-261225-[A-Z0-9]{8}$')),
+      );
+      for (final operation in [
+        SchoolOperation.createSample,
+        SchoolOperation.addSampleImage,
+        SchoolOperation.disposeSample,
+      ]) {
+        expect(canExecute(operation, ['KITCHEN_STAFF']), isTrue);
+        expect(canExecute(operation, ['PARENT']), isFalse);
+        expect(canExecute(operation, ['ADMIN']), isFalse);
+      }
+    },
+  );
+
+  test(
+    'sample upload retries the same label after restart without entering the meal photo endpoint',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('sample-retry-');
+      addTearDown(() => directory.delete(recursive: true));
+      FileServingDeviceStore store(String scope) =>
+          FileServingDeviceStore(scope, directory: Future.value(directory));
+      final bytes = Uint8List.fromList([255, 216, 255, 217]);
+      final draft = newSampleDraft(
+        SchoolRecord({
+          'servingId': servingId,
+          'servingVersionId': versionId,
+          'servedDishId': serverId,
+          'dishName': 'Canh bí',
+        }),
+      );
+      final disk = store('kitchen');
+      await disk.saveSampleData('draft', draft);
+      await disk.saveSamplePreview(bytes);
+      expect(await store('other').sampleData('draft'), isNull);
+      expect(await store('kitchen').samplePreview(), bytes);
+      final sent = <String>[];
+      final repo = SchoolRepositoryImpl(
+        MockClient((request) async {
+          expect(request.url.path, '/api/kitchen/food-samples');
+          final line = utf8
+              .decode(request.bodyBytes, allowMalformed: true)
+              .split('\r\n')
+              .firstWhere((s) => s.startsWith('{'));
+          sent.add(line);
+          if (sent.length == 1) throw http.ClientException('offline');
+          return json({
+            'id': draft['clientSampleId'],
+            'photoId': draft['clientPhotoId'],
+          });
+        }),
+        'https://mealtrace.test/api',
+        () => 'session',
+      );
+      final school = SchoolController(repo, ['KITCHEN_STAFF'], () async {});
+      addTearDown(repo.dispose);
+      addTearDown(school.dispose);
+      final before = PhotoSyncController(disk, school, () => true);
+      before.setForeground(false);
+      await before.add(
+        (servingId: servingId, versionId: versionId),
+        bytes,
+        DateTime.now(),
+        sample: {...draft, 'quantity': 100, 'location': 'Tủ 1'},
+      );
+      before.dispose();
+      final first = PhotoSyncController(store('kitchen'), school, () => true);
+      await first.sync();
+      expect(first.photos.single.sync, PhotoSync.retry);
+      first.dispose();
+      final second = PhotoSyncController(store('kitchen'), school, () => true);
+      addTearDown(second.dispose);
+      await second.sync(retryNow: true);
+      expect(sent, hasLength(2));
+      expect(sent.first, sent.last);
+      expect(second.photos.single.sample?['code'], draft['code']);
+      expect(second.photos.single.sync, PhotoSync.synced);
+      expect(await store('other').photos(), isEmpty);
+      await expectLater(
+        disk.bytes(second.photos.single.id),
+        throwsA(isA<SchoolFailure>()),
+      );
+    },
+  );
+
+  testWidgets(
+    'meal and sample tabs keep kitchen samples private and create a label before capture',
+    (tester) async {
+      final repo = FakeSchoolRepository();
+      repo.handler = (op, context, input) async => SchoolResult(
+        summary: SchoolRecord({}),
+        records: op == SchoolOperation.sampleDishes
+            ? [
+                SchoolRecord({
+                  'servingId': servingId,
+                  'servingVersionId': versionId,
+                  'servedDishId': serverId,
+                  'dishName': 'Canh bí',
+                }),
+              ]
+            : [],
+      );
+      final school = SchoolController(repo, ['KITCHEN_STAFF'], () async {});
+      final sync = PhotoSyncController(_DraftStore(), school, () => true);
+      addTearDown(school.dispose);
+      addTearDown(sync.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ServingPhotoPage(
+            sync: sync,
+            serving: (
+              id: servingId,
+              mealDayId: serverId,
+              classId: photoId,
+              label: 'A1',
+              versionId: versionId,
+              version: 1,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Chụp ảnh'), findsOneWidget);
+      await tester.tap(find.text('Mẫu thức ăn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Canh bí'), findsOneWidget);
+      await tester.tap(find.text('Tạo mẫu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chụp hộp mẫu'), findsOneWidget);
+      expect(
+        (await sync.store.sampleData('draft'))?['code'],
+        startsWith('MT-'),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
   test(
     'a lost upload response survives restart and replays the same photo',
     () async {
@@ -480,4 +624,23 @@ void main() {
     expect(posted, containsPair('settlementId', 'current-settlement'));
     expect(posted, containsPair('snapshotToken', 'b' * 64));
   });
+}
+
+class _DraftStore implements ServingDeviceStore {
+  final cache = <String, Map<String, dynamic>?>{};
+  @override
+  Future<Map<String, dynamic>?> sampleData(String key) async => cache[key];
+  @override
+  Future<void> saveSampleData(String key, Map<String, Object?>? data) async {
+    cache[key] = data;
+  }
+
+  @override
+  Future<Uint8List?> samplePreview() async => null;
+  @override
+  Future<void> saveSamplePreview(Uint8List? data) async {}
+  @override
+  Future<EvidenceTarget?> captureTarget() async => null;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -47,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<PortionAmendmentService>();
         services.AddScoped<MealService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
+        services.AddScoped<FoodSampleService>();
         services.AddScoped<Features.Reports.Draft.ReportDraftService>();
         services.AddScoped<Features.Reports.Draft.ActualUseProjectionService>();
         services.AddScoped<MealDecisionService>();

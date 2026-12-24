@@ -63,6 +63,8 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
     public DbSet<Serving> Servings => Set<Serving>();
     public DbSet<ServingVersion> ServingVersions => Set<ServingVersion>();
     public DbSet<ServedDish> ServedDishes => Set<ServedDish>();
+    public DbSet<FoodSample> FoodSamples => Set<FoodSample>();
+    public DbSet<FoodSamplePhoto> FoodSamplePhotos => Set<FoodSamplePhoto>();
     public DbSet<IngredientUse> IngredientUses => Set<IngredientUse>();
     public DbSet<SourceAllocation> SourceAllocations => Set<SourceAllocation>();
     public DbSet<ServingPhoto> ServingPhotos => Set<ServingPhoto>();
@@ -131,6 +133,13 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
         model.ApplyConfiguration(new Configurations.IngredientUseConfiguration());
         model.ApplyConfiguration(new Configurations.SourceAllocationConfiguration());
         model.ApplyConfiguration(new Configurations.ServingPhotoConfiguration());
+        model.Entity<FoodSample>(sample =>
+        {
+            sample.HasIndex(x => x.Code).IsUnique();
+            sample.Property(x => x.Revision).IsConcurrencyToken();
+            sample.HasOne(x => x.Dish).WithMany().HasForeignKey(x => x.ServedDishId).OnDelete(DeleteBehavior.Restrict);
+            sample.HasMany(x => x.Photos).WithOne().HasForeignKey(x => x.FoodSampleId).OnDelete(DeleteBehavior.Restrict);
+        });
         model.ApplyConfiguration(new Configurations.ServingPhotoReviewConfiguration());
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

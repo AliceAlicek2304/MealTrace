@@ -131,6 +131,121 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MealTrace.Domain.Entities.FoodSample", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ClassName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("DishName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("DisposalReason")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("DisposedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisposedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("DisposedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Quantity")
+                        .HasColumnType("numeric");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ServedDishId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("TakenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TakenBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("TakenById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("ServedDishId");
+
+                    b.ToTable("FoodSamples");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.FoodSamplePhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CapturedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("FoodSampleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ObjectKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("OriginalHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ServedHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("UploadedById")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FoodSampleId");
+
+                    b.ToTable("FoodSamplePhotos");
+                });
+
             modelBuilder.Entity("MealTrace.Domain.Entities.Ingredient", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2746,6 +2861,26 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.Navigation("Student");
                 });
 
+            modelBuilder.Entity("MealTrace.Domain.Entities.FoodSample", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.ServedDish", "Dish")
+                        .WithMany()
+                        .HasForeignKey("ServedDishId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Dish");
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.FoodSamplePhoto", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.FoodSample", null)
+                        .WithMany("Photos")
+                        .HasForeignKey("FoodSampleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MealTrace.Domain.Entities.IngredientEstimate", b =>
                 {
                     b.HasOne("MealTrace.Infrastructure.Identity.ApplicationUser", null)
@@ -3638,6 +3773,11 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.FoodSample", b =>
+                {
+                    b.Navigation("Photos");
                 });
 
             modelBuilder.Entity("MealTrace.Domain.Entities.Ingredient", b =>

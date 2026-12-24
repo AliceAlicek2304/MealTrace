@@ -86,7 +86,8 @@ public record ServedDishDetail(
     int ServedPortions,
     string? SubstitutionReason,
     List<IngredientUseDetail> Ingredients,
-    int? DishCookedPortions = null);
+    int? DishCookedPortions = null,
+    Guid ServedDishId = default);
 
 public record IngredientUseDetail(
     Guid IngredientId,

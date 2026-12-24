@@ -7,6 +7,7 @@ export type Page =
   | 'menus'
   | 'parent-menus'
   | 'photo-review'
+  | 'food-samples'
   | 'audit'
   | 'kitchen'
   | 'links'
@@ -32,6 +33,7 @@ const permissions: Record<Page, string[]> = {
   catalog: ['ADMIN', 'KITCHEN_STAFF'],
   audit: ['ADMIN'],
   'photo-review': ['ADMIN'],
+  'food-samples': ['ADMIN', 'KITCHEN_STAFF'],
   reports: ['ADMIN'],
   sources: ['ADMIN', 'KITCHEN_STAFF'],
   menus: ['ADMIN', 'KITCHEN_STAFF'],

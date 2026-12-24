@@ -141,6 +141,7 @@ app.MapParentLinkEndpoints();
 app.MapStudentImportEndpoints();
 app.MapKitchenEndpoints();
 app.MapEvidenceEndpoints();
+app.MapFoodSampleEndpoints();
 app.MapAuditEndpoints();
 app.Run();
 

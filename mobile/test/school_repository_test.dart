@@ -93,6 +93,7 @@ void main() {
             sent = request;
             if ([
               SchoolOperation.parentPhotoContent,
+              SchoolOperation.sampleImage,
               SchoolOperation.servingPhotoContent,
               SchoolOperation.adminPhotoContent,
             ].contains(operation)) {
@@ -169,7 +170,8 @@ void main() {
               'view': 'recomputed',
               'artifactId': otherId,
             },
-            if (operation == SchoolOperation.parentPhotoContent)
+            if (operation == SchoolOperation.parentPhotoContent ||
+                operation == SchoolOperation.sampleImage)
               'photoId': schoolId,
           },
           input: switch (operation) {
@@ -180,6 +182,8 @@ void main() {
               'classId': schoolId,
               'startDate': schoolToday(),
             },
+            SchoolOperation.createSample ||
+            SchoolOperation.addSampleImage ||
             SchoolOperation.uploadServingPhoto => {
               'fileBytes': <int>[255, 216, 255],
               'metadata': {'contentType': 'image/jpeg'},
@@ -193,6 +197,7 @@ void main() {
         expect(sent!.url.toString(), isNot(contains('{')));
         if ([
           SchoolOperation.parentPhotoContent,
+          SchoolOperation.sampleImage,
           SchoolOperation.servingPhotoContent,
           SchoolOperation.adminPhotoContent,
         ].contains(operation)) {

@@ -59,6 +59,22 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
     '/parent/students/{studentId}/menus',
   ),
   SchoolOperation.createServing: ApiRoute('POST', '/kitchen/servings'),
+  SchoolOperation.sampleDishes: ApiRoute('GET', '/kitchen/food-samples/dishes'),
+  SchoolOperation.samples: ApiRoute('GET', '/kitchen/food-samples'),
+  SchoolOperation.sampleDetail: ApiRoute('GET', '/kitchen/food-samples/{id}'),
+  SchoolOperation.sampleImage: ApiRoute(
+    'GET',
+    '/kitchen/food-samples/{id}/photos/{photoId}/content',
+  ),
+  SchoolOperation.createSample: ApiRoute('POST', '/kitchen/food-samples'),
+  SchoolOperation.addSampleImage: ApiRoute(
+    'POST',
+    '/kitchen/food-samples/{id}/photos',
+  ),
+  SchoolOperation.disposeSample: ApiRoute(
+    'POST',
+    '/kitchen/food-samples/{id}/disposal',
+  ),
   SchoolOperation.servingLookup: ApiRoute('GET', '/kitchen/servings/lookup'),
   SchoolOperation.servingDetail: ApiRoute('GET', '/kitchen/servings/{id}'),
   SchoolOperation.correctServing: ApiRoute(
@@ -350,6 +366,7 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
 };
 
 const arrayOperations = {
+  SchoolOperation.sampleDishes,
   SchoolOperation.kitchenMealDays,
   SchoolOperation.servingHistory,
   SchoolOperation.kitchenHistory,
@@ -364,6 +381,7 @@ const arrayOperations = {
   SchoolOperation.calendarHistory,
 };
 const pagedOperations = {
+  SchoolOperation.samples,
   SchoolOperation.adminPhotos,
   SchoolOperation.monthlyReports,
   SchoolOperation.suppliers,
@@ -389,6 +407,17 @@ const pagedOperations = {
 
 List<String> queryFields(SchoolOperation operation) => switch (operation) {
   SchoolOperation.adminPhotos => ['page', 'pageSize'],
+  SchoolOperation.sampleDishes => ['servingVersionId'],
+  SchoolOperation.samples => [
+    'code',
+    'servingVersionId',
+    'page',
+    'date',
+    'dish',
+    'classroom',
+    'mealType',
+    'disposed',
+  ],
   SchoolOperation.monthlyReports => [
     'periodStart',
     'periodEnd',
@@ -525,7 +554,11 @@ class SchoolRepositoryImpl implements SchoolRepository {
         operation == SchoolOperation.previewStudentImport ||
         operation == SchoolOperation.confirmStudentImport;
     final http.BaseRequest request;
-    if (operation == SchoolOperation.uploadServingPhoto) {
+    final photoUpload =
+        operation == SchoolOperation.uploadServingPhoto ||
+        operation == SchoolOperation.createSample ||
+        operation == SchoolOperation.addSampleImage;
+    if (photoUpload) {
       final bytes = input['fileBytes'];
       final metadata = input['metadata'];
       if (bytes is! List<int> ||
@@ -576,6 +609,7 @@ class SchoolRepositoryImpl implements SchoolRepository {
     }
     final imageRequest =
         operation == SchoolOperation.parentPhotoContent ||
+        operation == SchoolOperation.sampleImage ||
         operation == SchoolOperation.adminPhotoContent ||
         operation == SchoolOperation.servingPhotoContent;
     final reportMime = switch (operation) {
@@ -583,9 +617,7 @@ class SchoolRepositoryImpl implements SchoolRepository {
       SchoolOperation.monthlyReportCsv => 'text/csv',
       _ => null,
     };
-    if (imageRequest ||
-        reportMime != null ||
-        operation == SchoolOperation.uploadServingPhoto) {
+    if (imageRequest || reportMime != null || photoUpload) {
       request.followRedirects = false;
     }
     request.headers.addAll({
@@ -806,6 +838,10 @@ class SchoolRepositoryImpl implements SchoolRepository {
     final code = _errorCode(response.body);
     final message = switch (code) {
       'PENDING_AMENDMENTS_EXIST' => 'Còn yêu cầu điều chỉnh đang chờ duyệt.',
+      'SAMPLE_CODE_EXISTS' => 'Mã mẫu đã được dùng. Hãy đổi nhãn và chụp lại.',
+      'SAMPLE_CONFLICT' => 'Mẫu đã thay đổi. Tải lại để kiểm tra.',
+      'SAMPLE_DISPOSED' => 'Mẫu đã được hủy.',
+      'INVALID_SAMPLE' => 'Kiểm tra giờ lấy mẫu, lượng mẫu và vị trí bảo quản.',
       'ACK_DATE_MISMATCH' => 'Chỉ được tiếp nhận vào đúng ngày ăn.',
       'STALE_SETTLEMENT' || 'INVALID_SETTLEMENT_SNAPSHOT' =>
         'Bản chốt đã thay đổi. Tải lại và đối chiếu số suất mới.',

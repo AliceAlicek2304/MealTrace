@@ -112,6 +112,7 @@ public static class DependencyInjection
         services.AddSingleton(new PhotoStorageOptions(Path.GetFullPath(rootPath)));
         services.AddSingleton<IPhotoStorage, LocalPhotoStorage>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
+        services.AddScoped<IFoodSampleRepository, FoodSampleRepository>();
         return services;
     }
 }

@@ -739,6 +739,60 @@ public sealed class PhotoEvidenceTests
 
     // ---- Test Setup & Binary Fixture Helpers ----
 
+    [Fact]
+    public Task FoodSampleLifecycle() => SampleFlow(false);
+
+    [PostgresFact]
+    public Task FoodSampleLifecyclePostgres() => SampleFlow(true);
+
+    private static async Task SampleFlow(bool postgres)
+    {
+        using var h = await CreatePhotoHarnessAsync(postgres);
+        var client = h.Client;
+        const string path = "/api/kitchen/food-samples";
+        var dishes = await client.GetFromJsonAsync<JsonElement>($"{path}/dishes?servingVersionId={h.ServingVersionId}");
+        var dish = dishes[0].GetProperty("servedDishId").GetGuid();
+        var id = Guid.NewGuid();
+        var photo = Guid.NewGuid();
+        var now = h.Clock.GetUtcNow();
+        var meta = new { clientSampleId = id, clientPhotoId = photo, servingVersionId = h.ServingVersionId,
+            servedDishId = dish, code = "MT-261224-ABCDE123", quantity = 150, unit = "g", location = "Tủ 1", takenAt = now, capturedAt = now };
+        async Task<HttpStatusCode> Send(string route, object metadata)
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(JsonContent.Create(metadata), "metadata");
+            form.Add(new ByteArrayContent(BuildTestJpeg(true)) { Headers = { ContentType = new MediaTypeHeaderValue("image/jpeg") } }, "file", "sample.jpg");
+            using var result = await client.PostAsync(route, form);
+            return result.StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, await Send(path, meta with { servingVersionId = Guid.NewGuid() }));
+        Assert.Equal(HttpStatusCode.Created, await Send(path, meta));
+        Assert.Equal(HttpStatusCode.OK, await Send(path, meta));
+        Assert.Equal(HttpStatusCode.Conflict, await Send(path, meta with { quantity = 45 }));
+        Assert.Equal(HttpStatusCode.Conflict, await Send(path, meta with { clientSampleId = Guid.NewGuid(), clientPhotoId = Guid.NewGuid() }));
+        Assert.Equal(HttpStatusCode.Created, await Send($"{path}/{id}/photos", new { clientPhotoId = Guid.NewGuid(), capturedAt = now }));
+        var url = $"{path}/{id}/photos/{photo}/content";
+        var bytes = await client.GetByteArrayAsync(url);
+        AssertBytesHelper.DoesNotContainSequence("GPS_LAT", bytes);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"{path}/{Guid.NewGuid()}/photos/{photo}/content")).StatusCode);
+        var disposal = new { reason = "Đã xử lý mẫu" };
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"{path}/{id}/disposal", disposal)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"{path}/{id}/disposal", disposal)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, await Send($"{path}/{id}/photos", new { clientPhotoId = Guid.NewGuid(), capturedAt = now }));
+        await Authorize(client, h.Seed.AdminEmail, h.Seed.Password);
+        Assert.Equal(HttpStatusCode.Forbidden, await Send(path, meta));
+        var list = await client.GetFromJsonAsync<JsonElement>($"{path}?code=abcde&disposed=true");
+        Assert.Equal(1, list.GetProperty("total").GetInt32());
+        var detail = await client.GetFromJsonAsync<JsonElement>($"{path}/{id}");
+        Assert.Equal(2, detail.GetProperty("photos").GetArrayLength());
+        Assert.NotEmpty(detail.GetProperty("sources")[0].GetProperty("supplier").GetString()!);
+        Assert.Equal(disposal.reason, detail.GetProperty("sample").GetProperty("disposalReason").GetString());
+        Assert.Equal(bytes, await client.GetByteArrayAsync(url));
+        await Authorize(client, h.ParentEmail, h.Seed.Password);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path)).StatusCode);
+    }
+
     private static async Task<PhotoHarness> CreatePhotoHarnessAsync(bool postgres)
     {
         var clock = new TestClock();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -357,6 +359,7 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
     setState(() => reference = updated);
     try {
       await widget.sync.store.rememberServing(updated);
+      unawaited(cacheSampleDishes(updated.versionId));
     } catch (_) {
       if (mounted) {
         workflowNotice(
@@ -366,6 +369,25 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
       }
     }
     return result;
+  }
+
+  Future<void> cacheSampleDishes(String versionId) async {
+    try {
+      if (await widget.sync.store.sampleData(versionId) != null || !mounted) {
+        return;
+      }
+      final menu = await widget.school.execute(
+        SchoolOperation.sampleDishes,
+        input: {'servingVersionId': versionId},
+      );
+      if (menu.records.isNotEmpty && mounted && widget.sync.active()) {
+        await widget.sync.store.saveSampleData(versionId, {
+          'items': [for (final row in menu.records) row.fields],
+        });
+      }
+    } catch (_) {
+      // The samples tab retries this read when the device is online.
+    }
   }
 
   Future<void> history() async {

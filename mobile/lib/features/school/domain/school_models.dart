@@ -30,6 +30,13 @@ enum SchoolOperation {
   correctServing,
   servingHistory,
   uploadServingPhoto,
+  sampleDishes,
+  samples,
+  sampleDetail,
+  sampleImage,
+  createSample,
+  addSampleImage,
+  disposeSample,
   servingPhoto,
   servingPhotoContent,
   adminPhotos,
@@ -273,6 +280,10 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.servingLookup ||
   SchoolOperation.servingHistory ||
   SchoolOperation.servingPhoto ||
+  SchoolOperation.samples ||
+  SchoolOperation.sampleDishes ||
+  SchoolOperation.sampleDetail ||
+  SchoolOperation.sampleImage ||
   SchoolOperation.servingPhotoContent ||
   SchoolOperation.suppliers ||
   SchoolOperation.supplierHistory ||
@@ -308,6 +319,9 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.lockPreparation ||
   SchoolOperation.createServing ||
   SchoolOperation.correctServing ||
+  SchoolOperation.createSample ||
+  SchoolOperation.addSampleImage ||
+  SchoolOperation.disposeSample ||
   SchoolOperation.uploadServingPhoto => const ['KITCHEN_STAFF'],
   _ => adminRoles,
 };

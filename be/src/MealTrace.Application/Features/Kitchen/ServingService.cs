@@ -250,7 +250,7 @@ public sealed class ServingService(
                     ? new SourceGapInput(u.MissingQuantity.Value, u.Unit, u.MissingReason ?? string.Empty)
                     : null
             )).ToList(),
-            d.DishCookedPortions
+            d.DishCookedPortions, d.Id
         )).ToList();
 
         return new ServingDetailResponse(
