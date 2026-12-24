@@ -170,7 +170,9 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
             actions: [
               IconButton(
                 tooltip: 'Thử đồng bộ',
-                onPressed: () => widget.sync.sync(retryNow: true),
+                onPressed: widget.sync.uploadingId != null
+                    ? null
+                    : () => widget.sync.sync(retryNow: true),
                 icon: const Icon(Icons.sync),
               ),
             ],
@@ -337,7 +339,6 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
                 subtitle: schoolTimestamp(photo.capturedAt.toIso8601String()),
               ),
               if (id != null) ...[
-                SelectableText(id),
                 OutlinedButton.icon(
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: id));

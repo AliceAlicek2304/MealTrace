@@ -290,6 +290,12 @@ void main() {
         matches(RegExp(r'^MT-261225-[A-Z0-9]{8}$')),
       );
       for (final operation in [
+        SchoolOperation.savePreparation,
+        SchoolOperation.acknowledgeKitchen,
+        SchoolOperation.lockPreparation,
+        SchoolOperation.createServing,
+        SchoolOperation.correctServing,
+        SchoolOperation.uploadServingPhoto,
         SchoolOperation.createSample,
         SchoolOperation.addSampleImage,
         SchoolOperation.disposeSample,
@@ -297,6 +303,7 @@ void main() {
         expect(canExecute(operation, ['KITCHEN_STAFF']), isTrue);
         expect(canExecute(operation, ['PARENT']), isFalse);
         expect(canExecute(operation, ['ADMIN']), isFalse);
+        expect(canExecute(operation, ['ADMIN', 'KITCHEN_STAFF']), isFalse);
       }
     },
   );
@@ -359,6 +366,11 @@ void main() {
       final second = PhotoSyncController(store('kitchen'), school, () => true);
       addTearDown(second.dispose);
       await second.sync(retryNow: true);
+      await Future.wait([
+        second.sync(retryNow: true),
+        second.sync(retryNow: true),
+      ]);
+      expect(await store('kitchen').photos(), hasLength(1));
       expect(sent, hasLength(2));
       expect(sent.first, sent.last);
       expect(second.photos.single.sample?['code'], draft['code']);

@@ -36,12 +36,12 @@ it('finds a private sample by label and shows its actual supplier and disposal h
   const sample = {
     id, code: 'MT-261202-ABCDEFGH', dishName: 'Canh bí', quantity: 150, unit: 'g', location: 'Tủ 1',
     date: '2026-12-02', mealType: 'Lunch', className: 'A', takenAt: metadata.capturedAt,
-    receivedAt: metadata.receivedAt, disposedAt: metadata.receivedAt, disposalReason: 'Đã xử lý mẫu',
+    receivedAt: metadata.receivedAt, version: 2, disposedAt: metadata.receivedAt, disposedBy: 'Bếp A', disposalReason: 'Đã xử lý mẫu',
   }
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {configurable:true, value: function(this: HTMLDialogElement) {this.open = true}})
   Object.defineProperty(HTMLDialogElement.prototype, 'close', {configurable:true, value: function(this: HTMLDialogElement) {this.open = false}})
   const get = vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
-    if (url.endsWith('/' + id)) return {data: {sample, photos: [], sources: [{ingredient:'Bí', supplier:'HTX Đà Lạt', lotRef:'LOT-25'}]}}
+    if (url.endsWith('/' + id)) return {data: {sample, photos: [], sources: [{ingredient:'Bí', quantity:15, unit:'kg', supplier:'HTX Đà Lạt', deliveryRef:'PNK-09', lotRef:'LOT-25'}]}}
     return {data: (config?.params as {code?:string})?.code ? {items: [sample], total:1} : {items: [], total:0}}
   })
   mount(<FoodSamplesPage />)
@@ -49,7 +49,11 @@ it('finds a private sample by label and shows its actual supplier and disposal h
   fireEvent.change(screen.getByLabelText('Mã mẫu'), {target:{value:sample.code}})
   fireEvent.click(screen.getByText('Tra cứu'))
   fireEvent.click(await screen.findByText(sample.code))
-  await screen.findByText(/HTX Đà Lạt.*LOT-25/)
+  await screen.findByText(/HTX Đà Lạt.*PNK-09.*LOT-25/)
+  expect(screen.getByText('Canh bí · 150 g')).toBeTruthy()
+  expect(screen.getByText(/Bữa trưa · A · Bản phục vụ 2/)).toBeTruthy()
+  expect(screen.getByText(/Bếp A xác nhận hủy lúc/)).toBeTruthy()
+  expect(screen.queryByText(id)).toBeNull()
   expect(screen.getByText(/Đã xử lý mẫu/)).toBeTruthy()
   expect(get).toHaveBeenCalledWith('/kitchen/food-samples', expect.objectContaining({params:{code:sample.code,page:1}}))
 })

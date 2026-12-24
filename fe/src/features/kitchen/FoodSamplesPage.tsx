@@ -60,7 +60,7 @@ export default function FoodSamplesPage() {
             <option value="false">Đang lưu</option><option value="true">Đã hủy</option></select></label>
         </div>
         <div className="list-toolbar">
-          <button className="button primary" type="submit">Tra cứu</button>
+          <button className="button primary" type="submit" disabled={query.isFetching}>{query.isFetching ? 'Đang tải…' : 'Tra cứu'}</button>
           <button className="button secondary" type="reset">Xóa bộ lọc</button>
           <button className="button secondary" type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>Tải lại</button>
         </div>
@@ -99,6 +99,7 @@ function SampleDetail({id, onClose}: Readonly<{id: string; onClose: () => void}>
           {s.note && <p>{s.note}</p>}
           {s.disposedAt && <p>{s.disposedBy} xác nhận hủy lúc {schoolDateTime(s.disposedAt)} · {s.disposalReason}</p>}
         </article>
+        {!query.data?.photos.length && <p>Chưa có ảnh hộp mẫu.</p>}
         {query.data?.photos.map(photo => <article key={photo.id} className="entry">
           <strong>Chụp lúc {schoolDateTime(photo.capturedAt)}</strong>
           <SamplePhoto url={path + '/' + id + '/photos/' + photo.id + '/content'} />
