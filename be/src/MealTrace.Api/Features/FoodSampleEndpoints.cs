@@ -29,23 +29,26 @@ internal static class FoodSampleEndpoints
             Guid? servingVersionId, int? page, IFoodSampleRepository repo, CancellationToken ct) =>
             repo.Search(new(code, date, mealType, dish, classroom, disposed, servingVersionId, page ?? 1), ct));
         group.MapGet("/{id:guid}", async (Guid id, IFoodSampleRepository repo, CancellationToken ct) =>
-            await repo.Detail(id, ct) is { } result ? Results.Ok(result) : Results.NotFound());
+            await repo.Detail(id, ct) is { } result ? Results.Ok(result) : Results.NotFound())
+            .Produces<SampleDetail>().Produces(404);
         group.MapGet("/{id:guid}/photos/{photoId:guid}/content", async (Guid id, Guid photoId, FoodSampleService service, CancellationToken ct) =>
         {
             var image = await service.Content(id, photoId, ct);
             return Results.Bytes(image.Bytes, image.Type);
-        });
+        }).Produces<Stream>(StatusCodes.Status200OK, "image/jpeg", "image/png");
 
         var writes = group.MapGroup("").RequireAuthorization(p => p.RequireRole(RoleNames.KitchenStaff)
             .RequireAssertion(c => !c.User.IsInRole(RoleNames.Admin)));
-        writes.MapPost("", (HttpRequest request, FoodSampleService service, CancellationToken ct) => Upload(null, request, service, ct));
+        writes.MapPost("", (HttpRequest request, FoodSampleService service, CancellationToken ct) => Upload(null, request, service, ct))
+            .Produces<SampleUploadResult>(201).Produces<SampleUploadResult>(200);
         writes.MapPost("/{id:guid}/photos", (Guid id, HttpRequest request, FoodSampleService service, CancellationToken ct) =>
-            Upload(id, request, service, ct));
+            Upload(id, request, service, ct))
+            .Produces<SampleUploadResult>(201).Produces<SampleUploadResult>(200);
         writes.MapPost("/{id:guid}/disposal", async (Guid id, SampleDisposal input, FoodSampleService service, CancellationToken ct) =>
         {
             await service.DisposeSample(id, input, ct);
-            return Results.Ok(new { id });
-        });
+            return Results.Ok(new SampleDisposalResult(id));
+        }).Produces<SampleDisposalResult>();
     }
 
     private static async Task<IResult> Upload(Guid? id, HttpRequest request, FoodSampleService service, CancellationToken ct)
@@ -68,7 +71,7 @@ internal static class FoodSampleEndpoints
             using var stream = new MemoryStream();
             await file.CopyToAsync(stream, ct);
             var result = await service.Upload(id, input, stream.ToArray(), file.ContentType, ct);
-            return Results.Json(new { id = result.Id, photoId = input.ClientPhotoId }, statusCode: result.Created ? 201 : 200);
+            return Results.Json(new SampleUploadResult(result.Id, input.ClientPhotoId), statusCode: result.Created ? 201 : 200);
         }
         catch (JsonException) { return Results.BadRequest(); }
         catch (InvalidDataException) { return Results.BadRequest(); }

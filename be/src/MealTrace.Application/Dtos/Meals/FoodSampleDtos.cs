@@ -14,3 +14,6 @@ public record SampleUpload(Guid ClientPhotoId, DateTimeOffset CapturedAt, Guid C
     Guid ServedDishId = default, Guid ServingVersionId = default, DateTimeOffset TakenAt = default, decimal Quantity = 0,
     string? Unit = null, string? Location = null, string? Note = null, string? ContentType = null, string? Sha256 = null);
 public record SampleDisposal(string Reason);
+
+public record SampleUploadResult(Guid Id, Guid PhotoId);
+public record SampleDisposalResult(Guid Id);

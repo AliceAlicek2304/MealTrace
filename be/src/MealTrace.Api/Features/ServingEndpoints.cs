@@ -16,7 +16,7 @@ internal static class ServingEndpoints
         }).Produces<PreparationDetail>().Produces(StatusCodes.Status404NotFound);
 
         group.MapPost("/preparation", async (SavePreparationRequest request, IServingService service, CancellationToken ct) =>
-            Results.Ok(new { revision = await service.SavePreparationAsync(request, ct) }));
+            Results.Ok(new SavePreparationResult(await service.SavePreparationAsync(request, ct)))).Produces<SavePreparationResult>();
 
         group.MapGet("/preparation/ingredients", async (Guid recipeVersionId, IServingService service, CancellationToken ct) =>
             Results.Ok(await service.GetCookingTemplateAsync(recipeVersionId, ct))).Produces<List<CookingIngredient>>();

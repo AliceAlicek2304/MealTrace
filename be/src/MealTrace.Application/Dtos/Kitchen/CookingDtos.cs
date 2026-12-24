@@ -19,3 +19,5 @@ public record PreparationDetail(
 
 public record CookingIngredient(Guid IngredientId, string IngredientName, Guid NutrientVersionId,
     decimal QuantityPerPortion, string Unit, string WeightBasis);
+
+public record SavePreparationResult(int Revision);
