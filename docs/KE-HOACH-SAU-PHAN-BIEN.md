@@ -1,37 +1,42 @@
 # MealTrace · Kế hoạch sau phản biện
 
-Mốc kiểm tra ngày 24/12/2026. Đối chiếu mã nguồn trên Git, chưa xác nhận trạng thái triển khai của máy chủ hay dữ liệu dùng chung. Các vai trò dưới đây là đề xuất phối hợp theo nhóm demo.
+## 1. Phạm vi tích hợp WF-05
 
-## Tiến độ tích hợp ngày 24/12/2026
+Đối chiếu trên `main-fe` từ `4edf641` cùng các thay đổi Web và Mobile trong đợt này. Không sửa API, schema hay migration. Trước khi demo, kiểm tra môi trường đã có `Wf0304ServingAndPreparationLock`, `KitchenFoodSamples` và `CookingPreparations`. Dùng cùng máy chủ API hoặc cùng kho tệp khi cần xem ảnh giữa các máy. Chỉ dùng chung PostgreSQL chưa đủ để đọc ảnh lưu trên đĩa của máy khác.
 
-- Đã hợp nhất `origin/main` tại `381ea6c` vào `main-fe` local bằng merge commit `00a0239`, giữ thay đổi Android từ `60ca602`. Bảng bên dưới ghi lại mốc remote trước khi sửa.
-- Giáo viên mở Suất ăn và bếp mở chi tiết Tiếp nhận suất ăn để xem cùng thực đơn đã công bố. Bản chỉ mới duyệt chưa thay bản đã công bố. Khi duyệt thay đổi số suất, bếp phải đối chiếu lại bản mới. Web tải lại định kỳ khi đang mở chi tiết. Trên Android, dùng Tải lại hoặc mở lại màn hình.
-- API tiếp nhận mới kiểm tra ngày ăn theo giờ Việt Nam. Tiếp nhận và khóa chế biến là hai thao tác riêng. Khóa theo lớp hoặc cả bữa cần xác nhận. Khi còn phiếu chờ, có thể đợi duyệt hoặc xác nhận đóng phiếu trong phạm vi đã chọn. Phiếu đóng có trạng thái `EXPIRED`.
-- Android gửi số đã nấu và số thực phục vụ toàn bữa, giữ món đã nhập 0 suất và yêu cầu lý do chênh lệch. Khi điều chỉnh, ứng dụng gửi cả phiên bản phục vụ và thông tin bản chốt.
-- Đã chạy 83 kiểm thử backend theo phạm vi trên PostgreSQL riêng, 175 kiểm thử Web và 472 kiểm thử Flutter. Web build, Flutter analyze và build APK debug ARM64 đều đạt. Chưa chạy liên thông trên điện thoại thật hay DB chung. Trước khi thử, kiểm tra DB đích có migration `20261218160323_Wf0304ServingAndPreparationLock` từ main. Đợt sửa này không thêm migration.
+| Bước | Web | Android |
+|---|---|---|
+| Tiếp nhận → khóa chế biến | Bếp đối chiếu và khóa theo lớp hoặc tất cả lớp. Admin theo dõi. | Bếp lọc tuần, ngày, bữa và trạng thái. Bữa khác ngày chỉ đọc. |
+| Công thức dự kiến → chế biến | Trong chi tiết tiếp nhận, chọn lớp để xem nguồn, món thực tế, món dự kiến nếu tra được đúng phiên bản, và lý do đổi. | Bếp chọn món thay thế, ghi lượng thực dùng, chia phiếu, giải trình thiếu nguồn và lưu bản chế biến. |
+| Phục vụ | Xem tình trạng lớp và bản chế biến. | Bếp ghi số suất, gắn bản chế biến đã lưu. Khi sửa hồ sơ phải nêu lý do điều chỉnh. |
+| Ảnh và mẫu | Admin duyệt **ảnh bữa ăn**. Bếp và Admin tra cứu **Mẫu thức ăn**. | Bếp chụp ảnh, lưu mẫu, đồng bộ, thêm ảnh và xác nhận hủy. Ảnh hộp mẫu tách biệt với ảnh bữa ăn của phụ huynh. |
 
-## 1. Chọn phiên bản tích hợp
+Bảng so sánh nhánh ngày 24/12/2026 là dữ liệu lịch sử. Có thể xem bằng `git show 4edf641:docs/KE-HOACH-SAU-PHAN-BIEN.md`. Khi bàn giao, kiểm tra lại nhánh và SHA thực tế.
 
-| Nhánh trên origin | SHA | Tình trạng so với main | Việc cần làm |
-|---|---|---|---|
-| main | 381ea6c | Đã nhận PR #44 và #45 | Dùng làm mốc cho API và Web. Kiểm tra migration Wf0304ServingAndPreparationLock trên DB thử nghiệm trước khi chạy xuyên luồng. |
-| main-fe | 60ca602 | Thiếu 20 commit, có 1 commit Android riêng | Giữ thay đổi Android. Tích hợp trên nhánh thử, kiểm tra API mới và chạy lại toàn bộ test. |
-| feat/wf03-04-serving-contract và feat/wf03-04-web-fe | 9642351 và bdf06e2 | Đã nằm trong main | Dùng làm tài liệu đối chiếu cho Android. |
-| fix/wf06-inspector-trace | 4f53ffe | Thêm 1 commit Web | Kiểm tra truy nguồn bằng tài khoản thanh tra trước khi đưa vào bản tích hợp. |
-| feat/wf03-04-demo-seed | 609f015 | Thiếu 11 commit, có 6 commit riêng | Thử với PostgreSQL local cô lập theo README của nhánh. Không reset hay chạy seed này trên Supabase. |
-| dat và cuong | 2848dd7 và 535357b | Lần lượt có 6 và 2 commit riêng, nền cũ | So sánh từng thay đổi nếu cần, tránh đưa lại giao diện đã thay thế. |
-| nam, hung, Bao | d84666f, 6ea5960, 8eaffa9 | Không có commit riêng | Dùng main làm mốc. |
+### Đối chiếu trước khi đóng phiếu
+
+- Xác nhận lần đầu luôn gửi `confirmClosePendingAmendments=false`. Khi API báo còn phiếu chờ, dùng số phiếu trong phản hồi xung đột của đúng phạm vi. Tổng phiếu hiển thị trên phiên ăn là tổng cả bữa.
+- Với một lớp, đọc các trang yêu cầu của lớp đó. Với cả bữa, đọc tất cả lớp trong bản đối chiếu. So sánh định danh phiếu chờ trước và sau khi xác nhận, kể cả trường hợp số lượng giữ nguyên. Không đưa mã kỹ thuật lên giao diện.
+- Web tải lại bản đối chiếu định kỳ. Mobile kiểm tra lại mỗi 15 giây khi mở cảnh báo đóng phiếu. Cả hai kiểm tra lại trước khi gửi. Nếu bản chốt, trạng thái tiếp nhận, phạm vi lớp, trạng thái khóa, số phiếu toàn bữa hoặc tập phiếu đang kiểm tra thay đổi, yêu cầu đối chiếu lại. Thay đổi tổng ở lớp khác cũng có thể yêu cầu kiểm tra lại. Khi mạng lỗi hoặc đọc thiếu trang, không gửi lệnh đóng.
+- **Còn giới hạn ở API.** `snapshotToken` kiểm tra bản chốt. API chưa ràng buộc lần đồng ý với đúng tập phiếu. Phiếu có thể thay đổi sau lần đọc cuối và trước lúc BE ghi. Đề xuất nhóm BE cấp mã xác nhận gắn với phiên, lớp hoặc toàn bữa và tập phiếu chờ, kiểm tra trong cùng giao dịch khóa. Chờ thống nhất contract.
+
+### Khi hai thiết bị cùng thao tác
+
+1. Mở cùng lớp, ngày và bữa ở hai máy Bếp. Máy A lưu bản chế biến. Máy B thử lưu bản cũ. Với `STALE_PREPARATION`, kiểm tra máy B bị chặn lưu, chọn **Tải lại dữ liệu → Giữ thay đổi** và đối chiếu bản nháp.
+2. Ngắt mạng trước khi tải lại. Bản nháp phải còn nếu đọc thất bại. Bật mạng, chọn **Bỏ thay đổi và tải lại**. Kiểm tra lại số suất, phiên bản, thực đơn và nguồn vừa lưu. Không tự gửi lại bản cũ.
+3. Dùng phiên khác đủ điều kiện điều chỉnh để tạo bản chốt mới. Với `STALE_SETTLEMENT` hoặc `KITCHEN_ACK_REQUIRED`, tải lại và tiếp nhận bản mới nếu cần. Khi đang ghi phục vụ, quay về bản chế biến để kiểm tra. Khi đang điều chỉnh, trở về hồ sơ mới nhất. Mở lại biểu mẫu sau khi đối chiếu.
+4. Thử cảnh báo 2 phiếu ở cả hai phạm vi. Cho giáo viên gửi thêm phiếu trước khi Bếp bấm đóng, rồi thử thay một phiếu bằng phiếu mới nhưng giữ tổng 2. Đối chiếu lại danh sách và lịch sử, kiểm tra không phiếu nào hết hạn do lần đồng ý cũ. Với trường hợp hợp lệ, bấm liên tiếp và kiểm tra chỉ tạo một khóa.
 
 ## 2. Thứ tự xử lý
 
 | Ưu tiên | Phạm vi | Việc cụ thể và tiêu chí hoàn thành |
 |---|---|---|
-| 1 · Đã sửa local | Cường · Android · Tiếp nhận suất | Mở lịch thứ Hai đến Chủ nhật, lọc ngày, bữa và trạng thái. Ngày khác chỉ đọc. Bữa chưa chốt chưa được xác nhận. Thử lại trên điện thoại với bếp và quản trị viên. |
-| 1 · Đã đồng bộ local | Nam và Cường · WF-03/04/05 | Phân biệt xác nhận số suất, khóa chế biến và ghi nhận phục vụ. Đối chiếu `ServingDtos.cs` với `serving_editor.dart`, `kitchen_serving_page.dart`. Gửi `cookedPortions`, `mealServedPortions` khi tạo và sửa. Kiểm tra chênh lệch, phục vụ 0 suất, yêu cầu còn chờ, trạng thái EXPIRED và bản chốt mới. |
-| 1 · Đã áp dụng local | Nam và Cường · Web, API | Kiểm tra ngày Việt Nam trong `KitchenSettlementService.AcknowledgeSettlementAsync` và Web. Kiểm thử hôm qua, hôm nay, ngày mai, qua 0 giờ và gửi lại bản đã xác nhận. Giữ quyền xem lịch sử. |
-| 1 · Đã sửa local, chờ thử liên thông | Hùng, Nam, Đạt · WF-02/03/04 | Phân biệt duyệt và công bố thực đơn với chốt số suất. Theo dõi cùng một ngày, lớp, bữa từ lúc duyệt tới lúc bếp và giáo viên mở lại. Khi điều chỉnh được duyệt, cả hai phải thấy số mới và bếp biết cần xác nhận lại. |
+| 1 · Đã triển khai | Cường · Android · Tiếp nhận suất | Mở lịch thứ Hai đến Chủ nhật, lọc ngày, bữa và trạng thái. Ngày khác chỉ đọc. Bữa chưa chốt chưa được xác nhận. Thử lại trên điện thoại với bếp và quản trị viên. |
+| 1 · Đã đồng bộ | Nam và Cường · WF-03/04/05 | Phân biệt xác nhận số suất, khóa chế biến và ghi nhận phục vụ. Đối chiếu `ServingDtos.cs` với `serving_editor.dart`, `kitchen_serving_page.dart`. Gửi `cookedPortions`, `mealServedPortions` khi tạo và sửa. Kiểm tra chênh lệch, phục vụ 0 suất, yêu cầu còn chờ, trạng thái EXPIRED và bản chốt mới. |
+| 1 · Đã triển khai | Nam và Cường · Web, API | Kiểm tra ngày Việt Nam trong `KitchenSettlementService.AcknowledgeSettlementAsync` và Web. Kiểm thử hôm qua, hôm nay, ngày mai, qua 0 giờ và gửi lại bản đã xác nhận. Giữ quyền xem lịch sử. |
+| 1 · Đã triển khai, chờ thử liên thông | Hùng, Nam, Đạt · WF-02/03/04 | Phân biệt duyệt và công bố thực đơn với chốt số suất. Theo dõi cùng một ngày, lớp, bữa từ lúc duyệt tới lúc bếp và giáo viên mở lại. Khi điều chỉnh được duyệt, cả hai phải thấy số mới và bếp biết cần xác nhận lại. |
 | 1 · Hai giai đoạn | Hùng và Cường · WF-02/05 | Công thức mẫu chứa định lượng và phiên bản dinh dưỡng. Khi nấu, chọn phiếu nguồn theo nguyên liệu, nhà cung cấp, lô và lượng dùng thực tế. Android đã có `serving_ingredient_editor.dart`. Thử thay lô, chia hai nguồn và thiếu nguồn. Kiểm tra lịch sử và truy xuất giữ đúng nguồn đã dùng. |
-| 1 · Lưu mẫu | Hùng và Cường · WF-05 | Chưa thấy chức năng lưu mẫu thức ăn riêng trong phần đã rà. Chốt với nhóm thông tin cần lưu, người thực hiện, mốc lấy và hủy mẫu, quan hệ với món và phiên ăn. Sau đó mới thiết kế dữ liệu, API, giao diện và kiểm thử. Tách việc lưu mẫu khỏi ảnh minh chứng. |
+| 1 · Lưu mẫu | Hùng và Cường · WF-05 | Đã có mã hộp, ảnh riêng, vị trí bảo quản, lịch sử hủy và truy nguồn. Cần chạy trên máy thật khi mất mạng, khởi động lại và đối chiếu Web. |
 | 1 · Báo cáo | Bảo · WF-06 | Tái hiện từng lỗi trên cùng bộ dữ liệu. So sánh số chốt, số nấu, số thực phục vụ và tổng theo món. Chạy nháp → duyệt → truy nguồn → PDF/CSV → tính lại. Thử quyền thanh tra, nguyên liệu thiếu lịch sử và tên nhà cung cấp. Bản duyệt cũ phải giữ nguyên. |
 | 2 · Hồ sơ trẻ | Đạt · WF-01 | Đã có liên kết phụ huynh và quan hệ GUARDIAN trong `ParentLinkService.cs`. Xác định người bảo trợ có thể chưa có tài khoản hay không, thông tin bắt buộc và người được xem. Thử tạo trẻ, liên kết, duyệt, thu hồi và kiểm tra quyền sau thu hồi. |
 | 2 · UI/UX | Đạt và Cường · Web, Android | Thống nhất nhãn bữa, trạng thái, ngày giờ Việt Nam và lý do không thể thao tác. Kiểm tra màn hẹp, dữ liệu rỗng, mạng lỗi và chuyển vai trò. |
@@ -41,8 +46,36 @@ Mốc kiểm tra ngày 24/12/2026. Đối chiếu mã nguồn trên Git, chưa x
 1. Chuẩn bị một lớp, trẻ có phụ huynh đã liên kết, tài khoản từng vai trò, lịch cùng tuần và một tháng có đủ lịch sử để xuất báo cáo. Ghi lại SHA, môi trường, ngày ăn và dữ liệu đầu vào.
 2. Hùng tạo công thức mẫu, duyệt và công bố thực đơn. Kiểm tra giáo viên và bếp nhìn thấy đúng bữa.
 3. Nam cho phụ huynh báo vắng, giáo viên đối chiếu điểm danh, chốt suất và xin điều chỉnh. Ví dụ dùng bản gốc 28 suất. Cho bếp tiếp nhận 28 trước khi quản trị viên duyệt lên 30. Giáo viên mở lại lịch sử điều chỉnh và kiểm tra bản 2 cùng trạng thái chờ bếp tiếp nhận lại. Nếu phiên đã khóa chế biến thì đối chiếu phản hồi từ chối theo quy tắc.
-4. Cường mở tuần, lọc đúng ngày, cho xem một ngày khác chỉ đọc. Mở bữa hôm nay, kiểm tra 28 → 30, đánh dấu đã đối chiếu và xác nhận. Kiểm tra lịch sử sau khi mở lại. Bấm Bắt đầu chế biến lớp này, thử Đợi duyệt nếu có phiếu đang chờ rồi kiểm tra phiếu vẫn còn. Khi chốt nấu, chọn Khóa chế biến và xác nhận riêng nếu cần đóng phiếu. Thử nấu 30, phục vụ 29, ghi lý do và chọn nguồn nguyên liệu. Mở lại hồ sơ để đối chiếu. Chụp ảnh ngoại tuyến, kết nối lại, duyệt ảnh và kiểm tra phía phụ huynh.
+4. Cường mở lịch tuần, kiểm tra một ngày chỉ đọc rồi tiếp nhận bữa hôm nay. Dùng lớp riêng đã chốt 20 suất cho bảng kiểm WF-05 dưới đây. Chi tiết trong [luồng chế biến](WF05-CHE-BIEN-VA-NGUON-THUC-DUNG.md) và [lưu mẫu](WF05-KE-HOACH-LUU-MAU-THUC-AN.md).
 5. Bảo chạy báo cáo trên tháng đã chuẩn bị. Lưu kết quả thực tế và bằng chứng. Nếu tháng báo cáo khác ngày demo, nêu rõ hai bộ dữ liệu.
+
+### Bảng kiểm sau phản biện
+
+| Tình huống | Kết quả cần đối chiếu | Bằng chứng tự động và phần còn lại |
+|---|---|---|
+| Công thức A, nấu B | Ghi lý do đổi. Dùng công thức B để gợi ý nguyên liệu. Mở lại vẫn đúng A và B. | Flutter kiểm tra dữ liệu lưu, mở lại và gửi phục vụ. Web kiểm tra tên theo phiên bản thực đơn cũ. |
+| Thực dùng 30 kg | Hai phiếu 15 kg và 10 kg. Chặn lưu nếu chưa giải trình 5 kg thiếu. | Widget kiểm tra 30.000, 15.000, 10.000 và 5.000 g cùng lý do. |
+| Chốt 20, nấu 20 | Thử 19, 0 và 21 trên ba phiên tương đương. Cả ba cần lý do, riêng bữa 0 thì mọi món đều 0. | Flutter kiểm tra chặn và nội dung gửi. Dùng bản điều chỉnh nếu thử liên tiếp trên cùng hồ sơ. |
+| Lưu mẫu ngoại tuyến | Mở món khi có mạng, tắt mạng, tạo mẫu, chụp và lưu. Thoát hẳn, mở lại, bật mạng và đồng bộ hai lần. | Test kho tệp và hàng đợi kiểm tra mã gửi lại, test API kiểm tra gửi trùng. Chưa thử camera hoặc đóng tiến trình Android thật. |
+| Tra cứu và quyền | Tìm mã hộp trên Web, đối chiếu món, lớp, phiếu, lô, nhà cung cấp. Hủy trên Mobile rồi kiểm tra người hủy, thời điểm, lý do. | Web dùng dữ liệu mô phỏng. API kiểm tra vòng đời mẫu và quyền. Admin chỉ đọc nghiệp vụ bếp, vẫn có quyền duyệt ảnh bữa ăn riêng. |
+| Hai máy và màn hình nhỏ | So sánh bản mới, tránh gửi lặp, giữ nội dung khi mất mạng. | Hai phiên Bếp mô phỏng. Kiểm tra Chrome với dữ liệu mẫu ở 320, 390 và 1024 px. Cần chạy lại trên hai thiết bị thật. |
+
+**Kết quả trên bản làm việc từ `4edf641`**
+
+| Phạm vi | Kết quả |
+|---|---|
+| Web | Build thành công. 183/183 test đạt với `npm test -- --maxWorkers=4`. Các ca giao diện WF-05 dùng phản hồi API mô phỏng, kể cả khi kiểm tra bố cục trên Chrome. |
+| Android / Flutter | `flutter analyze --no-pub` sạch. 499/499 test đạt với `flutter test --no-pub`. Mô phỏng hai phiên Bếp bằng repository giả hoặc `MockClient`. |
+| Ảnh lưu mẫu | Ghi và đọc tệp thật bằng `FileServingDeviceStore` trong thư mục tạm. Tạo lại bộ điều khiển và gửi lại cùng mã sau lỗi mạng mô phỏng. Chưa kiểm tra việc đóng tiến trình Android giữa chừng. |
+| API liên quan WF-05 | 90/90 test đạt khi bật PostgreSQL 18 cô lập cho các ca cần PostgreSQL. |
+| Thiết bị thật | Chưa kết nối thiết bị qua ADB. Chưa xác nhận thao tác đồng thời trên hai máy hay chụp mẫu bằng camera khi mất mạng. |
+
+**Đối chiếu mã kiểm thử**
+
+- Web dùng `KitchenSettlementsPage.test.tsx` và `photoEvidence.test.tsx` trong `fe/src/features/kitchen`.
+- Flutter dùng `kitchen_settlements_test.dart`, `wf05_conflict_test.dart` và `serving_evidence_test.dart` trong `mobile/test`.
+- Nhóm API chạy trên SQLite và PostgreSQL 18 cô lập, gồm `Wf0304ContractIntegrationTests`, `ServingIntegrationTests`, `PhotoEvidenceTests` và các test liên quan. Không chạy trên dữ liệu dùng chung.
+- Trước khi nghiệm thu, ghi lại SHA, máy, tài khoản theo vai trò, phiên ăn, mã mẫu và ảnh màn hình thực tế. Chưa đánh dấu đạt kiểm thử liên thông trên thiết bị thật.
 
 ## 4. Tài liệu và kiểm thử song song
 
