@@ -13,6 +13,9 @@ public sealed class ServingVersion
     public DateTimeOffset RecordedAt { get; set; } = DateTimeOffset.UtcNow;
     public required string ResponsibleStaffId { get; set; }
     public string? CorrectionReason { get; set; }
+    public int? CookedPortions { get; set; }
+    public int? MealServedPortions { get; set; }
+    public string? VarianceReason { get; set; }
     public Guid? ClientRequestId { get; set; }
     public string? RequestPayloadHash { get; set; }
     public List<ServedDish> Dishes { get; set; } = [];

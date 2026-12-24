@@ -45,6 +45,7 @@ public interface IWorkflowRepository
     Task<bool> MealSessionExistsAsync(CreateMealDay input, string? mealType);
     Task<int> CountMealDaysAsync(DateOnly? date);
     Task<List<WorkflowMealDaySummary>> ListMealDaysAsync(DateOnly? date, int number);
+    Task<List<MealDay>> ListMealDaysInRangeAsync(DateOnly fromDate, DateOnly toDate, string? schoolYear, CancellationToken ct = default);
     Task<MealDay?> FindMealDayAsync(Guid id, CancellationToken ct);
     Task<Guid[]> ListAssignedClassIdsAsync(CancellationToken ct, Guid userId);
     Task<bool> HasSettlementAsync(Guid id, CancellationToken ct);

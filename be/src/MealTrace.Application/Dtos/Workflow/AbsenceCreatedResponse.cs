@@ -9,4 +9,5 @@ public sealed record AbsenceCreatedResponse
     public DateOnly ToDate { get; init; }
     public required string Reason { get; init; }
     public DateTimeOffset ReportedAt { get; init; }
+    public IReadOnlyList<AffectedAbsenceSessionDto> AffectedSessions { get; init; } = [];
 }

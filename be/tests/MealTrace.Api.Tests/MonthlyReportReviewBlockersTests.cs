@@ -37,6 +37,7 @@ public sealed class MonthlyReportReviewBlockersTests
     {
         private readonly Dictionary<Guid, Serving> _servings = new();
         public ServingSettlementValidationStatus Status { get; set; } = status;
+        public bool IsLatestForClass { get; set; } = true;
         public List<(Guid SettlementId, string SnapshotToken)> ValidatedCalls { get; } = [];
 
         public Task<ServingVersion?> FindVersionByClientRequestIdAsync(Guid clientRequestId, CancellationToken ct = default) => Task.FromResult<ServingVersion?>(null);
@@ -47,6 +48,7 @@ public sealed class MonthlyReportReviewBlockersTests
         public Task<Serving?> FindServingByClassAndMealDayAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) =>
             Task.FromResult(_servings.Values.FirstOrDefault(s => s.MealDayId == mealDayId && s.ClassId == classId));
         public Task<bool> MealDayIsActiveAndMatchesClassAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> IsLatestSettlementForClassAsync(Guid settlementId, Guid mealDayId, Guid classId, CancellationToken ct = default) => Task.FromResult(IsLatestForClass);
         public Task<ServingSettlementValidationStatus> ValidateSettlementAsync(Guid settlementId, Guid mealDayId, Guid classId, string snapshotToken, CancellationToken ct = default)
         {
             ValidatedCalls.Add((settlementId, snapshotToken));
@@ -58,15 +60,32 @@ public sealed class MonthlyReportReviewBlockersTests
             Task.FromResult(ServingMenuValidationStatus.Valid);
         public Task<ServingSourceValidationStatus> ValidateSourceAllocationsAsync(Guid mealDayId, (Guid IngredientId, Guid SourceEntryVersionId, string Unit)[] allocations, CancellationToken ct = default) =>
             Task.FromResult(ServingSourceValidationStatus.Valid);
+        public Task<MealDay?> LockMealDayAsync(Guid mealDayId, CancellationToken ct = default) =>
+            Task.FromResult<MealDay?>(new MealDay { Id = mealDayId, MealType = "Lunch" });
+        public Task<int?> FindSettlementCountAsync(Guid settlementId, CancellationToken ct = default) =>
+            Task.FromResult<int?>(null);
+        public Task<List<PortionAmendment>> ListPendingAmendmentsForUpdateAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) =>
+            Task.FromResult(new List<PortionAmendment>());
+        public Task<string> GetActorNameAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult("Nhân viên bếp");
+        public void AddAmendmentResolutions(IEnumerable<PortionAmendmentResolution> resolutions) { }
         public void AddServing(Serving serving) => _servings[serving.Id] = serving;
         public void AddServingVersion(ServingVersion version) => _servings[version.ServingId].Versions.Add(version);
+    }
+
+    private sealed class NoOpDataTransaction : IDataTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class NoOpUnitOfWork : IUnitOfWork
     {
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
-        public Task<IDataTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolation, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IDataTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDataTransaction>(new NoOpDataTransaction());
+        public Task<IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolation, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDataTransaction>(new NoOpDataTransaction());
     }
 
     private static List<ServedDishInput> SampleDishes() =>
@@ -97,10 +116,10 @@ public sealed class MonthlyReportReviewBlockersTests
         var st1 = Id(201);
         var st2 = Id(202);
         var created = await service.RecordServingAsync(new CreateServingRequest(
-            Guid.NewGuid(), Id(10), Id(1), Id(40), st1, "token-v1", SampleDishes()));
+            Guid.NewGuid(), Id(10), Id(1), Id(40), st1, "token-v1", SampleDishes(), CookedPortions: 10, MealServedPortions: 10));
 
         var v2 = await service.AddServingVersionAsync(created.Id, new CreateServingVersionRequest(
-            1, "Repin after portion amendment", SampleDishes(), st2, "token-v2"));
+            1, "Repin after portion amendment", SampleDishes(), st2, "token-v2", CookedPortions: 10, MealServedPortions: 10));
 
         Assert.Equal(2, v2.Version);
         Assert.Equal(created.VersionId, v2.PriorVersionId);
@@ -120,16 +139,45 @@ public sealed class MonthlyReportReviewBlockersTests
         var repo = new StubServingRepository(ServingSettlementValidationStatus.Valid);
         var service = new ServingService(repo, new NoOpUnitOfWork(), new KitchenTestActor(), TimeProvider.System);
         var created = await service.RecordServingAsync(new CreateServingRequest(
-            Guid.NewGuid(), Id(10), Id(1), Id(40), Id(201), "token-v1", SampleDishes()));
+            Guid.NewGuid(), Id(10), Id(1), Id(40), Id(201), "token-v1", SampleDishes(), CookedPortions: 10, MealServedPortions: 10));
 
         var partialEx = await Assert.ThrowsAsync<KitchenException>(() => service.AddServingVersionAsync(
-            created.Id, new CreateServingVersionRequest(1, "Missing token", SampleDishes(), Id(202), null)));
+            created.Id, new CreateServingVersionRequest(1, "Missing token", SampleDishes(), Id(202), null, CookedPortions: 10, MealServedPortions: 10)));
         Assert.Equal(400, partialEx.Status);
         Assert.Equal("INVALID_SETTLEMENT_SNAPSHOT", partialEx.Code);
 
         repo.Status = ServingSettlementValidationStatus.Stale;
         var staleEx = await Assert.ThrowsAsync<KitchenException>(() => service.AddServingVersionAsync(
-            created.Id, new CreateServingVersionRequest(1, "Stale settlement", SampleDishes(), Id(202), "old-token")));
+            created.Id, new CreateServingVersionRequest(1, "Stale settlement", SampleDishes(), Id(202), "old-token", CookedPortions: 10, MealServedPortions: 10)));
+        Assert.Equal(409, staleEx.Status);
+        Assert.Equal("STALE_SETTLEMENT", staleEx.Code);
+    }
+
+    [Fact]
+    public async Task AddServingVersion_SameSettlementWhenClassSettlementCurrent_PreservesExistingPinWithoutRevalidating()
+    {
+        var repo = new StubServingRepository(ServingSettlementValidationStatus.Valid);
+        var service = new ServingService(repo, new NoOpUnitOfWork(), new KitchenTestActor(), TimeProvider.System);
+        var st1 = Id(201);
+        var created = await service.RecordServingAsync(new CreateServingRequest(
+            Guid.NewGuid(), Id(10), Id(1), Id(40), st1, "token-v1", SampleDishes(), CookedPortions: 10, MealServedPortions: 10));
+
+        repo.Status = ServingSettlementValidationStatus.Unacknowledged;
+        repo.ValidatedCalls.Clear();
+        var v2 = await service.AddServingVersionAsync(created.Id, new CreateServingVersionRequest(
+            1, "Edit v2 while another class bumped meal day token", SampleDishes(), st1, "token-v2-unacked", CookedPortions: 10, MealServedPortions: 10));
+
+        Assert.Equal(2, v2.Version);
+        Assert.Empty(repo.ValidatedCalls);
+        var serving = (await repo.FindServingWithVersionAsync(created.Id))!;
+        var persistedV2 = serving.Versions.Single(x => x.Version == 2);
+        Assert.Equal(st1, persistedV2.SettlementId);
+        Assert.Equal("token-v1", persistedV2.SnapshotToken);
+
+        repo.IsLatestForClass = false;
+        repo.Status = ServingSettlementValidationStatus.Stale;
+        var staleEx = await Assert.ThrowsAsync<KitchenException>(() => service.AddServingVersionAsync(
+            created.Id, new CreateServingVersionRequest(2, "Class settlement superseded", SampleDishes(), st1, "token-v1", CookedPortions: 10, MealServedPortions: 10)));
         Assert.Equal(409, staleEx.Status);
         Assert.Equal("STALE_SETTLEMENT", staleEx.Code);
     }
@@ -970,5 +1018,239 @@ public sealed class MonthlyReportReviewBlockersTests
             Assert.Contains(admin2Id.ToString(), approvalRow.CanonicalPayloadJson);
             Assert.DoesNotContain("\"ApprovedByUserId\":\"admin\"", approvalRow.CanonicalPayloadJson);
         }
+    }
+
+    private static async Task<(
+        Guid AdminId,
+        Guid ClassId,
+        ReportDraftRequest Scope,
+        string ScopeJson,
+        string ScopeHash,
+        MonthlyReportPayload LivePayload,
+        object PreMigrationPayload,
+        string HistoricalPayloadJson,
+        string HistoricalPayloadHash,
+        string HistoricalInputsHash)> SeedPreMigrationReportContextAsync(AuthTestFactory factory, DateOnly dayDate)
+    {
+        var seeded = await factory.SeedUsersAsync();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var adminId = (await users.FindByEmailAsync(seeded.AdminEmail))!.Id;
+
+        var day = new MealDay { Id = Id(610), Date = dayDate, MealType = "Lunch", SchoolYear = "2026-2027" };
+        var menu = new Menu { Id = Id(611), MealDayId = day.Id };
+        var mv = new MenuVersion { Id = Id(612), MenuId = menu.Id, Version = 1 };
+        var recipe = new Recipe { Id = Id(613), Name = "Cháo thịt" };
+        var rv = new RecipeVersion { Id = Id(614), RecipeId = recipe.Id, Version = 1 };
+        var ing = new Ingredient { Id = Id(615), Name = "Gạo tẻ", Unit = "g" };
+        var nut = new IngredientVersion
+        {
+            Id = Id(616), IngredientId = ing.Id, Version = 1,
+            EnergyKcalPer100G = 100, ProteinGPer100G = 10, FatGPer100G = 5, CarbGPer100G = 20, EdibleFraction = 1,
+            EffectiveFrom = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero),
+            RecordedAt = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero)
+        };
+        var sup = new Supplier { Id = Id(617) };
+        var sr = new SupplierRevision
+        {
+            Id = Id(618), SupplierId = sup.Id, Version = 1, Name = "NCC Gạo Sạch",
+            RecordedAt = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero)
+        };
+        var se = new IngredientSourceEntry { Id = Id(619), IngredientId = ing.Id };
+        var sev = new IngredientSourceEntryVersion
+        {
+            Id = Id(620), SourceEntryId = se.Id, Version = 1, SupplierRevisionId = sr.Id,
+            ReferenceDate = dayDate, Quantity = 100, Unit = "g", LotRef = "LOT-PREMIG",
+            RecordedAt = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.FromHours(7))
+        };
+        var st = new PortionSettlement
+        {
+            Id = Id(621), MealDayId = day.Id, ClassId = seeded.ClassId, Version = 1, Count = 10,
+            SettledBy = adminId.ToString(), SettledAt = new DateTimeOffset(2026, 12, 1, 7, 0, 0, TimeSpan.FromHours(7))
+        };
+        var serving = new Serving { Id = Id(622), MealDayId = day.Id, ClassId = seeded.ClassId };
+        var sv = new ServingVersion
+        {
+            Id = Id(623), ServingId = serving.Id, Version = 1, MenuVersionId = mv.Id,
+            SettlementId = st.Id, SnapshotToken = "tok-pre", ResponsibleStaffId = "staff-pre",
+            RecordedAt = new DateTimeOffset(2026, 12, 1, 11, 0, 0, TimeSpan.FromHours(7))
+        };
+        var dish = new ServedDish
+        {
+            Id = Id(624), ServingVersionId = sv.Id, PlannedRecipeVersionId = rv.Id,
+            ActualRecipeVersionId = rv.Id, ServedPortions = 10
+        };
+        var use = new IngredientUse
+        {
+            Id = Id(625), ServedDishId = dish.Id, IngredientId = ing.Id,
+            NutrientVersionId = nut.Id, Quantity = 100, Unit = "g", WeightBasis = "gross"
+        };
+        var alloc = new SourceAllocation
+        {
+            Id = Id(626), IngredientUseId = use.Id, SourceEntryVersionId = sev.Id, Quantity = 100, Unit = "g"
+        };
+        db.AddRange(day, menu, mv, recipe, rv, ing, nut, sup, sr, se, sev, st, serving, sv, dish, use, alloc);
+        await db.SaveChangesAsync();
+
+        var reader = scope.ServiceProvider.GetRequiredService<IReportDraftReadRepository>();
+        var reportScope = new ReportDraftRequest(dayDate, dayDate, [seeded.ClassId], ["Lunch"]);
+        var scopeJson = MonthlyReportCalculator.CanonicalJson(reportScope);
+        var scopeHash = MonthlyReportCalculator.Hash(scopeJson);
+        var livePayload = MonthlyReportCalculator.Calculate(reportScope, await reader.ReadAsync(reportScope, CancellationToken.None));
+
+        var preMigrationProjection = ReportDraftPreviewTests.ToPreMigrationProjectionSnapshot(livePayload.Projection);
+        var preMigrationProjectionJson = MonthlyReportCalculator.CanonicalJson(preMigrationProjection);
+        var historicalInputsHash = MonthlyReportCalculator.Hash(preMigrationProjectionJson);
+        var preMigrationPayload = new
+        {
+            livePayload.AlgorithmVersion,
+            Projection = preMigrationProjection,
+            livePayload.Totals,
+            livePayload.CompletenessStatus,
+            livePayload.Issues
+        };
+        var historicalPayloadJson = MonthlyReportCalculator.CanonicalJson(preMigrationPayload);
+        var historicalPayloadHash = MonthlyReportCalculator.Hash(historicalPayloadJson);
+
+        Assert.DoesNotContain("\"CookedPortions\"", historicalPayloadJson);
+        Assert.DoesNotContain("\"MealServedPortions\"", historicalPayloadJson);
+        Assert.DoesNotContain("\"VarianceReason\"", historicalPayloadJson);
+        Assert.DoesNotContain("\"DishCookedPortions\"", historicalPayloadJson);
+
+        return (adminId, seeded.ClassId, reportScope, scopeJson, scopeHash, livePayload,
+            preMigrationPayload, historicalPayloadJson, historicalPayloadHash, historicalInputsHash);
+    }
+
+    [Fact]
+    public async Task PreMigrationDraft_ApproveAsync_SucceedsWithoutStaleInputsAndPreservesInputsHash()
+    {
+        using var factory = new AuthTestFactory();
+        var ctx = await SeedPreMigrationReportContextAsync(factory, new DateOnly(2026, 12, 1));
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+        var repository = scope.ServiceProvider.GetRequiredService<IMonthlyReportRepository>();
+
+        var draftReport = new MonthlyReport
+        {
+            Id = Id(630),
+            ScopeJson = ctx.ScopeJson,
+            ScopeHash = ctx.ScopeHash,
+            State = "DRAFT",
+            CurrentVersion = 1,
+            CreatedByUserId = ctx.AdminId.ToString()
+        };
+        var draftVersion = new MonthlyReportDraftVersion
+        {
+            Id = Id(631),
+            MonthlyReportId = draftReport.Id,
+            Version = 1,
+            CanonicalPayloadJson = ctx.HistoricalPayloadJson,
+            PayloadHash = ctx.HistoricalPayloadHash,
+            InputsHash = ctx.HistoricalInputsHash,
+            NutritionStatus = ctx.LivePayload.Projection.NutritionStatus,
+            CompletenessStatus = ctx.LivePayload.CompletenessStatus,
+            CreatedByUserId = ctx.AdminId.ToString()
+        };
+        db.MonthlyReports.Add(draftReport);
+        db.MonthlyReportDraftVersions.Add(draftVersion);
+        await db.SaveChangesAsync();
+
+        var approved = await repository.ApproveAsync(
+            draftReport.Id,
+            new MonthlyReportApproveRequest(1, ctx.HistoricalInputsHash, "Duyệt nháp tiền migration"),
+            ctx.AdminId.ToString(),
+            CancellationToken.None);
+
+        Assert.Equal("APPROVED", approved.State);
+        Assert.Equal(ctx.HistoricalInputsHash, approved.Document.InputsHash);
+    }
+
+    [Fact]
+    public async Task PreMigrationApprovedReport_ReadApprovedAndRecompute_PreserveApprovedHashWithZeroSpuriousDiffs()
+    {
+        using var factory = new AuthTestFactory();
+        var ctx = await SeedPreMigrationReportContextAsync(factory, new DateOnly(2026, 12, 1));
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+        var repository = scope.ServiceProvider.GetRequiredService<IMonthlyReportRepository>();
+
+        var historicalReport = new MonthlyReport
+        {
+            Id = Id(640),
+            ScopeJson = ctx.ScopeJson,
+            ScopeHash = ctx.ScopeHash,
+            State = "APPROVED",
+            CurrentVersion = 1,
+            CreatedByUserId = ctx.AdminId.ToString()
+        };
+        var historicalDraftVersion = new MonthlyReportDraftVersion
+        {
+            Id = Id(641),
+            MonthlyReportId = historicalReport.Id,
+            Version = 1,
+            CanonicalPayloadJson = ctx.HistoricalPayloadJson,
+            PayloadHash = ctx.HistoricalPayloadHash,
+            InputsHash = ctx.HistoricalInputsHash,
+            NutritionStatus = ctx.LivePayload.Projection.NutritionStatus,
+            CompletenessStatus = ctx.LivePayload.CompletenessStatus,
+            CreatedByUserId = ctx.AdminId.ToString()
+        };
+        var approvedAt = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.FromHours(7));
+        const string rounding = "monthly-sum-away-from-zero-v1";
+        var historicalApprovalDoc = new
+        {
+            ReportId = historicalReport.Id,
+            DraftVersionId = historicalDraftVersion.Id,
+            Version = 1,
+            InputsHash = ctx.HistoricalInputsHash,
+            ctx.LivePayload.AlgorithmVersion,
+            RoundingVersion = rounding,
+            ApprovedByUserId = ctx.AdminId.ToString(),
+            ApprovedAt = approvedAt,
+            Reason = "Đã duyệt trước migration",
+            Payload = ctx.PreMigrationPayload
+        };
+        var historicalApprovalJson = MonthlyReportCalculator.CanonicalJson(historicalApprovalDoc);
+        var historicalApprovedHash = MonthlyReportCalculator.Hash(historicalApprovalJson);
+        db.MonthlyReports.Add(historicalReport);
+        db.MonthlyReportDraftVersions.Add(historicalDraftVersion);
+        db.MonthlyReportApprovals.Add(new MonthlyReportApproval
+        {
+            Id = Id(642),
+            MonthlyReportId = historicalReport.Id,
+            DraftVersionId = historicalDraftVersion.Id,
+            DraftVersion = 1,
+            InputsHash = ctx.HistoricalInputsHash,
+            AlgorithmVersion = ctx.LivePayload.AlgorithmVersion,
+            RoundingVersion = rounding,
+            CanonicalPayloadJson = historicalApprovalJson,
+            ApprovedHash = historicalApprovedHash,
+            ApprovedByUserId = ctx.AdminId.ToString(),
+            ApprovedAt = approvedAt,
+            Reason = "Đã duyệt trước migration"
+        });
+        await db.SaveChangesAsync();
+
+        var readApproved = await repository.ReadApprovedAsync(historicalReport.Id, CancellationToken.None);
+        Assert.NotNull(readApproved);
+        Assert.Equal("APPROVED", readApproved.State);
+        Assert.Equal(historicalApprovedHash, readApproved.ApprovedHash);
+        Assert.False(await db.MonthlyReportDraftEvents.AsNoTracking().AnyAsync(e => e.MonthlyReportId == historicalReport.Id));
+
+        var validAt = new DateTimeOffset(2026, 12, 1, 20, 0, 0, TimeSpan.FromHours(7));
+        var knownAt = DateTimeOffset.UtcNow;
+        var recomputed = await repository.RecomputeAsync(
+            historicalReport.Id,
+            new MonthlyReportRecomputeRequest(1, historicalApprovedHash, validAt, knownAt, "Đối chiếu báo cáo tiền migration"),
+            ctx.AdminId.ToString(),
+            CancellationToken.None);
+
+        Assert.Equal("RECOMPUTED", recomputed.View);
+        Assert.Equal(historicalApprovedHash, recomputed.Document.ApprovedHash);
+        Assert.All(recomputed.Document.Comparison.NutrientDeltas, d => Assert.Equal(0m, d.Delta));
+        Assert.Empty(recomputed.Document.Comparison.InputDifferences);
     }
 }

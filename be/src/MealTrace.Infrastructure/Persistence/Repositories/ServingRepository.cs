@@ -81,6 +81,28 @@ internal sealed class ServingRepository(MealTraceDbContext db) : IServingReposit
         });
     }
 
+    public async Task<bool> IsLatestSettlementForClassAsync(Guid settlementId, Guid mealDayId, Guid classId, CancellationToken ct = default)
+    {
+        return await PersistenceErrors.ExecuteAsync(async () =>
+        {
+            var settlements = await db.PortionSettlements.AsNoTracking()
+                .Where(s => s.MealDayId == mealDayId && (s.ClassId == classId || s.ClassId == null))
+                .Select(s => new { s.Id, s.ClassId, s.Version })
+                .ToListAsync(ct);
+
+            var latest = settlements
+                .Where(s => s.ClassId == classId)
+                .OrderByDescending(s => s.Version)
+                .FirstOrDefault()
+                ?? settlements
+                    .Where(s => s.ClassId == null)
+                    .OrderByDescending(s => s.Version)
+                    .FirstOrDefault();
+
+            return latest is not null && latest.Id == settlementId;
+        });
+    }
+
     public async Task<ServingSettlementValidationStatus> ValidateSettlementAsync(Guid settlementId, Guid mealDayId, Guid classId, string snapshotToken, CancellationToken ct = default)
     {
         return await PersistenceErrors.ExecuteAsync(async () =>
@@ -125,7 +147,7 @@ internal sealed class ServingRepository(MealTraceDbContext db) : IServingReposit
                 .AnyAsync(a => a.MealDayId == mealDayId && a.SnapshotToken == expectedToken, ct);
             return isCurrentAcknowledged
                 ? ServingSettlementValidationStatus.Valid
-                : ServingSettlementValidationStatus.Invalid;
+                : ServingSettlementValidationStatus.Unacknowledged;
         });
     }
 
@@ -324,6 +346,40 @@ internal sealed class ServingRepository(MealTraceDbContext db) : IServingReposit
             _ => normalized
         };
     }
+
+    public Task<MealDay?> LockMealDayAsync(Guid mealDayId, CancellationToken ct = default) =>
+        db.LockMealDayAsync(mealDayId, ct);
+
+    public Task<int?> FindSettlementCountAsync(Guid settlementId, CancellationToken ct = default) =>
+        PersistenceErrors.ExecuteAsync(() => db.PortionSettlements.AsNoTracking()
+            .Where(s => s.Id == settlementId)
+            .Select(s => (int?)s.Count)
+            .FirstOrDefaultAsync(ct));
+
+    public Task<List<PortionAmendment>> ListPendingAmendmentsForUpdateAsync(Guid mealDayId, Guid classId, CancellationToken ct = default) =>
+        PersistenceErrors.ExecuteAsync(() => db.PortionAmendments
+            .Where(a => a.Resolution == null
+                && a.BaseSettlement.MealDayId == mealDayId
+                && a.BaseSettlement.ClassId == classId)
+            .OrderBy(a => a.RequestedAt)
+            .ThenBy(a => a.Id)
+            .ToListAsync(ct));
+
+    public async Task<string> GetActorNameAsync(Guid userId, CancellationToken ct = default)
+    {
+        return await PersistenceErrors.ExecuteAsync(async () =>
+        {
+            var user = await db.Users
+                .Where(u => u.Id == userId)
+                .Select(u => new { u.FullName, u.Email, u.UserName })
+                .FirstOrDefaultAsync(ct);
+
+            return user?.FullName ?? user?.UserName ?? user?.Email ?? "Nhân viên bếp";
+        });
+    }
+
+    public void AddAmendmentResolutions(IEnumerable<PortionAmendmentResolution> resolutions) =>
+        db.PortionAmendmentResolutions.AddRange(resolutions);
 
     public void AddServing(Serving serving) => db.Servings.Add(serving);
 

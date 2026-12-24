@@ -436,7 +436,7 @@ public sealed class ReportDraftMigratedPostgresTests
         };
         var v1Response = await client.PostAsJsonAsync("/api/kitchen/servings",
             new CreateServingRequest(Guid.NewGuid(), seed.DayId, seed.ClassB, seed.MenuVersionId,
-                settlementB, token, v1Dishes));
+                settlementB, token, v1Dishes, CookedPortions: 5, MealServedPortions: 5));
         Assert.Equal(HttpStatusCode.Created, v1Response.StatusCode);
         var v1 = (await v1Response.Content.ReadFromJsonAsync<ServingResponse>())!;
         Assert.Equal(1, v1.Version);
@@ -446,7 +446,7 @@ public sealed class ReportDraftMigratedPostgresTests
             new(seed.PlannedRecipeId, seed.ActualRecipeId, 5, "Substitution", ingredients)
         };
         var v2Response = await client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions",
-            new CreateServingVersionRequest(1, "Corrected dish", v2Dishes));
+            new CreateServingVersionRequest(1, "Corrected dish", v2Dishes, CookedPortions: 5, MealServedPortions: 5));
         Assert.Equal(HttpStatusCode.Created, v2Response.StatusCode);
         var v2 = (await v2Response.Content.ReadFromJsonAsync<ServingResponse>())!;
         Assert.Equal(2, v2.Version);
@@ -759,7 +759,7 @@ public sealed class ReportDraftMigratedPostgresTests
             new(seed.PlannedRecipeId, seed.ActualRecipeId, 8, "Correction", ingredients)
         };
         return await kitchen.PostAsJsonAsync($"/api/kitchen/servings/{seed.ServingId}/versions",
-            new CreateServingVersionRequest(2, "Correction before approval validation", dishes));
+            new CreateServingVersionRequest(2, "Correction before approval validation", dishes, CookedPortions: 8, MealServedPortions: 8));
     }
 
     private static async Task WaitForServingInsertLock()
@@ -1356,7 +1356,7 @@ public sealed class ReportDraftMigratedPostgresTests
         };
         var dishes = new List<ServedDishInput> { new(seed.PlannedRecipeId, seed.PlannedRecipeId, 5, null, ingredients) };
         var v1Res = await client.PostAsJsonAsync("/api/kitchen/servings",
-            new CreateServingRequest(Guid.NewGuid(), seed.DayId, seed.ClassB, seed.MenuVersionId, settlementB1, token1, dishes));
+            new CreateServingRequest(Guid.NewGuid(), seed.DayId, seed.ClassB, seed.MenuVersionId, settlementB1, token1, dishes, CookedPortions: 5, MealServedPortions: 5));
         Assert.Equal(HttpStatusCode.Created, v1Res.StatusCode);
         var v1 = (await v1Res.Content.ReadFromJsonAsync<ServingResponse>())!;
 
@@ -1403,7 +1403,7 @@ public sealed class ReportDraftMigratedPostgresTests
         await Authorize(client, seed.KitchenEmail, seed.Password);
         var v2Dishes = new List<ServedDishInput> { new(seed.PlannedRecipeId, seed.PlannedRecipeId, 6, null, ingredients) };
         var v2Res = await client.PostAsJsonAsync($"/api/kitchen/servings/{v1.Id}/versions",
-            new CreateServingVersionRequest(1, "Acknowledge settlement v2", v2Dishes, settlementB2, token2));
+            new CreateServingVersionRequest(1, "Acknowledge settlement v2", v2Dishes, settlementB2, token2, CookedPortions: 6, MealServedPortions: 6));
         Assert.Equal(HttpStatusCode.Created, v2Res.StatusCode);
 
         // Admin revises draft and approves cleanly; V1 remains immutable with settlementB1/token1.

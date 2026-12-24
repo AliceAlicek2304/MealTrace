@@ -134,4 +134,144 @@ describe('Batch portion amendment UI', () => {
     expect((screen.getByLabelText('Lý do') as HTMLTextAreaElement).value).toBe('Đón sớm')
     expect((screen.getByRole('button', { name: 'Gửi yêu cầu' }) as HTMLButtonElement).disabled).toBe(true)
   })
+
+  it('renders kitchenStatus strip, EXPIRED vs REJECTED badges, and Admin review diff with kitchen acknowledgement notice', async () => {
+    const expiredItem = { ...pending, id: 'req-exp', status: 'EXPIRED' as const, reason: 'Đề nghị trước khi khóa' }
+    const rejectedItem = { ...pending, id: 'req-rej', status: 'REJECTED' as const, reason: 'Không hợp lệ', reviewedByName: 'Admin', reviewedAt: '2026-10-06T02:00:00Z', reviewReason: 'Sai lớp' }
+    data = {
+      ...fixture(),
+      kitchenStatus: {
+        isCurrentAcknowledged: true,
+        lastAcknowledgedAt: '2026-10-06T00:45:00Z',
+        lastAcknowledgedByName: 'Bếp trưởng Mai',
+        isPreparationLocked: false,
+        preparationLockedAt: null,
+        hasServing: false,
+        servingVersion: null,
+        isReportApproved: false,
+      },
+      items: [pending, expiredItem, rejectedItem],
+      total: 3,
+    } as typeof data & { kitchenStatus: unknown }
+
+    const user = userEvent.setup()
+    show(['ADMIN'])
+
+    const kitchenRegion = await screen.findByLabelText('Trạng thái tiếp nhận của bếp')
+    expect(kitchenRegion.textContent).toContain('Đã xác nhận')
+    expect(kitchenRegion.textContent).toContain('Bếp trưởng Mai')
+    expect(kitchenRegion.textContent).toContain('Chưa khóa')
+    expect(kitchenRegion.textContent).toContain('Chưa ghi nhận')
+    expect(kitchenRegion.textContent).toContain('Chưa duyệt')
+
+    expect(screen.getByText('Hết hiệu lực')).toBeTruthy()
+    expect(screen.getByText('Tự đóng do bếp khóa chế biến / ghi nhận phục vụ')).toBeTruthy()
+    expect(screen.getByText('Đã từ chối')).toBeTruthy()
+    expect(screen.getByText('Chờ duyệt')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Xem và xử lý' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Chi tiết yêu cầu điều chỉnh' }))
+    const diff = dialog.getByLabelText('Tóm tắt số suất trước và sau duyệt')
+    expect(diff.textContent).toContain('Số suất trước duyệt')
+    expect(diff.textContent).toContain('3 suất')
+    expect(diff.textContent).toContain('1 suất')
+    expect(diff.textContent).toContain('−2 suất')
+    expect(dialog.getByRole('note').textContent).toContain('Bếp đã xác nhận bản chốt hiện hành (Bếp trưởng Mai')
+    expect(dialog.getByRole('note').textContent).toContain('bếp cần xác nhận lại')
+  })
+
+  it.each([
+    {
+      label: 'isPreparationLocked',
+      ks: { isCurrentAcknowledged: true, lastAcknowledgedAt: '2026-10-06T00:45:00Z', lastAcknowledgedByName: 'Bếp', isPreparationLocked: true, preparationLockedAt: '2026-10-06T01:00:00Z', hasServing: false, servingVersion: null, isReportApproved: false },
+      text: 'Bếp đã bắt đầu chế biến cho lớp này',
+      pill: 'Đã khóa chế biến',
+    },
+    {
+      label: 'hasServing',
+      ks: { isCurrentAcknowledged: true, lastAcknowledgedAt: '2026-10-06T00:45:00Z', lastAcknowledgedByName: 'Bếp', isPreparationLocked: true, preparationLockedAt: '2026-10-06T01:00:00Z', hasServing: true, servingVersion: 2, isReportApproved: false },
+      text: 'Bếp đã ghi nhận phục vụ (Serving) cho lớp này',
+      pill: 'Đã ghi nhận phục vụ (lần 2)',
+    },
+    {
+      label: 'isReportApproved',
+      ks: { isCurrentAcknowledged: true, lastAcknowledgedAt: '2026-10-06T00:45:00Z', lastAcknowledgedByName: 'Bếp', isPreparationLocked: false, preparationLockedAt: null, hasServing: false, servingVersion: null, isReportApproved: true },
+      text: 'Báo cáo tháng chứa bữa ăn này đã được duyệt',
+      pill: 'Báo cáo đã duyệt',
+    },
+  ])('blocks both teacher request and admin review when $label is active', async ({ ks, text, pill }) => {
+    data = {
+      ...fixture(),
+      canRequest: true,
+      kitchenStatus: ks,
+      items: [pending],
+      total: 1,
+    } as typeof data & { kitchenStatus: unknown }
+
+    const teacher = show(['TEACHER'])
+    expect((await screen.findByRole('alert')).textContent).toContain(text)
+    expect(screen.getByText(pill)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Tạo yêu cầu' })).toBeNull()
+    teacher.unmount()
+
+    show(['ADMIN'])
+    await screen.findByText(pill)
+    fireEvent.click(screen.getByRole('button', { name: 'Xem và xử lý' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Chi tiết yêu cầu điều chỉnh' }))
+    expect(dialog.getByRole('alert').textContent).toContain(text)
+    expect((dialog.getByRole('button', { name: 'Từ chối' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((dialog.getByRole('button', { name: 'Duyệt và áp dụng' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it.each([
+    { code: 'KITCHEN_PREPARATION_LOCKED', expected: 'Bếp đã bắt đầu chế biến nên yêu cầu điều chỉnh đã bị khóa. Dữ liệu đã được tải lại.' },
+    { code: 'SERVING_ALREADY_RECORDED', expected: 'Lớp đã ghi nhận phục vụ (Serving), không thể tạo hoặc duyệt điều chỉnh. Dữ liệu đã được tải lại.' },
+    { code: 'REPORT_PERIOD_LOCKED', expected: 'Báo cáo tháng chứa bữa ăn này đã được duyệt, không thể điều chỉnh. Dữ liệu đã được tải lại.' },
+    { code: 'STALE_SETTLEMENT', expected: 'Bản chốt suất ăn vừa thay đổi. Dữ liệu đã được tải lại để đối chiếu.' },
+  ])('maps 409 error code $code on review and refreshes amendment state', async ({ code, expected }) => {
+    data = {
+      ...fixture(),
+      kitchenStatus: {
+        isCurrentAcknowledged: false,
+        lastAcknowledgedAt: null,
+        lastAcknowledgedByName: null,
+        isPreparationLocked: false,
+        preparationLockedAt: null,
+        hasServing: false,
+        servingVersion: null,
+        isReportApproved: false,
+      },
+      items: [pending],
+      total: 1,
+    } as typeof data & { kitchenStatus: unknown }
+
+    vi.spyOn(api, 'post').mockImplementation(async () => {
+      data = {
+        ...data,
+        kitchenStatus: {
+          isCurrentAcknowledged: true,
+          lastAcknowledgedAt: '2026-10-06T01:05:00Z',
+          lastAcknowledgedByName: 'Bếp',
+          isPreparationLocked: true,
+          preparationLockedAt: '2026-10-06T01:05:00Z',
+          hasServing: false,
+          servingVersion: null,
+          isReportApproved: false,
+        },
+        items: [{ ...pending, status: 'EXPIRED' }],
+      } as typeof data
+      throw { isAxiosError: true, response: { status: 409, data: { code, message: 'Raw server message' } } }
+    })
+
+    const user = userEvent.setup()
+    show(['ADMIN'])
+    await user.click(await screen.findByRole('button', { name: 'Xem và xử lý' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Chi tiết yêu cầu điều chỉnh' }))
+    expect(dialog.getByRole('note').textContent).toContain('Bếp chưa xác nhận bản chốt hiện hành và chưa khóa chế biến.')
+    await user.type(dialog.getByLabelText('Lý do duyệt hoặc từ chối'), 'Duyệt ngay')
+    await user.click(dialog.getByRole('button', { name: 'Duyệt và áp dụng' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expected, { toasterId: 'edit-modal' }))
+    await waitFor(() => expect(dialog.getByText('Hết hiệu lực')).toBeTruthy())
+  })
 })

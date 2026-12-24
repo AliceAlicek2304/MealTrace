@@ -230,4 +230,92 @@ public sealed class ReportDraftPreviewTests
         Assert.Contains(meal.GetProperty("issues").EnumerateArray(),
             x => x.GetProperty("code").GetString() == "MISSING_SERVING");
     }
+
+    internal static object ToPreMigrationProjectionSnapshot(ReportDraftPreview projection) => new
+    {
+        projection.State,
+        projection.NutritionStatus,
+        projection.Scope,
+        Meals = projection.Meals.Select(m => new
+        {
+            m.MealDayId,
+            m.Date,
+            m.MealType,
+            m.ClassId,
+            m.PinnedSettlement,
+            m.LatestSettlement,
+            Serving = m.Serving is null ? null : new
+            {
+                m.Serving.Id,
+                m.Serving.ServingId,
+                m.Serving.Version,
+                m.Serving.MenuVersionId,
+                m.Serving.SettlementId,
+                m.Serving.SnapshotToken,
+                m.Serving.ResponsibleStaffId,
+                m.Serving.RecordedAt,
+                Dishes = m.Serving.Dishes.Select(d => new
+                {
+                    d.Id,
+                    d.PlannedRecipeVersionId,
+                    d.ActualRecipeVersionId,
+                    d.ServedPortions,
+                    d.SubstitutionReason,
+                    d.IngredientUses,
+                    d.Issues
+                }).ToArray(),
+                m.Serving.PriorVersionId,
+                m.Serving.CorrectionReason
+            },
+            m.MealLevelServedPortions,
+            m.MealLevelServedPortionsStatus,
+            m.Issues
+        }).ToArray(),
+        projection.Issues
+    };
+
+    [Fact]
+    public void LegacyServingVersion_CanonicalJson_OmitsNullPortionFieldsAndMatchesPreMigrationHash()
+    {
+        var payload = MonthlyReportCalculator.Calculate(Scope, Data());
+        var projectionJson = MonthlyReportCalculator.CanonicalJson(payload.Projection);
+
+        Assert.DoesNotContain("\"CookedPortions\"", projectionJson);
+        Assert.DoesNotContain("\"MealServedPortions\"", projectionJson);
+        Assert.DoesNotContain("\"VarianceReason\"", projectionJson);
+        Assert.DoesNotContain("\"DishCookedPortions\"", projectionJson);
+
+        Assert.Contains("\"PriorVersionId\":null", projectionJson);
+        Assert.Contains("\"CorrectionReason\":null", projectionJson);
+        Assert.Contains("\"MealLevelServedPortions\":null", projectionJson);
+        Assert.Contains("\"MealLevelServedPortionsStatus\":\"UNAVAILABLE\"", projectionJson);
+
+        var expectedPreMigrationJson = JsonSerializer.Serialize(ToPreMigrationProjectionSnapshot(payload.Projection));
+        Assert.Equal(expectedPreMigrationJson, projectionJson);
+        Assert.Equal(MonthlyReportCalculator.Hash(expectedPreMigrationJson), MonthlyReportCalculator.Hash(projectionJson));
+    }
+
+    [Fact]
+    public void PostMigrationServingVersion_CanonicalJson_IncludesNonNullPortionFieldsAndRecordedStatus()
+    {
+        var data = Data();
+        var latestVersion = data.Servings[0].Versions[0];
+        latestVersion.CookedPortions = 20;
+        latestVersion.MealServedPortions = 19;
+        latestVersion.VarianceReason = "1 trẻ nghỉ";
+        latestVersion.Dishes[0].DishCookedPortions = 20;
+
+        var payload = MonthlyReportCalculator.Calculate(Scope, data);
+        var meal = payload.Projection.Meals.Single(x => x.MealDayId == Id(10) && x.ClassId == Id(1));
+        Assert.Equal(19, meal.MealLevelServedPortions);
+        Assert.Equal("RECORDED", meal.MealLevelServedPortionsStatus);
+
+        var projectionJson = MonthlyReportCalculator.CanonicalJson(payload.Projection);
+        Assert.Contains("\"CookedPortions\":20", projectionJson);
+        Assert.Contains("\"MealServedPortions\":19", projectionJson);
+        Assert.Contains("\"VarianceReason\":\"1 tr\\u1EBB ngh\\u1EC9\"", projectionJson);
+        Assert.Contains("\"DishCookedPortions\":20", projectionJson);
+        Assert.Contains("\"MealLevelServedPortions\":19", projectionJson);
+        Assert.Contains("\"MealLevelServedPortionsStatus\":\"RECORDED\"", projectionJson);
+    }
 }

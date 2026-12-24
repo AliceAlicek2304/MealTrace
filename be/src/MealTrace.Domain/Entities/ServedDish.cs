@@ -8,6 +8,7 @@ public sealed class ServedDish
     public Guid PlannedRecipeVersionId { get; set; }
     public Guid ActualRecipeVersionId { get; set; }
     public int ServedPortions { get; set; }
+    public int? DishCookedPortions { get; set; }
     public string? SubstitutionReason { get; set; }
     public List<IngredientUse> IngredientUses { get; set; } = [];
 }

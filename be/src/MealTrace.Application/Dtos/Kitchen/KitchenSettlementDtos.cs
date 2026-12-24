@@ -19,7 +19,12 @@ public record KitchenSettlementSummary(
     string? LastAcknowledgedByName,
     List<KitchenClassSummary> Classes,
     string SnapshotToken
-);
+)
+{
+    public int PendingAmendmentCount { get; init; }
+    public bool IsPreparationLocked { get; init; }
+    public DateTimeOffset? PreparationLockedAt { get; init; }
+}
 
 public record KitchenClassSummary(
     Guid ClassId,
@@ -29,7 +34,12 @@ public record KitchenClassSummary(
     int Diff,
     int KitchenAdjustment,
     int Version
-);
+)
+{
+    public bool IsPreparationLocked { get; init; }
+    public bool HasServing { get; init; }
+    public bool HasChangedSinceOriginal { get; init; }
+}
 
 public record KitchenSettlementDiffResponse(
     Guid MealDayId,
@@ -44,7 +54,12 @@ public record KitchenSettlementDiffResponse(
     List<KitchenClassDiff> ClassDiffs,
     string SnapshotToken,
     bool IsAcknowledged
-);
+)
+{
+    public int PendingAmendmentCount { get; init; }
+    public bool IsPreparationLocked { get; init; }
+    public DateTimeOffset? PreparationLockedAt { get; init; }
+}
 
 public record KitchenClassDiff(
     Guid ClassId,
@@ -57,10 +72,37 @@ public record KitchenClassDiff(
     List<SettlementStudentSummary> AddedStudents,
     List<SettlementStudentSummary> RemovedStudents,
     bool HasCompleteRoster
-);
+)
+{
+    public bool IsPreparationLocked { get; init; }
+    public bool HasServing { get; init; }
+    public bool HasChangedSinceOriginal { get; init; }
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public record AcknowledgeSettlementRequest(string? Note, [property: Required, StringLength(64, MinimumLength = 64)] string? SnapshotToken = null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public record LockPreparationRequest(
+    [property: Required, StringLength(64, MinimumLength = 64)] string? SnapshotToken = null,
+    Guid? ClassId = null,
+    bool ConfirmClosePendingAmendments = false,
+    [property: StringLength(500)] string? Note = null);
+
+public record KitchenPreparationLockResponse(
+    Guid Id,
+    Guid MealDayId,
+    Guid? ClassId,
+    string SnapshotToken,
+    DateTimeOffset LockedAt,
+    string LockedBy,
+    string? LockedByName,
+    int ExpiredAmendmentCount,
+    string? Note);
+
+public record KitchenPreparationLockWriteResult(
+    KitchenPreparationLockResponse Response,
+    bool IsIdempotentReplay);
 
 public record SettlementAcknowledgementResponse(
     Guid Id,
