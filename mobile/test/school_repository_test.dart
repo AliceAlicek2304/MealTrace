@@ -10,6 +10,79 @@ import 'package:mealtrace_mobile/features/school/presentation/school_forms.dart'
 import 'support/school_fixtures.dart';
 
 void main() {
+  test(
+    'Kitchen lock preserves pending conflict details for confirmation',
+    () async {
+      final repo = SchoolRepositoryImpl(
+        MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(
+            request.url.path,
+            '/api/kitchen/settlements/$schoolId/preparation-lock',
+          );
+          expect(jsonDecode(request.body), {
+            'classId': otherId,
+            'snapshotToken': 'b' * 64,
+            'confirmClosePendingAmendments': false,
+          });
+          return http.Response(
+            '{"code":"PENDING_AMENDMENTS_EXIST","pendingCount":2}',
+            409,
+            headers: {'content-type': 'application/problem+json'},
+          );
+        }),
+        'https://example.test/api',
+        () => 'session-test',
+      );
+      addTearDown(repo.dispose);
+      await expectLater(
+        repo.execute(
+          SchoolOperation.lockPreparation,
+          context: {'id': schoolId},
+          input: {
+            'classId': otherId,
+            'snapshotToken': 'b' * 64,
+            'confirmClosePendingAmendments': false,
+          },
+        ),
+        throwsA(
+          isA<SchoolFailure>()
+              .having((e) => e.status, 'status', 409)
+              .having((e) => e.code, 'code', 'PENDING_AMENDMENTS_EXIST')
+              .having((e) => e.pendingCount, 'count', 2),
+        ),
+      );
+    },
+  );
+
+  test(
+    'Kitchen week sends both calendar bounds and parses pending meals',
+    () async {
+      final repo = SchoolRepositoryImpl(
+        MockClient((request) async {
+          expect(request.url.path, '/api/meal-days');
+          expect(request.url.queryParameters, {
+            'from': '2026-12-28',
+            'to': '2027-01-03',
+          });
+          return http.Response(
+            '[{"date":"2026-12-29","mealType":"Lunch","settledPortions":null}]',
+            200,
+          );
+        }),
+        'https://example.test/api',
+        () => 'session-test',
+      );
+      addTearDown(repo.dispose);
+      final result = await repo.execute(
+        SchoolOperation.kitchenMealDays,
+        input: {'from': '2026-12-28', 'to': '2027-01-03', 'page': 2},
+      );
+      expect(result.records.single.text('mealType'), 'Lunch');
+      expect(result.records.single['settledPortions'], isNull);
+    },
+  );
+
   for (final operation in SchoolOperation.values) {
     test(
       '$operation sends authenticated requests with structured results',

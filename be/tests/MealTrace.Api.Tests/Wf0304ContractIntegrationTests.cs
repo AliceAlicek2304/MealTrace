@@ -317,6 +317,37 @@ public sealed class Wf0304ContractIntegrationTests
     }
 
     [Fact]
+    public async Task TeacherAndKitchenSeeOnlyPublishedDishesAfterSettlement()
+    {
+        var clock = new TestClock();
+        using var factory = new AuthTestFactory(clock: clock);
+        using var client = factory.CreateClient();
+        var seed = await SeedScenario(factory, clock);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+        var day = await db.MealDays.SingleAsync(x => x.Id == seed.DayId);
+        var menu = await SeedKitchenMasterDataAsync(db, day.Id, day.Date, clock.GetUtcNow());
+        var version = await db.MenuVersions.SingleAsync(x => x.Id == menu.MenuVersionId);
+        var next = new MenuVersion { MenuId = version.MenuId, Version = 2, RecordedAt = clock.GetUtcNow() };
+        db.Add(next);
+        db.MenuTransitions.Add(new MenuTransition { MenuVersionId = next.Id, Sequence = 1, State = "approved" });
+        await db.SaveChangesAsync();
+        await Authorize(client, seed.AdminEmail, seed.Password);
+        clock.Set(seed.Cutoff);
+        (await client.PostAsync($"/api/meal-days/{day.Id}/settle", null)).EnsureSuccessStatusCode();
+        await Authorize(client, seed.TeacherEmail, seed.Password);
+        var teacher = await client.GetFromJsonAsync<JsonElement>($"/api/meal-days/{day.Id}/portions");
+        Assert.Equal(seed.ClassId, Assert.Single(teacher.GetProperty("classes").EnumerateArray()).GetProperty("classId").GetGuid());
+        var published = teacher.GetProperty("publishedMenu");
+        Assert.Equal(1, published.GetProperty("version").GetInt32());
+        Assert.StartsWith("Bò xào ", Assert.Single(published.GetProperty("dishes").EnumerateArray()).GetString());
+        var kitchen = await CreateKitchenUser(factory, seed);
+        await Authorize(client, kitchen.Email!, seed.Password);
+        var diff = await client.GetFromJsonAsync<JsonElement>($"/api/kitchen/settlements/{day.Id}/diff");
+        Assert.Equal(published.GetRawText(), diff.GetProperty("publishedMenu").GetRawText());
+    }
+
+    [Fact]
     public async Task PreparationLock_RbacAckPendingExpire_OverlapIdempotency_AndVisibilityCounters()
     {
         var clock = new TestClock();

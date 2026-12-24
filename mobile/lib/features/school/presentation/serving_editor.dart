@@ -15,6 +15,7 @@ class ServingEditor extends StatefulWidget {
     required this.title,
     required this.date,
     required this.dishes,
+    required this.settledCount,
     this.creation,
     this.current,
     this.currentSettlementId,
@@ -25,6 +26,7 @@ class ServingEditor extends StatefulWidget {
   final String title;
   final String date;
   final List<ServingDishDraft> dishes;
+  final int settledCount;
   final ServingFields? creation;
   final SchoolRecord? current;
   final String? currentSettlementId;
@@ -37,6 +39,15 @@ class ServingEditor extends StatefulWidget {
 class _ServingEditorState extends State<ServingEditor> {
   late final dishes = [...widget.dishes];
   final reason = TextEditingController();
+  late final cooked = TextEditingController(
+    text: widget.current?.text('cookedPortions') ?? '',
+  );
+  late final served = TextEditingController(
+    text: widget.current?.text('mealServedPortions') ?? '',
+  );
+  late final variance = TextEditingController(
+    text: widget.current?.text('varianceReason'),
+  );
   bool busy = false;
   ServingFields? lastPayload;
   String? requestId;
@@ -44,6 +55,9 @@ class _ServingEditorState extends State<ServingEditor> {
   @override
   void dispose() {
     reason.dispose();
+    cooked.dispose();
+    served.dispose();
+    variance.dispose();
     super.dispose();
   }
 
@@ -57,17 +71,45 @@ class _ServingEditorState extends State<ServingEditor> {
 
   Future<void> save() async {
     if (busy) return;
+    final cookedCount = portionInput(cooked.text);
+    final servedCount = portionInput(served.text, allowZero: true);
     final entered = dishes
-        .where((dish) => (dish.fields['servedPortions'] as int) > 0)
+        .where((dish) => dish.fields['servedPortions'] != null)
         .toList();
-    if (entered.isEmpty ||
-        (widget.current != null && reason.text.trim().isEmpty)) {
+    if (cookedCount == null || servedCount == null) {
       workflowNotice(
         context,
-        widget.current == null
-            ? 'Nhập số suất phục vụ của ít nhất một món.'
-            : 'Nhập lý do điều chỉnh và ít nhất một món đã phục vụ.',
+        'Nhập số suất nấu lớn hơn 0 và số suất phục vụ toàn bữa từ 0 trở lên.',
       );
+      return;
+    }
+    if (entered.isEmpty) {
+      workflowNotice(
+        context,
+        'Mở ít nhất một món và nhập số suất thực phục vụ, kể cả 0.',
+      );
+      return;
+    }
+    if (servedCount == 0 &&
+        entered.any((dish) => dish.fields['servedPortions'] != 0)) {
+      workflowNotice(
+        context,
+        'Khi cả bữa phục vụ 0 suất, mỗi món đã nhập phải có 0 suất.',
+      );
+      return;
+    }
+    if (variance.text.trim().isEmpty &&
+        (cookedCount != widget.settledCount ||
+            servedCount != cookedCount ||
+            entered.any((dish) => dish.fields['servedPortions'] == 0))) {
+      workflowNotice(
+        context,
+        'Nhập lý do chênh lệch số suất hoặc lý do có món phục vụ 0 suất.',
+      );
+      return;
+    }
+    if (widget.current != null && reason.text.trim().isEmpty) {
+      workflowNotice(context, 'Nhập lý do điều chỉnh bản phục vụ.');
       return;
     }
     if (widget.current != null &&
@@ -81,6 +123,11 @@ class _ServingEditorState extends State<ServingEditor> {
     }
     final payload = <String, Object?>{
       ...?widget.creation,
+      'cookedPortions': cookedCount,
+      'mealServedPortions': servedCount,
+      'varianceReason': variance.text.trim().isEmpty
+          ? null
+          : variance.text.trim(),
       if (widget.current case final current?) ...{
         'expectedVersion': current.number('version'),
         'reason': reason.text.trim(),
@@ -100,14 +147,22 @@ class _ServingEditorState extends State<ServingEditor> {
     }
     setState(() => busy = true);
     try {
-      final result = await widget.controller.execute(
-        widget.current == null
-            ? SchoolOperation.createServing
-            : SchoolOperation.correctServing,
-        context: {'id': widget.current?.text('id')},
-        input: payload,
-      );
-      if (mounted) Navigator.of(context).pop(result.summary);
+      final result = widget.current != null
+          ? await widget.controller.execute(
+              SchoolOperation.correctServing,
+              context: {'id': widget.current!.text('id')},
+              input: payload,
+            )
+          : await submitKitchenAction(
+              context,
+              scope: widget.title,
+              action: 'lưu phục vụ',
+              submit: (confirm) => widget.controller.execute(
+                SchoolOperation.createServing,
+                input: {...payload, 'confirmClosePendingAmendments': confirm},
+              ),
+            );
+      if (mounted && result != null) Navigator.of(context).pop(result.summary);
     } on SchoolFailure catch (error) {
       if (mounted) workflowError(context, error);
     } finally {
@@ -119,6 +174,8 @@ class _ServingEditorState extends State<ServingEditor> {
     'plannedRecipeVersionId': dish.text('plannedRecipeVersionId'),
     'actualRecipeVersionId': dish.text('actualRecipeVersionId'),
     'servedPortions': dish.number('servedPortions'),
+    if (dish['dishCookedPortions'] != null)
+      'dishCookedPortions': dish.number('dishCookedPortions'),
     'substitutionReason': dish.text('substitutionReason').isEmpty
         ? null
         : dish.text('substitutionReason'),
@@ -141,15 +198,61 @@ class _ServingEditorState extends State<ServingEditor> {
         widget.current == null ? 'Ghi nhận phục vụ' : 'Điều chỉnh phục vụ',
       ),
     ),
+    bottomNavigationBar: Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.all(12),
+        child: FilledButton(
+          onPressed: busy ? null : save,
+          child: Text(busy ? 'Đang lưu…' : 'Lưu bản phục vụ'),
+        ),
+      ),
+    ),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           MealSectionTitle(widget.title),
+          Text(
+            'Đã chốt ${widget.settledCount} suất. Nhập số thực tế của cả bữa, không cộng số suất các món.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: cooked,
+            enabled: !busy,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Số suất đã nấu'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: served,
+            enabled: !busy,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Số suất phục vụ toàn bữa',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: variance,
+            enabled: !busy,
+            maxLength: 500,
+            decoration: const InputDecoration(
+              labelText: 'Lý do chênh lệch',
+              helperText: 'Khi số suất khác nhau hoặc có món phục vụ 0 suất',
+              helperMaxLines: 2,
+            ),
+          ),
+          const MealSectionTitle(
+            'Món thực tế',
+            subtitle:
+                'Chỉ lưu các món đã nhập số suất. Nhập 0 nếu đã nấu nhưng không phục vụ.',
+          ),
           for (final (index, dish) in dishes.indexed)
             WorkflowCard(
               title: dish.label,
-              subtitle: (dish.fields['servedPortions'] as int) > 0
+              subtitle: dish.fields['servedPortions'] != null
                   ? '${dish.fields['servedPortions']} suất'
                   : 'Chưa nhập số suất',
               onTap: busy ? null : () => editDish(index),
@@ -162,10 +265,6 @@ class _ServingEditorState extends State<ServingEditor> {
               decoration: const InputDecoration(labelText: 'Lý do điều chỉnh'),
             ),
           const SizedBox(height: 16),
-          FilledButton(
-            onPressed: busy ? null : save,
-            child: Text(busy ? 'Đang lưu…' : 'Lưu bản phục vụ'),
-          ),
         ],
       ),
     ),
@@ -187,9 +286,10 @@ class _ServingDishEditorState extends State<_ServingDishEditor> {
   late String actualId = original.text('actualRecipeVersionId');
   late String actualName = original.text('actualName');
   late final portions = TextEditingController(
-    text: original.number('servedPortions') > 0
-        ? original.text('servedPortions')
-        : '',
+    text: original.text('servedPortions'),
+  );
+  late final dishCooked = TextEditingController(
+    text: original.text('dishCookedPortions'),
   );
   late final reason = TextEditingController(
     text: original.text('substitutionReason'),
@@ -201,6 +301,7 @@ class _ServingDishEditorState extends State<_ServingDishEditor> {
   @override
   void dispose() {
     portions.dispose();
+    dishCooked.dispose();
     reason.dispose();
     super.dispose();
   }
@@ -282,10 +383,10 @@ class _ServingDishEditorState extends State<_ServingDishEditor> {
   }
 
   void save() {
-    final count = int.tryParse(portions.text.trim());
+    final count = portionInput(portions.text, allowZero: true);
+    final dishCount = portionInput(dishCooked.text);
     if (count == null ||
-        count <= 0 ||
-        count > 2147483647 ||
+        (dishCooked.text.trim().isNotEmpty && dishCount == null) ||
         (substituted && reason.text.trim().isEmpty)) {
       workflowNotice(context, 'Nhập số suất hợp lệ và lý do nếu có đổi món.');
       return;
@@ -296,6 +397,7 @@ class _ServingDishEditorState extends State<_ServingDishEditor> {
         'actualRecipeVersionId': actualId,
         'actualName': actualName,
         'servedPortions': count,
+        'dishCookedPortions': ?dishCount,
         if (substituted) 'substitutionReason': reason.text.trim(),
         'ingredients': ingredients,
       }),
@@ -315,6 +417,14 @@ class _ServingDishEditorState extends State<_ServingDishEditor> {
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(
               labelText: 'Số suất thực phục vụ',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: dishCooked,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Suất nấu của món (tùy chọn)',
             ),
           ),
           const SizedBox(height: 12),

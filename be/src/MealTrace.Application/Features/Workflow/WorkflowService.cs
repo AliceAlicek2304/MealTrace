@@ -513,6 +513,8 @@ public sealed class WorkflowService(IWorkflowRepository repository, MealCalendar
             IsCancelled = day.IsCancelled,
             CancellationReason = day.CancellationReason,
             IsSettled = day.SettledAt != null,
+            PublishedMenu = day.IsCancelled || (allowed != null && preview.Count == 0)
+                ? null : await repository.ReadPublishedMenuAsync(day.Id, ct),
             Classes = preview
         });
     }

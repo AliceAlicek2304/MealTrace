@@ -6,6 +6,44 @@ import 'school_controller.dart';
 
 typedef WorkflowInput = Map<String, Object?>;
 
+/// First request never expires amendments. Only a deliberate, scoped retry can do so.
+Future<SchoolResult?> submitKitchenAction(
+  BuildContext context, {
+  required String scope,
+  required String action,
+  required Future<SchoolResult> Function(bool confirmClose) submit,
+}) async {
+  try {
+    return await submit(false);
+  } on SchoolFailure catch (failure) {
+    if (failure.status != 409 || failure.code != 'PENDING_AMENDMENTS_EXIST') {
+      rethrow;
+    }
+    if (!context.mounted) return null;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Còn yêu cầu chờ duyệt'),
+        content: Text(
+          '$scope\nCó ${failure.pendingCount ?? ''} yêu cầu đang chờ. Nếu tiếp tục, tất cả yêu cầu đang chờ trong phạm vi này sẽ hết hạn. Số suất giữ nguyên.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Đợi duyệt'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text('Đóng yêu cầu và $action'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted || confirm != true) return null;
+    return submit(true);
+  }
+}
+
 String mealName(String value) {
   final key = value.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
   return switch (key) {

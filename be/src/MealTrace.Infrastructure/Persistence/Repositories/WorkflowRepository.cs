@@ -13,6 +13,9 @@ namespace MealTrace.Infrastructure.Persistence.Repositories;
 
 internal sealed class WorkflowRepository(MealTraceDbContext db, TimeProvider clock) : IWorkflowRepository
 {
+    public Task<PublishedMealMenu?> ReadPublishedMenuAsync(Guid mealDayId, CancellationToken ct) =>
+        db.ReadPublishedMenuAsync(mealDayId, ct);
+
     private DateOnly Today => SchoolTime.Today(clock.GetUtcNow());
     public async Task<List<AcademicYearResponse>> ListAcademicYearsAsync()
     {

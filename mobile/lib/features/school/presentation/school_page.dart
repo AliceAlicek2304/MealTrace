@@ -29,6 +29,42 @@ class SchoolPage extends StatefulWidget {
   State<SchoolPage> createState() => _SchoolPageState();
 }
 
+class _AmendmentStatus extends StatelessWidget {
+  const _AmendmentStatus(this.summary);
+  final SchoolRecord summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final kitchen = summary.record('kitchenStatus');
+    final current = summary.record('current');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (current != null)
+          Text(
+            "${summary.text('className')} · Bản ${current.number('version')} · ${current.number('count')} suất",
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        if (kitchen != null) ...[
+          Text(
+            kitchen.flag('isCurrentAcknowledged')
+                ? 'Bếp đã tiếp nhận bản hiện hành.'
+                : kitchen['lastAcknowledgedAt'] == null
+                ? 'Đang chờ bếp tiếp nhận.'
+                : 'Đang chờ bếp tiếp nhận lại bản mới.',
+          ),
+          if (kitchen.flag('isReportApproved'))
+            const Text('Báo cáo đã duyệt. Không thể điều chỉnh.')
+          else if (kitchen.flag('hasServing'))
+            const Text('Đã ghi nhận phục vụ. Không thể điều chỉnh.')
+          else if (kitchen.flag('isPreparationLocked'))
+            const Text('Bếp đã khóa chế biến. Không thể điều chỉnh.'),
+        ],
+      ],
+    );
+  }
+}
+
 class _SchoolPageState extends State<SchoolPage> {
   late final SchoolController controller;
   final search = TextEditingController();
@@ -141,9 +177,17 @@ class _SchoolPageState extends State<SchoolPage> {
       ),
     );
     if (done == true && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Đã lưu thành công.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(switch (operation) {
+            SchoolOperation.settle =>
+              'Đã chốt suất. Bếp và giáo viên có thể xem bản chốt.',
+            SchoolOperation.reviewAmendment =>
+              'Đã xử lý yêu cầu. Khi số suất thay đổi, bếp cần tiếp nhận lại.',
+            _ => 'Đã lưu thành công.',
+          }),
+        ),
+      );
       await load();
     }
   }
@@ -780,6 +824,13 @@ class _SchoolPageState extends State<SchoolPage> {
                         ),
                     ],
                   ),
+                if (widget.operation == SchoolOperation.amendments &&
+                    summary != null)
+                  _AmendmentStatus(summary),
+                if (widget.operation == SchoolOperation.portions &&
+                    summary != null &&
+                    !summary.flag('isCancelled'))
+                  PublishedMenuInfo(summary),
                 if (widget.operation == SchoolOperation.portions &&
                     summary != null)
                   MealActions(
@@ -924,6 +975,17 @@ class _SchoolPageState extends State<SchoolPage> {
                           ),
                           const SizedBox(height: 12),
                           RecordDetails(record: record, compact: true),
+                          if (widget.operation == SchoolOperation.portions &&
+                              record.flag('isSettled'))
+                            Text(
+                              "Gốc ${record.number('originalCount')} → ${record.number('count')} suất · Bản ${record.number('version')}",
+                            ),
+                          if (widget.operation ==
+                                  SchoolOperation.workflowDays &&
+                              record.number('pendingAmendmentCount') > 0)
+                            Text(
+                              "${record.number('pendingAmendmentCount')} yêu cầu chờ duyệt",
+                            ),
                         ],
                       ),
                     ),

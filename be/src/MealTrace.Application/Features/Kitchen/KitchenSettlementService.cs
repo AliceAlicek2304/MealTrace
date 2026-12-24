@@ -10,6 +10,7 @@ using MealTrace.Application.Exceptions;
 using MealTrace.Application.Models.Persistence;
 using MealTrace.Domain.Entities;
 using MealTrace.Domain.Security;
+using MealTrace.Domain.Time;
 
 namespace MealTrace.Application.Features.Kitchen;
 
@@ -137,6 +138,7 @@ public sealed class KitchenSettlementService(IKitchenSettlementRepository reposi
             classes.Sum(c => c.OriginalCount), classes.Sum(c => c.AppliedCount), classes.Sum(c => c.Diff),
             classes.Sum(c => c.KitchenAdjustment), classes, token, Acknowledged(day, token))
         {
+            PublishedMenu = await repository.ReadPublishedMenuAsync(day.Id, ct),
             PendingAmendmentCount = visibility.PendingAmendmentCounts.GetValueOrDefault(mealDayId),
             IsPreparationLocked = sessionLocked,
             PreparationLockedAt = lockedAt
@@ -161,8 +163,11 @@ public sealed class KitchenSettlementService(IKitchenSettlementRepository reposi
         var ack = day.Acknowledgements.FirstOrDefault(a => a.SnapshotToken == token && a.AcknowledgedBy == actorId.ToString());
         if (ack is null)
         {
+            var now = clock.GetUtcNow();
+            if (day.Date != SchoolTime.Today(now))
+                throw new KitchenException(409, "ACK_DATE_MISMATCH", "Bếp chỉ được tiếp nhận vào đúng ngày ăn theo giờ Việt Nam.");
             ack = new SettlementAcknowledgement {
-                MealDayId = mealDayId, AcknowledgedAt = clock.GetUtcNow(), AcknowledgedBy = actorId.ToString(),
+                MealDayId = mealDayId, AcknowledgedAt = now, AcknowledgedBy = actorId.ToString(),
                 AcknowledgedByName = await repository.GetActorNameAsync(actorId, ct), SnapshotToken = token,
                 PortionsCount = Groups(day).Sum(g => g.OrderByDescending(s => s.Version).First().Count),
                 Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim()

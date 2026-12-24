@@ -2,6 +2,14 @@ import 'school_models.dart';
 
 typedef ServingFields = Map<String, Object?>;
 
+int? portionInput(String text, {bool allowZero = false}) {
+  final count = int.tryParse(text.trim(), radix: 10);
+  if (count == null || count < (allowZero ? 0 : 1) || count > 2147483647) {
+    return null;
+  }
+  return count;
+}
+
 bool sameServingInput(Object? left, Object? right) {
   if (left is Map && right is Map) {
     return left.length == right.length &&

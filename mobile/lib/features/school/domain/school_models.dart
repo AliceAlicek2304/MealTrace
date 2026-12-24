@@ -68,10 +68,12 @@ enum SchoolOperation {
   revokeMonthlyReportScope,
   userDetail,
   sendTestNotification,
+  kitchenMealDays,
   kitchenSettlements,
   kitchenDiff,
   kitchenHistory,
   acknowledgeKitchen,
+  lockPreparation,
   studentImportHistory,
   studentImportBatch,
   previewStudentImport,
@@ -201,9 +203,16 @@ class SchoolResult {
 }
 
 class SchoolFailure implements Exception {
-  const SchoolFailure(this.message, {this.status});
+  const SchoolFailure(
+    this.message, {
+    this.status,
+    this.code,
+    this.pendingCount,
+  });
   final String message;
   final int? status;
+  final String? code;
+  final int? pendingCount;
 }
 
 abstract interface class SchoolRepository {
@@ -258,6 +267,7 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.exceptionHistory ||
   SchoolOperation.recordException ||
   SchoolOperation.requestAmendment => staffRoles,
+  SchoolOperation.kitchenMealDays ||
   SchoolOperation.kitchenSettlements ||
   SchoolOperation.servingDetail ||
   SchoolOperation.servingLookup ||
@@ -295,6 +305,7 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.meals ||
   SchoolOperation.mealDetail => kitchenRoles,
   SchoolOperation.acknowledgeKitchen ||
+  SchoolOperation.lockPreparation ||
   SchoolOperation.createServing ||
   SchoolOperation.correctServing ||
   SchoolOperation.uploadServingPhoto => const ['KITCHEN_STAFF'],

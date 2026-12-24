@@ -5,14 +5,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AxiosError } from 'axios'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
+import { schoolToday } from '../../lib/schoolTime'
 import { canOpenPage } from '../../lib/navigation'
 import { KitchenSettlementsPage } from './KitchenSettlementsPage'
 
 vi.mock('sonner', () => ({ Toaster: () => null, toast: { success: vi.fn(), error: vi.fn() } }))
 let cache: QueryClient
 const token = 'a'.repeat(64)
-const day = { mealDayId: 'day-1', date: '2026-10-19', sessionType: 'Bữa trưa', originalPortions: 30, appliedPortions: 32, diff: 2, isAcknowledged: false }
-const detail = { appliedTotal: 32, originalTotal: 30, totalDiff: 2, snapshotToken: token, isAcknowledged: false, classDiffs: [{ classId: 'class-1', className: 'A3', originalCount: 30, appliedCount: 32, kitchenAdjustment: 2, currentVersion: 2, hasCompleteRoster: false, addedStudents: [], removedStudents: [] }] }
+const day = { mealDayId: 'day-1', date: schoolToday(), sessionType: 'Bữa trưa', originalPortions: 30, appliedPortions: 32, diff: 2, isAcknowledged: false }
+const detail = { date: day.date, appliedTotal: 32, originalTotal: 30, totalDiff: 2, snapshotToken: token, isAcknowledged: false, classDiffs: [{ classId: 'class-1', className: 'A3', originalCount: 30, appliedCount: 32, kitchenAdjustment: 2, currentVersion: 2, hasCompleteRoster: false, addedStudents: [], removedStudents: [] }] }
 beforeEach(() => {
   vi.clearAllMocks()
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
@@ -64,6 +65,36 @@ it('kitchen navigation is restricted to school managers and kitchen staff', () =
   expect(canOpenPage('kitchen', ['KITCHEN_STAFF'])).toBe(true)
   expect(canOpenPage('kitchen', ['PARENT'])).toBe(false)
   expect(canOpenPage('kitchen', ['TEACHER'])).toBe(false)
+})
+it('keeps other dates read only and displays the published menu', async () => {
+  const date = '2020-05-12'
+  vi.spyOn(api, 'get').mockImplementation(async url => ({ data: url.endsWith('/search')
+    ? { items: [{ ...day, date }], total: 1 }
+    : url.endsWith('/diff') ? { ...detail, date, publishedMenu: { version: 3, dishes: ['Canh bí đỏ'] } } : [] }))
+  mount()
+  fireEvent.click(await screen.findByText('Xem đối chiếu'))
+  await screen.findByText(/Canh bí đỏ/)
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByText('Bắt đầu chế biến')).toBeNull()
+})
+it('requires a separate confirmation before closing pending requests in the selected class', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async url => ({ data: url.endsWith('/search')
+    ? { items: [day], total: 1 } : url.endsWith('/diff') ? { ...detail, isAcknowledged: true } : [] }))
+  const conflict = new AxiosError('pending')
+  conflict.response = { status: 409, data: { code: 'PENDING_AMENDMENTS_EXIST', pendingCount: 2 } } as NonNullable<AxiosError['response']>
+  const post = vi.spyOn(api, 'post').mockRejectedValueOnce(conflict).mockResolvedValue({ data: { expiredAmendmentCount: 2 } })
+  mount()
+  fireEvent.click(await screen.findByText('Đối chiếu / tiếp nhận'))
+  fireEvent.change(await screen.findByLabelText('Phạm vi chế biến'), { target: { value: 'class-1' } })
+  fireEvent.click(screen.getByText('Bắt đầu chế biến'))
+  expect(post).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Khóa chế biến'))
+  await screen.findByText(/2 yêu cầu đang chờ/)
+  const path = '/kitchen/settlements/day-1/preparation-lock'
+  const input = { classId: 'class-1', snapshotToken: token }
+  expect(post).toHaveBeenCalledExactlyOnceWith(path, { ...input, confirmClosePendingAmendments: false })
+  fireEvent.click(screen.getByText('Đóng yêu cầu và khóa chế biến'))
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith(path, { ...input, confirmClosePendingAmendments: true }))
 })
 it('admin can inspect current portions and history without acknowledgement controls', async () => {
   vi.spyOn(api, 'get').mockImplementation(async url => ({ data: url.endsWith('/search') ? { items: [day], total: 1 } : url.endsWith('/diff') ? detail : [] }))

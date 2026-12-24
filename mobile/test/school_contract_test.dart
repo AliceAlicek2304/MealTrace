@@ -22,7 +22,6 @@ void main() {
       'GET /api/auth/me', 'POST /api/auth/logout',
       // Search variants retain the same business UI and support the full dataset.
       'GET /api/parent/absences',
-      'GET /api/meal-days',
       'GET /api/kitchen/settlements',
     ]);
     final features = Directory('../be/src/MealTrace.Api/Features');

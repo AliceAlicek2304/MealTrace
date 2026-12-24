@@ -177,6 +177,7 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
     'POST',
     '/admin/notifications/test',
   ),
+  SchoolOperation.kitchenMealDays: ApiRoute('GET', '/meal-days'),
   SchoolOperation.kitchenSettlements: ApiRoute(
     'GET',
     '/kitchen/settlements/search',
@@ -192,6 +193,10 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
   SchoolOperation.acknowledgeKitchen: ApiRoute(
     'POST',
     '/kitchen/settlements/{id}/acknowledge',
+  ),
+  SchoolOperation.lockPreparation: ApiRoute(
+    'POST',
+    '/kitchen/settlements/{id}/preparation-lock',
   ),
   SchoolOperation.studentImportHistory: ApiRoute(
     'GET',
@@ -345,6 +350,7 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
 };
 
 const arrayOperations = {
+  SchoolOperation.kitchenMealDays,
   SchoolOperation.servingHistory,
   SchoolOperation.kitchenHistory,
   SchoolOperation.parentLinkClasses,
@@ -465,6 +471,7 @@ List<String> queryFields(SchoolOperation operation) => switch (operation) {
     'page',
     'pageSize',
   ],
+  SchoolOperation.kitchenMealDays => ['from', 'to'],
   SchoolOperation.kitchenSettlements => ['date', 'page', 'pageSize'],
   SchoolOperation.workflowDays => ['date', 'page'],
   SchoolOperation.teacherAttendance => ['classId', 'date'],
@@ -612,6 +619,10 @@ class SchoolRepositoryImpl implements SchoolRepository {
         );
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        if (response.statusCode == 409 || response.statusCode == 400) {
+          final failure = _kitchenFailure(response);
+          if (failure != null) throw failure;
+        }
         throw SchoolFailure(switch (response.statusCode) {
           401 => 'Phiên đã hết hạn. Vui lòng đăng nhập lại.',
           403 => 'Bạn không có quyền thực hiện thao tác này.',
@@ -789,6 +800,39 @@ class SchoolRepositoryImpl implements SchoolRepository {
     } on FormatException {
       return null;
     }
+  }
+
+  static SchoolFailure? _kitchenFailure(http.Response response) {
+    final code = _errorCode(response.body);
+    final message = switch (code) {
+      'PENDING_AMENDMENTS_EXIST' => 'Còn yêu cầu điều chỉnh đang chờ duyệt.',
+      'ACK_DATE_MISMATCH' => 'Chỉ được tiếp nhận vào đúng ngày ăn.',
+      'STALE_SETTLEMENT' || 'INVALID_SETTLEMENT_SNAPSHOT' =>
+        'Bản chốt đã thay đổi. Tải lại và đối chiếu số suất mới.',
+      'KITCHEN_ACK_REQUIRED' => 'Bếp cần tiếp nhận bản suất hiện hành trước.',
+      'KITCHEN_PREPARATION_LOCKED' =>
+        'Bếp đã khóa chế biến. Không thể điều chỉnh suất.',
+      'PREPARATION_LOCK_CONFLICT' =>
+        'Trạng thái chế biến vừa thay đổi. Tải lại để kiểm tra.',
+      'REPORT_PERIOD_LOCKED' =>
+        'Kỳ báo cáo đã duyệt. Không thể điều chỉnh suất.',
+      'SERVING_ALREADY_RECORDED' ||
+      'SERVING_CONFLICT' => 'Lớp đã ghi nhận phục vụ. Hãy mở lại hồ sơ.',
+      'VARIANCE_REASON_REQUIRED' => 'Cần nhập lý do chênh lệch số suất.',
+      'INVALID_PORTION_COUNTS' =>
+        'Kiểm tra số suất nấu và số suất thực phục vụ.',
+      _ => null,
+    };
+    if (message == null) return null;
+    final pending = code == 'PENDING_AMENDMENTS_EXIST'
+        ? jsonDecode(response.body)['pendingCount']
+        : null;
+    return SchoolFailure(
+      message,
+      status: response.statusCode,
+      code: code,
+      pendingCount: pending is int ? pending : null,
+    );
   }
 
   static String _businessError(String body) {

@@ -1,5 +1,6 @@
 using MealTrace.Application.Abstractions.Repositories;
 using MealTrace.Application.Models.Persistence;
+using MealTrace.Application.Dtos.Workflow;
 using MealTrace.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using MealTrace.Domain.Time;
@@ -8,6 +9,9 @@ namespace MealTrace.Infrastructure.Persistence.Repositories;
 
 public class KitchenSettlementRepository : IKitchenSettlementRepository
 {
+    public Task<PublishedMealMenu?> ReadPublishedMenuAsync(Guid mealDayId, CancellationToken ct) =>
+        _db.ReadPublishedMenuAsync(mealDayId, ct);
+
     private readonly MealTraceDbContext _db;
     private readonly TimeProvider _clock;
 

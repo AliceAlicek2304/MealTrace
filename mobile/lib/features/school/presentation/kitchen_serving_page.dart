@@ -82,6 +82,11 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
         await openRecord(reference.id, reference: reference);
         return;
       }
+      if (!day.flag('isAcknowledged')) {
+        throw const SchoolFailure(
+          'Vào Tiếp nhận suất ăn để xác nhận bản hiện hành, sau đó tải lại.',
+        );
+      }
       final results = await Future.wait([
         widget.school.execute(
           SchoolOperation.portions,
@@ -136,6 +141,7 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
           controller: widget.school,
           title: label,
           date: mealDate,
+          settledCount: classroom.number('appliedCount'),
           creation: {
             'mealDayId': dayId,
             'classId': classId,
@@ -148,7 +154,6 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
               ServingDishDraft(dish.text('recipeName'), {
                 'plannedRecipeVersionId': dish.text('recipeVersionId'),
                 'actualRecipeVersionId': dish.text('recipeVersionId'),
-                'servedPortions': 0,
               }),
           ],
         ),
@@ -201,6 +206,15 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
       title: const Text('Ghi nhận phục vụ'),
       actions: [
         IconButton(
+          tooltip: 'Tải lại phiên ăn',
+          icon: const Icon(Icons.refresh),
+          onPressed: preparing
+              ? null
+              : () => setState(() {
+                  sessions = _load();
+                }),
+        ),
+        IconButton(
           tooltip: 'Ảnh minh chứng trên máy',
           icon: const Icon(Icons.photo_library_outlined),
           onPressed: () =>
@@ -237,7 +251,7 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
                     ExpansionTile(
                       title: Text(mealName(day.text('sessionType'))),
                       subtitle: Text(
-                        "${day.records('classes').length} lớp · ${day.number('appliedPortions')} suất đã chốt",
+                        "${day.records('classes').length} lớp · ${day.number('appliedPortions')} suất đã chốt\n${day.flag('isAcknowledged') ? 'Đã tiếp nhận' : 'Cần tiếp nhận bản hiện hành'}",
                       ),
                       children: [
                         for (final classroom in day.records('classes'))
@@ -424,6 +438,7 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
           title: label,
           date: date,
           current: detail,
+          settledCount: currentPortion!.number('count'),
           currentSettlementId: settlementId,
           currentSnapshotToken: snapshotToken,
           dishes: [
@@ -442,7 +457,6 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
                 ServingDishDraft(entry.value, {
                   'plannedRecipeVersionId': entry.key,
                   'actualRecipeVersionId': entry.key,
-                  'servedPortions': 0,
                 }),
           ],
         ),
@@ -526,6 +540,14 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
                       'Bản hiện hành ${detail.number('version')}',
                       subtitle: schoolTimestamp(detail.text('recordedAt')),
                     ),
+                    if (detail['cookedPortions'] != null)
+                      Text(
+                        "Đã nấu ${detail.number('cookedPortions')} suất · Phục vụ ${detail.number('mealServedPortions')} suất",
+                      ),
+                    if (detail.text('varianceReason').isNotEmpty)
+                      Text(
+                        "Lý do chênh lệch: ${detail.text('varianceReason')}",
+                      ),
                     if (detail.flag('hasSourceGap'))
                       const Text('Có nguyên liệu chưa đủ nguồn'),
                     for (final (index, dish)
@@ -535,6 +557,10 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
                           "Món ${index + 1} · ${dish.number('servedPortions')} suất",
                         ),
                         children: [
+                          if (dish['dishCookedPortions'] != null)
+                            Text(
+                              "Đã nấu ${dish.number('dishCookedPortions')} suất cho món này",
+                            ),
                           if (dish.text('substitutionReason').isNotEmpty)
                             ListTile(
                               title: const Text('Đổi món'),

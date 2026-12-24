@@ -246,11 +246,11 @@ void main() {
               'settlementId': 'settlement',
               'snapshotToken': 'snapshot',
             },
+            settledCount: 20,
             dishes: const [
               ServingDishDraft('Trứng hấp', {
                 'plannedRecipeVersionId': 'recipe',
                 'actualRecipeVersionId': 'recipe',
-                'servedPortions': 0,
               }),
             ],
           ),
@@ -272,6 +272,14 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Số suất đã nấu'),
+        '20',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Số suất phục vụ toàn bữa'),
+        '20',
+      );
       await tap('Trứng hấp');
       await tester.enterText(find.byType(TextField).first, '20');
       await tap('Thêm nguyên liệu');
@@ -298,6 +306,9 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(keys, hasLength(2));
       expect(keys.first, keys.last);
+      expect(posted?['cookedPortions'], 20);
+      expect(posted?['mealServedPortions'], 20);
+      expect(posted?['confirmClosePendingAmendments'], isFalse);
       expect(posted?['dishes'], [
         {
           'plannedRecipeVersionId': 'recipe',
@@ -320,6 +331,77 @@ void main() {
           ],
         },
       ]);
+    },
+  );
+
+  testWidgets(
+    'zero portions require a reason and remain distinct from untouched dishes',
+    (tester) async {
+      Map<String, dynamic>? posted;
+      final repo = SchoolRepositoryImpl(
+        MockClient((request) async {
+          posted = jsonDecode(request.body) as Map<String, dynamic>;
+          return json({
+            'id': servingId,
+            'version': 1,
+            'versionId': versionId,
+          }, 201);
+        }),
+        'https://mealtrace.test/api',
+        () => 'fixture-session',
+      );
+      final school = SchoolController(repo, ['KITCHEN_STAFF'], () async {});
+      addTearDown(repo.dispose);
+      addTearDown(school.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ServingEditor(
+            controller: school,
+            title: 'A1',
+            date: '2026-12-02',
+            settledCount: 20,
+            creation: {
+              'mealDayId': serverId,
+              'classId': photoId,
+              'settlementId': versionId,
+              'snapshotToken': 'a' * 64,
+            },
+            dishes: const [
+              ServingDishDraft('Canh', {
+                'plannedRecipeVersionId': 'a',
+                'actualRecipeVersionId': 'a',
+                'servedPortions': 0,
+                'dishCookedPortions': 20,
+              }),
+              ServingDishDraft('Cơm', {
+                'plannedRecipeVersionId': 'b',
+                'actualRecipeVersionId': 'b',
+              }),
+            ],
+          ),
+        ),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Số suất đã nấu'),
+        '20',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Số suất phục vụ toàn bữa'),
+        '0',
+      );
+      await tester.tap(find.text('Lưu bản phục vụ'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nhập lý do chênh lệch'), findsOneWidget);
+      expect(posted, isNull);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Lý do chênh lệch'),
+        'Hủy bữa sau khi nấu',
+      );
+      await tester.tap(find.text('Lưu bản phục vụ'));
+      await tester.pumpAndSettle();
+      expect(posted?['mealServedPortions'], 0);
+      expect(posted?['dishes'].single['servedPortions'], 0);
+      expect(posted?['dishes'].single['dishCookedPortions'], 20);
     },
   );
 
@@ -351,7 +433,13 @@ void main() {
           controller: school,
           title: 'A1 · Bữa trưa',
           date: '2026-12-02',
-          current: SchoolRecord({'id': servingId, 'version': 1}),
+          settledCount: 22,
+          current: SchoolRecord({
+            'id': servingId,
+            'version': 1,
+            'cookedPortions': 20,
+            'mealServedPortions': 20,
+          }),
           currentSettlementId: 'current-settlement',
           currentSnapshotToken: 'b' * 64,
           dishes: const [
@@ -365,14 +453,29 @@ void main() {
       ),
     );
 
+    await tester.scrollUntilVisible(
+      find.text('Lý do điều chỉnh'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.enterText(
-      find.byType(TextField),
+      find.widgetWithText(TextField, 'Lý do điều chỉnh'),
       'Cập nhật sau điều chỉnh suất',
     );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Lý do chênh lệch'),
+      'Nấu trước khi bổ sung',
+    );
+    await tester.ensureVisible(find.text('Lưu bản phục vụ'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Lưu bản phục vụ'));
     await tester.pumpAndSettle();
 
     expect(posted, containsPair('expectedVersion', 1));
+    expect(posted, containsPair('cookedPortions', 20));
+    expect(posted, containsPair('mealServedPortions', 20));
+    expect(posted, containsPair('varianceReason', 'Nấu trước khi bổ sung'));
+    expect(posted, isNot(contains('confirmClosePendingAmendments')));
     expect(posted, containsPair('reason', 'Cập nhật sau điều chỉnh suất'));
     expect(posted, containsPair('settlementId', 'current-settlement'));
     expect(posted, containsPair('snapshotToken', 'b' * 64));

@@ -10,6 +10,39 @@ import 'package:mealtrace_mobile/features/school/presentation/school_page.dart';
 import 'support/school_fixtures.dart';
 
 void main() {
+  testWidgets(
+    'Teacher sees the amended count and the need for kitchen acknowledgement',
+    (tester) async {
+      final repo = FakeSchoolRepository();
+      repo.handler = (op, context, input) async => SchoolResult(
+        summary: SchoolRecord({
+          'className': 'A1',
+          'current': {'version': 2, 'count': 30},
+          'kitchenStatus': {
+            'isCurrentAcknowledged': false,
+            'lastAcknowledgedAt': '2026-12-28T02:00:00Z',
+          },
+        }),
+        records: [],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SchoolPage(
+            operation: SchoolOperation.amendments,
+            title: 'Điều chỉnh',
+            repository: repo,
+            roles: const ['TEACHER'],
+            onUnauthorized: () async {},
+            contextValues: const {'dayId': otherId, 'classId': schoolId},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('A1 · Bản 2 · 30 suất'), findsOneWidget);
+      expect(find.text('Đang chờ bếp tiếp nhận lại bản mới.'), findsOneWidget);
+    },
+  );
+
   test('Parent can open their child features without staff permissions', () {
     for (final operation in [
       SchoolOperation.children,

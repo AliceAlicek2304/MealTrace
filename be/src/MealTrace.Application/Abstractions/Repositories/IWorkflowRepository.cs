@@ -9,6 +9,7 @@ namespace MealTrace.Application.Abstractions.Repositories;
 /// <summary>Typed data operations for this module. Mutation methods do not commit; the use case owns the unit of work.</summary>
 public interface IWorkflowRepository
 {
+    Task<PublishedMealMenu?> ReadPublishedMenuAsync(Guid mealDayId, CancellationToken ct);
     Task<List<AcademicYearResponse>> ListAcademicYearsAsync();
     Task<List<string>> ListSchoolYearCodesAsync();
     Task<Dictionary<string, AcademicYear>> GetAcademicYearsByCodeAsync();
