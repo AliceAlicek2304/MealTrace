@@ -4,6 +4,8 @@ import '../../../core/presentation/meal_widgets.dart';
 import '../domain/school_models.dart';
 import '../domain/serving_draft.dart';
 import 'kitchen_workflow_widgets.dart';
+import 'kitchen_conflict.dart';
+import 'cooking_plan.dart';
 import 'school_controller.dart';
 import 'serving_editor.dart';
 
@@ -48,47 +50,109 @@ class _CookingPageState extends State<CookingPage> {
     load();
   }
 
+  late CookingPlan plan = (
+    creation: widget.creation,
+    settledCount: widget.settledCount,
+    dishes: widget.dishes,
+  );
+  String? conflict;
+
   Future<void> load() async {
     setState(() {
       loading = true;
       failed = false;
     });
     try {
-      final result = await widget.controller.execute(
-        SchoolOperation.cookingPreparation,
-        input: {
-          'mealDayId': widget.creation['mealDayId'],
-          'classId': widget.creation['classId'],
-        },
-      );
-      if (!mounted) return;
-      final detail = result.summary;
-      revision = detail.number('revision');
-      staff = detail.text('staffName');
-      changedMenu =
-          detail.text('menuVersionId') != widget.creation['menuVersionId'] ||
-          detail.text('settlementId') != widget.creation['settlementId'];
-      if (!changedMenu) {
-        final saved = {
-          for (final d in detail.records('dishes'))
-            d.text('plannedRecipeVersionId'): d,
-        };
-        dishes = [
-          for (final dish in widget.dishes)
-            if (saved[dish.fields['plannedRecipeVersionId']] case final row?)
-              restoreDish(dish.label, row, detail)
-            else
-              dish,
-        ];
-      }
+      await applyPlan(plan);
     } on SchoolFailure catch (error) {
-      if (mounted && error.status != 404) {
+      if (mounted) {
         failed = true;
         workflowError(context, error);
       }
     } finally {
       if (mounted) setState(() => loading = false);
     }
+  }
+
+  Future<void> reloadPlan(SchoolRecord day) async {
+    final room = day
+        .records('classDiffs')
+        .where((row) => row.text('classId') == plan.creation['classId'])
+        .firstOrNull;
+    if (room == null ||
+        (!room.flag('isPreparationLocked') &&
+            !day.flag('isPreparationLocked'))) {
+      throw const SchoolFailure(
+        'Kiểm tra lại lớp và khóa chế biến tại Tiếp nhận suất ăn.',
+      );
+    }
+    if (room.flag('hasServing')) {
+      throw const SchoolFailure(
+        'Lớp đã phục vụ. Quay lại danh sách để mở hồ sơ.',
+      );
+    }
+    final fresh = await loadCookingPlan(widget.controller, day, room);
+    await applyPlan(fresh);
+  }
+
+  Future<void> reload() async {
+    if (saving) return;
+    setState(() => saving = true);
+    try {
+      if (dirty && !await confirmDiscard(context, reload: true)) return;
+      if (!mounted) return;
+      final day = await reviewedDay(
+        context,
+        widget.controller,
+        plan.creation['mealDayId'] as String,
+      );
+      if (mounted) await reloadPlan(day);
+    } on SchoolFailure catch (error) {
+      if (mounted) workflowError(context, error);
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> applyPlan(CookingPlan fresh) async {
+    SchoolRecord? detail;
+    try {
+      detail = (await widget.controller.execute(
+        SchoolOperation.cookingPreparation,
+        input: {
+          'mealDayId': fresh.creation['mealDayId'],
+          'classId': fresh.creation['classId'],
+        },
+      )).summary;
+    } on SchoolFailure catch (error) {
+      if (error.status != 404 || revision > 0) rethrow;
+    }
+    if (!mounted) return;
+    final changed =
+        detail != null &&
+        (detail.text('menuVersionId') != fresh.creation['menuVersionId'] ||
+            detail.text('settlementId') != fresh.creation['settlementId']);
+    final saved = {
+      if (detail != null && !changed)
+        for (final row in detail.records('dishes'))
+          row.text('plannedRecipeVersionId'): row,
+    };
+    final restored = [
+      for (final dish in fresh.dishes)
+        if (saved[dish.fields['plannedRecipeVersionId']] case final row?)
+          restoreDish(dish.label, row, detail!)
+        else
+          dish,
+    ];
+    setState(() {
+      plan = fresh;
+      dishes = restored;
+      changedMenu = changed;
+      revision = detail?.number('revision') ?? 0;
+      staff = detail?.text('staffName') ?? '';
+      conflict = null;
+      dirty = false;
+    });
   }
 
   ServingDishDraft restoreDish(
@@ -130,7 +194,7 @@ class _CookingPageState extends State<CookingPage> {
         widget.date,
         dishes[index],
         cooking: true,
-        settledCount: widget.settledCount,
+        settledCount: plan.settledCount,
       ),
     );
     if (result != null && mounted) {
@@ -142,13 +206,13 @@ class _CookingPageState extends State<CookingPage> {
   }
 
   Future<void> save() async {
-    if (saving || ready.isEmpty || !dirty) return;
+    if (conflict != null || saving || ready.isEmpty || !dirty) return;
     setState(() => saving = true);
     try {
       final result = await widget.controller.execute(
         SchoolOperation.savePreparation,
         input: {
-          ...widget.creation,
+          ...plan.creation,
           'expectedRevision': revision,
           'dishes': [
             for (final dish in ready)
@@ -168,7 +232,9 @@ class _CookingPageState extends State<CookingPage> {
         'Đã lưu nguồn chế biến. Có thể quay lại ghi phục vụ sau.',
       );
     } on SchoolFailure catch (error) {
-      if (mounted) workflowError(context, error);
+      if (!mounted) return;
+      conflict = kitchenConflict(error);
+      if (conflict == null) workflowError(context, error);
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -204,8 +270,9 @@ class _CookingPageState extends State<CookingPage> {
         controller: widget.controller,
         title: widget.title,
         date: widget.date,
-        settledCount: widget.settledCount,
-        creation: {...widget.creation, 'preparationRevision': revision},
+        settledCount: plan.settledCount,
+        onReload: reloadPlan,
+        creation: {...plan.creation, 'preparationRevision': revision},
         dishes: prepared,
       ),
     );
@@ -220,6 +287,7 @@ class _CookingPageState extends State<CookingPage> {
       final discard = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
+          scrollable: true,
           title: const Text('Bỏ thay đổi chưa lưu?'),
           content: const Text(
             'Các nguyên liệu và phiếu nguồn vừa chỉnh sẽ chưa được lưu lên máy chủ.',
@@ -240,6 +308,9 @@ class _CookingPageState extends State<CookingPage> {
     },
     child: Scaffold(
       appBar: AppBar(title: const Text('Chế biến')),
+      bottomNavigationBar: conflict == null
+          ? null
+          : KitchenConflictBar(conflict!, saving ? null : reload),
       body: SafeArea(
         child: loading
             ? const Center(child: CircularProgressIndicator())
@@ -255,7 +326,7 @@ class _CookingPageState extends State<CookingPage> {
                 children: [
                   MealSectionTitle(widget.title),
                   Text(
-                    'Đã chốt ${widget.settledCount} suất · ${ready.length}/${dishes.length} món đã nhập',
+                    'Đã chốt ${plan.settledCount} suất · ${ready.length}/${dishes.length} món đã nhập',
                   ),
                   const SizedBox(height: 12),
                   if (changedMenu)
@@ -282,7 +353,9 @@ class _CookingPageState extends State<CookingPage> {
                     ),
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    onPressed: dirty && !saving ? save : null,
+                    onPressed: dirty && !saving && conflict == null
+                        ? save
+                        : null,
                     icon: const Icon(Icons.save_outlined),
                     label: Text(saving ? 'Đang lưu…' : 'Lưu chế biến'),
                   ),
@@ -297,7 +370,11 @@ class _CookingPageState extends State<CookingPage> {
                   ),
                   OutlinedButton.icon(
                     onPressed:
-                        revision > 0 && !dirty && ready.isNotEmpty && !saving
+                        conflict == null &&
+                            revision > 0 &&
+                            !dirty &&
+                            ready.isNotEmpty &&
+                            !saving
                         ? serve
                         : null,
                     icon: const Icon(Icons.room_service_outlined),

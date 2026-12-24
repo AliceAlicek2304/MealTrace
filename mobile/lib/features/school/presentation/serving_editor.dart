@@ -7,6 +7,7 @@ import '../domain/serving_draft.dart';
 import 'kitchen_workflow_widgets.dart';
 import 'school_controller.dart';
 import 'preparation_review.dart';
+import 'kitchen_conflict.dart';
 import 'serving_ingredient_editor.dart';
 
 class ServingEditor extends StatefulWidget {
@@ -21,6 +22,7 @@ class ServingEditor extends StatefulWidget {
     this.current,
     this.currentSettlementId,
     this.currentSnapshotToken,
+    this.onReload,
   });
 
   final SchoolController controller;
@@ -32,6 +34,7 @@ class ServingEditor extends StatefulWidget {
   final SchoolRecord? current;
   final String? currentSettlementId;
   final String? currentSnapshotToken;
+  final Future<void> Function(SchoolRecord day)? onReload;
 
   @override
   State<ServingEditor> createState() => _ServingEditorState();
@@ -51,6 +54,36 @@ class _ServingEditorState extends State<ServingEditor> {
     text: widget.current?.text('varianceReason'),
   );
   bool busy = false;
+  String? conflict;
+  bool dirty = false;
+
+  void markDirty() {
+    if (!dirty && mounted) setState(() => dirty = true);
+  }
+
+  Future<void> reload() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      if (dirty && !await confirmDiscard(context, reload: true)) return;
+      if (!mounted) return;
+      final dayId =
+          widget.current?.text('mealDayId') ??
+          widget.creation?['mealDayId'] as String?;
+      if (dayId == null || widget.onReload == null) {
+        throw const SchoolFailure('Mở lại lớp để đối chiếu bản mới.');
+      }
+      final day = await reviewedDay(context, widget.controller, dayId);
+      if (!mounted) return;
+      await widget.onReload!(day);
+      if (mounted) Navigator.pop(context);
+    } on SchoolFailure catch (error) {
+      if (mounted) workflowError(context, error);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   ServingFields? lastPayload;
   String? requestId;
 
@@ -73,11 +106,16 @@ class _ServingEditorState extends State<ServingEditor> {
         prepared: prepared,
       ),
     );
-    if (mounted && edited != null) setState(() => dishes[index] = edited);
+    if (mounted && edited != null) {
+      setState(() {
+        dishes[index] = edited;
+        dirty = true;
+      });
+    }
   }
 
   Future<void> save() async {
-    if (busy) return;
+    if (busy || conflict != null) return;
     final cookedCount = portionInput(cooked.text);
     final servedCount = portionInput(served.text, allowZero: true);
     final entered = dishes
@@ -170,6 +208,7 @@ class _ServingEditorState extends State<ServingEditor> {
       }
       payload['clientRequestId'] = requestId;
     }
+    FocusScope.of(context).unfocus();
     setState(() => busy = true);
     try {
       final result = widget.current != null
@@ -195,88 +234,109 @@ class _ServingEditorState extends State<ServingEditor> {
             );
       if (mounted && result != null) Navigator.of(context).pop(result.summary);
     } on SchoolFailure catch (error) {
-      if (mounted) workflowError(context, error);
+      if (!mounted) return;
+      conflict = kitchenConflict(error);
+      if (conflict == null) workflowError(context, error);
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        widget.current == null ? 'Ghi nhận phục vụ' : 'Điều chỉnh phục vụ',
-      ),
-    ),
-    bottomNavigationBar: Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.all(12),
-        child: FilledButton(
-          onPressed: busy ? null : save,
-          child: Text(busy ? 'Đang lưu…' : 'Lưu bản phục vụ'),
+  Widget build(BuildContext context) => PopScope<SchoolRecord>(
+    canPop: !busy && !dirty,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop || busy || !dirty) return;
+      if (await confirmDiscard(context) && context.mounted) {
+        Navigator.pop(context);
+      }
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.current == null ? 'Ghi nhận phục vụ' : 'Điều chỉnh phục vụ',
         ),
       ),
-    ),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          MealSectionTitle(widget.title),
-          Text(
-            'Đã chốt ${widget.settledCount} suất. Nhập số thực tế của cả bữa, không cộng số suất các món.',
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: cooked,
-            enabled: !busy,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Số suất đã nấu'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: served,
-            enabled: !busy,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Số suất phục vụ toàn bữa',
+      bottomNavigationBar: conflict != null
+          ? KitchenConflictBar(conflict!, busy ? null : reload)
+          : Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: SafeArea(
+                top: false,
+                minimum: const EdgeInsets.all(12),
+                child: FilledButton(
+                  onPressed: busy ? null : save,
+                  child: Text(busy ? 'Đang lưu…' : 'Lưu bản phục vụ'),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: variance,
-            enabled: !busy,
-            maxLength: 500,
-            decoration: const InputDecoration(
-              labelText: 'Lý do chênh lệch',
-              helperText: 'Khi số suất khác nhau hoặc có món phục vụ 0 suất',
-              helperMaxLines: 2,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            MealSectionTitle(widget.title),
+            Text(
+              'Đã chốt ${widget.settledCount} suất. Nhập số thực tế của cả bữa, không cộng số suất các món.',
             ),
-          ),
-          MealSectionTitle(
-            'Món thực tế',
-            subtitle: prepared
-                ? 'Nguồn đã lưu ở bước chế biến. Nhập số suất của từng món, kể cả 0.'
-                : 'Chỉ lưu các món đã nhập số suất. Nhập 0 nếu đã nấu nhưng không phục vụ.',
-          ),
-          for (final (index, dish) in dishes.indexed)
-            WorkflowCard(
-              title: dish.label,
-              subtitle: dish.fields['servedPortions'] != null
-                  ? '${dish.fields['servedPortions']} suất'
-                  : 'Chưa nhập số suất',
-              onTap: busy ? null : () => editDish(index),
-            ),
-          if (widget.current != null)
+            const SizedBox(height: 12),
             TextField(
-              controller: reason,
+              controller: cooked,
               enabled: !busy,
-              maxLength: 500,
-              decoration: const InputDecoration(labelText: 'Lý do điều chỉnh'),
+              onChanged: (_) => markDirty(),
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Số suất đã nấu'),
             ),
-          const SizedBox(height: 16),
-        ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: served,
+              enabled: !busy,
+              onChanged: (_) => markDirty(),
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Số suất phục vụ toàn bữa',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: variance,
+              enabled: !busy,
+              onChanged: (_) => markDirty(),
+              maxLength: 500,
+              decoration: const InputDecoration(
+                labelText: 'Lý do chênh lệch',
+                helperText: 'Khi số suất khác nhau hoặc có món phục vụ 0 suất',
+                helperMaxLines: 2,
+              ),
+            ),
+            MealSectionTitle(
+              'Món thực tế',
+              subtitle: prepared
+                  ? 'Nguồn đã lưu ở bước chế biến. Nhập số suất của từng món, kể cả 0.'
+                  : 'Chỉ lưu các món đã nhập số suất. Nhập 0 nếu đã nấu nhưng không phục vụ.',
+            ),
+            for (final (index, dish) in dishes.indexed)
+              WorkflowCard(
+                title: dish.label,
+                subtitle: dish.fields['servedPortions'] != null
+                    ? '${dish.fields['servedPortions']} suất'
+                    : 'Chưa nhập số suất',
+                onTap: busy ? null : () => editDish(index),
+              ),
+            if (widget.current != null)
+              TextField(
+                controller: reason,
+                enabled: !busy,
+                onChanged: (_) => markDirty(),
+                maxLength: 500,
+                decoration: const InputDecoration(
+                  labelText: 'Lý do điều chỉnh',
+                ),
+              ),
+            const SizedBox(height: 16),
+          ],
+        ),
       ),
     ),
   );
