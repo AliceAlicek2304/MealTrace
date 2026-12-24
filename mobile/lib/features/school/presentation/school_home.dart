@@ -143,7 +143,7 @@ class _SchoolHomeState extends State<SchoolHome> with WidgetsBindingObserver {
       if (photoSync != null)
         (
           operation: SchoolOperation.createServing,
-          title: 'Ghi nhận phục vụ',
+          title: 'Chế biến và phục vụ',
           icon: Icons.room_service_outlined,
         ),
       (

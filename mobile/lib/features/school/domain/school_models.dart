@@ -24,6 +24,9 @@ enum SchoolOperation {
   publishMenu,
   menuNutrition,
   parentMenus,
+  cookingPreparation,
+  savePreparation,
+  cookingIngredients,
   createServing,
   servingLookup,
   servingDetail,
@@ -277,6 +280,8 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.kitchenMealDays ||
   SchoolOperation.kitchenSettlements ||
   SchoolOperation.servingDetail ||
+  SchoolOperation.cookingPreparation ||
+  SchoolOperation.cookingIngredients ||
   SchoolOperation.servingLookup ||
   SchoolOperation.servingHistory ||
   SchoolOperation.servingPhoto ||
@@ -317,6 +322,7 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.mealDetail => kitchenRoles,
   SchoolOperation.acknowledgeKitchen ||
   SchoolOperation.lockPreparation ||
+  SchoolOperation.savePreparation ||
   SchoolOperation.createServing ||
   SchoolOperation.correctServing ||
   SchoolOperation.createSample ||

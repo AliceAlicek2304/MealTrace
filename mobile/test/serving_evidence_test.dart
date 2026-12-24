@@ -12,6 +12,7 @@ import 'package:mealtrace_mobile/features/school/data/serving_device_store.dart'
 import 'package:mealtrace_mobile/features/school/domain/school_models.dart';
 import 'package:mealtrace_mobile/features/school/domain/serving_draft.dart';
 import 'package:mealtrace_mobile/features/school/domain/serving_evidence.dart';
+import 'package:mealtrace_mobile/features/school/presentation/cooking_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/photo_sync_controller.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_controller.dart';
 import 'package:mealtrace_mobile/features/school/presentation/serving_editor.dart';
@@ -32,6 +33,170 @@ http.Response json(Object body, [int status = 200]) => http.Response(
 );
 
 void main() {
+  testWidgets(
+    'Cook from template, reopen the saved sources, then serve without selecting again',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 820);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      Map<String, dynamic>? snapshot;
+      Map<String, dynamic>? served;
+      final repository = SchoolRepositoryImpl(
+        MockClient((request) async {
+          switch (request.url.path) {
+            case '/api/kitchen/servings/preparation':
+              if (request.method == 'GET') {
+                expect(request.url.queryParameters, {
+                  'mealDayId': 'day',
+                  'classId': 'class',
+                });
+                return snapshot == null ? json({}, 404) : json(snapshot!);
+              }
+              final payload = jsonDecode(request.body) as Map<String, dynamic>;
+              expect(payload['expectedRevision'], 0);
+              final dish = payload['dishes'][0] as Map<String, dynamic>;
+              expect(dish.containsKey('servedPortions'), isFalse);
+              final line = dish['ingredients'][0];
+              expect(line['quantity'], 1000);
+              expect(line['nutrientVersionId'], 'nutrient');
+              expect(line['allocations'][0]['sourceEntryVersionId'], 'ref-A');
+              expect(line['allocations'][0]['sourceLabel'], isNull);
+              snapshot = {
+                ...payload,
+                'revision': 1,
+                'recipeNames': {'recipe': 'Trứng hấp'},
+                'ingredientNames': {'egg': 'Trứng'},
+                'sourceLabels': {'ref-A': 'Trang trại A · Lô 25'},
+              };
+              return json({'revision': 1});
+            case '/api/kitchen/servings/preparation/ingredients':
+              expect(request.url.queryParameters['recipeVersionId'], 'recipe');
+              return json([
+                {
+                  'ingredientId': 'egg',
+                  'ingredientName': 'Trứng',
+                  'quantityPerPortion': 50,
+                  'weightBasis': 'gross',
+                  'nutrientVersionId': 'nutrient',
+                  'unit': 'g',
+                },
+              ]);
+            case '/api/kitchen/ingredient-source-entries':
+              expect(request.url.queryParameters['ingredientId'], 'egg');
+              return json({
+                'items': [
+                  {
+                    'versionId': 'ref-A',
+                    'supplierName': 'Trang trại A',
+                    'unit': 'g',
+                    'quantity': 1500,
+                    'referenceDate': '2026-12-02',
+                    'lotRef': 'Lô 25',
+                  },
+                ],
+                'total': 1,
+                'pageSize': 20,
+              });
+            case '/api/kitchen/servings':
+              served = jsonDecode(request.body) as Map<String, dynamic>;
+              return json({
+                'id': servingId,
+                'versionId': versionId,
+                'version': 1,
+              }, 201);
+            default:
+              throw StateError(request.url.path);
+          }
+        }),
+        'https://mealtrace.test/api',
+        () => 'fixture-session',
+      );
+      final school = SchoolController(repository, [
+        'KITCHEN_STAFF',
+      ], () async {});
+      addTearDown(repository.dispose);
+      addTearDown(school.dispose);
+      Future<void> open() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CookingPage(
+              key: UniqueKey(),
+              controller: school,
+              title: 'A1 · Bữa trưa',
+              date: '2026-12-02',
+              settledCount: 20,
+              creation: const {
+                'mealDayId': 'day',
+                'classId': 'class',
+                'menuVersionId': 'menu',
+                'settlementId': 'settlement',
+                'snapshotToken': 'snapshot',
+              },
+              dishes: const [
+                ServingDishDraft('Trứng hấp', {
+                  'plannedRecipeVersionId': 'recipe',
+                  'actualRecipeVersionId': 'recipe',
+                }),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> tap(String label) async {
+        final finder = find.text(label);
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      await tap('Trứng hấp');
+      expect(find.text('Số suất thực phục vụ'), findsNothing);
+      await tap('Chọn từ công thức');
+      await tap('Trứng');
+      await tap('Thêm phiếu nguồn');
+      await tap('Trang trại A');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Phiếu 1 (g)'),
+        '1000',
+      );
+      await tap('Lưu nguyên liệu');
+      await tap('Lưu món');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap('Tiếp tục chỉnh');
+      await tap('Lưu chế biến');
+      expect(snapshot, isNotNull);
+      expect(served, isNull);
+      await open();
+      await tap('Ghi nhận phục vụ');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Số suất đã nấu'),
+        '20',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Số suất phục vụ toàn bữa'),
+        '20',
+      );
+      await tap('Trứng hấp');
+      expect(find.textContaining('Trang trại A · Lô 25'), findsOneWidget);
+      expect(find.text('Thêm nguyên liệu'), findsNothing);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Số suất thực phục vụ'),
+        '20',
+      );
+      await tap('Lưu món');
+      await tap('Lưu bản phục vụ');
+      expect(served?['preparationRevision'], 1);
+      expect(served?['dishes'][0]['servedPortions'], 20);
+      expect(served?['dishes'][0]['ingredients'], isEmpty);
+    },
+  );
+
   test(
     'sample label switches date at Vietnamese midnight and is scoped to kitchen staff',
     () {

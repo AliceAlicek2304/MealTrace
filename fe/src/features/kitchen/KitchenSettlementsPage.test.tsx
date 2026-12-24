@@ -108,3 +108,28 @@ it('admin can inspect current portions and history without acknowledgement contr
   expect(screen.getByText('Lịch sử tiếp nhận')).toBeTruthy()
   expect(post).not.toHaveBeenCalled()
 })
+
+it('loads the chosen class on demand and shows the actual supplier, lot and gap', async () => {
+  const get = vi.spyOn(api, 'get').mockImplementation(async url => {
+    if (url.endsWith('/search')) return { data: { items: [day], total: 1 } }
+    if (url.endsWith('/diff')) return { data: { ...detail, isAcknowledged: true, isPreparationLocked: true } }
+    if (url.endsWith('/preparation')) return { status: 200, data: {
+      revision: 1, recordedAt: '2026-12-24T03:00:00Z', staffName: 'Bếp A',
+      recipeNames: { recipe: 'Rau xào' }, ingredientNames: { veg: 'Rau cải' }, sourceLabels: { lot: 'HTX A · Lô 22' },
+      dishes: [{ plannedRecipeVersionId: 'recipe', actualRecipeVersionId: 'recipe', ingredients: [{
+        ingredientId: 'veg', quantity: 200, unit: 'g', weightBasis: 'gross',
+        allocations: [{ sourceEntryVersionId: 'lot', quantity: 150, unit: 'g' }],
+        sourceGap: { missingQuantity: 50, unit: 'g', reason: 'Chờ phiếu nhập' },
+      }] }],
+    } }
+    return { data: [] }
+  })
+  mount(false)
+  fireEvent.click(await screen.findByText('Xem đối chiếu'))
+  const select = await screen.findByLabelText('Nguồn nguyên liệu khi chế biến')
+  expect(get.mock.calls.some(([url]) => url.endsWith('/preparation'))).toBe(false)
+  fireEvent.change(select, { target: { value: 'class-1' } })
+  expect(await screen.findByText('150 g · HTX A · Lô 22')).toBeTruthy()
+  expect(screen.getByText('Thiếu nguồn 50 g · Chờ phiếu nhập')).toBeTruthy()
+  expect(get).toHaveBeenCalledWith('/kitchen/servings/preparation', expect.objectContaining({ params: { mealDayId: 'day-1', classId: 'class-1' } }))
+})

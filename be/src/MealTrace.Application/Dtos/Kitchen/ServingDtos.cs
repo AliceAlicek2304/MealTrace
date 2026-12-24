@@ -13,7 +13,8 @@ public record CreateServingRequest(
     [property: Required] int? CookedPortions = null,
     [property: Required] int? MealServedPortions = null,
     string? VarianceReason = null,
-    bool ConfirmClosePendingAmendments = false);
+    bool ConfirmClosePendingAmendments = false,
+    int? PreparationRevision = null);
 
 public record ServedDishInput(
     Guid PlannedRecipeVersionId,

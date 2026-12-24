@@ -58,6 +58,18 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
     'GET',
     '/parent/students/{studentId}/menus',
   ),
+  SchoolOperation.cookingPreparation: ApiRoute(
+    'GET',
+    '/kitchen/servings/preparation',
+  ),
+  SchoolOperation.savePreparation: ApiRoute(
+    'POST',
+    '/kitchen/servings/preparation',
+  ),
+  SchoolOperation.cookingIngredients: ApiRoute(
+    'GET',
+    '/kitchen/servings/preparation/ingredients',
+  ),
   SchoolOperation.createServing: ApiRoute('POST', '/kitchen/servings'),
   SchoolOperation.sampleDishes: ApiRoute('GET', '/kitchen/food-samples/dishes'),
   SchoolOperation.samples: ApiRoute('GET', '/kitchen/food-samples'),
@@ -366,6 +378,7 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
 };
 
 const arrayOperations = {
+  SchoolOperation.cookingIngredients,
   SchoolOperation.sampleDishes,
   SchoolOperation.kitchenMealDays,
   SchoolOperation.servingHistory,
@@ -450,6 +463,8 @@ List<String> queryFields(SchoolOperation operation) => switch (operation) {
     'knownAt',
   ],
   SchoolOperation.parentMenus || SchoolOperation.parentPhotos => ['from', 'to'],
+  SchoolOperation.cookingIngredients => ['recipeVersionId'],
+  SchoolOperation.cookingPreparation ||
   SchoolOperation.servingLookup => ['mealDayId', 'classId'],
   SchoolOperation.estimateCsv => ['format'],
   SchoolOperation.auditLogs ||
@@ -848,6 +863,13 @@ class SchoolRepositoryImpl implements SchoolRepository {
       'KITCHEN_ACK_REQUIRED' => 'Bếp cần tiếp nhận bản suất hiện hành trước.',
       'KITCHEN_PREPARATION_LOCKED' =>
         'Bếp đã khóa chế biến. Không thể điều chỉnh suất.',
+      'STALE_PREPARATION' =>
+        'Bản chế biến đã thay đổi. Mở lại lớp để lấy bản mới.',
+      'ALREADY_SERVED' => 'Đã có hồ sơ phục vụ. Mở lại lớp để điều chỉnh.',
+      'PREPARATION_LOCK_REQUIRED' =>
+        'Cần khóa chế biến cho lớp hoặc cả bữa trước.',
+      'INVALID_PREPARATION' =>
+        'Kiểm tra nguyên liệu và phiếu nguồn cho từng món.',
       'PREPARATION_LOCK_CONFLICT' =>
         'Trạng thái chế biến vừa thay đổi. Tải lại để kiểm tra.',
       'REPORT_PERIOD_LOCKED' =>

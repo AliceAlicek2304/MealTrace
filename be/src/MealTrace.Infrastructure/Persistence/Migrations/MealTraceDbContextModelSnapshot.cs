@@ -71,6 +71,51 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.ToTable("AccountPasswordResetAudits");
                 });
 
+            modelBuilder.Entity("MealTrace.Domain.Entities.CookingPreparation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DishesJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("MealDayId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MenuVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SettlementId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClassId");
+
+                    b.HasIndex("MenuVersionId");
+
+                    b.HasIndex("SettlementId");
+
+                    b.HasIndex("MealDayId", "ClassId", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("CookingPreparations");
+                });
+
             modelBuilder.Entity("MealTrace.Domain.Entities.Enrollment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2828,6 +2873,33 @@ namespace MealTrace.Infrastructure.Persistence.Migrations
                     b.HasOne("MealTrace.Infrastructure.Identity.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MealTrace.Domain.Entities.CookingPreparation", b =>
+                {
+                    b.HasOne("MealTrace.Domain.Entities.SchoolClass", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.MealDay", null)
+                        .WithMany()
+                        .HasForeignKey("MealDayId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.MenuVersion", null)
+                        .WithMany()
+                        .HasForeignKey("MenuVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MealTrace.Domain.Entities.PortionSettlement", null)
+                        .WithMany()
+                        .HasForeignKey("SettlementId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

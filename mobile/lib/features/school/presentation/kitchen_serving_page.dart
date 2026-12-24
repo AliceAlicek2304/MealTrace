@@ -7,6 +7,7 @@ import '../../../core/presentation/meal_widgets.dart';
 import '../domain/school_models.dart';
 import '../domain/serving_draft.dart';
 import '../domain/serving_evidence.dart';
+import 'cooking_page.dart';
 import 'kitchen_workflow_widgets.dart';
 import 'photo_sync_controller.dart';
 import 'school_controller.dart';
@@ -89,6 +90,12 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
           'Vào Tiếp nhận suất ăn để xác nhận bản hiện hành, sau đó tải lại.',
         );
       }
+      if (!classroom.flag('isPreparationLocked') &&
+          !day.flag('isPreparationLocked')) {
+        throw const SchoolFailure(
+          'Vào Tiếp nhận suất ăn, khóa chế biến cho lớp hoặc cả bữa rồi tải lại.',
+        );
+      }
       final results = await Future.wait([
         widget.school.execute(
           SchoolOperation.portions,
@@ -139,7 +146,7 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
       if (!mounted) return;
       final savedRecord = await openWorkflow<SchoolRecord>(
         context,
-        ServingEditor(
+        CookingPage(
           controller: widget.school,
           title: label,
           date: mealDate,
@@ -205,7 +212,7 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Ghi nhận phục vụ'),
+      title: const Text('Chế biến và phục vụ'),
       actions: [
         IconButton(
           tooltip: 'Tải lại phiên ăn',
@@ -259,8 +266,18 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
                         for (final classroom in day.records('classes'))
                           WorkflowCard(
                             title: classroom.text('className'),
-                            subtitle:
-                                "${classroom.number('appliedCount')} suất",
+                            subtitle: [
+                              "${classroom.number('appliedCount')} suất",
+                              if (classroom.flag('hasServing'))
+                                'Xem hồ sơ phục vụ'
+                              else if (!day.flag('isAcknowledged'))
+                                'Chưa tiếp nhận'
+                              else if (classroom.flag('isPreparationLocked') ||
+                                  day.flag('isPreparationLocked'))
+                                'Chọn nguồn và ghi phục vụ'
+                              else
+                                'Chưa khóa chế biến',
+                            ].join(' · '),
                             onTap: preparing
                                 ? null
                                 : () => openClass(day, classroom),

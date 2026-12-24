@@ -14,11 +14,12 @@ using MealTrace.Domain.Security;
 
 namespace MealTrace.Application.Features.Kitchen;
 
-public sealed class ServingService(
+public sealed partial class ServingService(
     IServingRepository repository,
     IUnitOfWork unitOfWork,
     ICurrentActor actor,
-    TimeProvider clock) : IServingService
+    TimeProvider clock,
+    ICookingRepository? cooking = null) : IServingService
 {
     private readonly IServingRepository _repository = repository;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
@@ -46,6 +47,9 @@ public sealed class ServingService(
         {
             throw new KitchenException(400, "INVALID_MENU_VERSION", "MenuVersionId không hợp lệ.");
         }
+
+        if (request.PreparationRevision.HasValue)
+            request = await ApplyPreparationAsync(request, ct);
 
         var (cookedPortions, mealServedPortions, normalizedVarianceReason) = ValidatePortionCountsStatic(
             request.CookedPortions, request.MealServedPortions, request.VarianceReason, request.Dishes);
@@ -98,6 +102,11 @@ public sealed class ServingService(
 
             var settlementStatus = await _repository.ValidateSettlementAsync(request.SettlementId, request.MealDayId, request.ClassId, request.SnapshotToken, ct);
             ValidateSettlementStatusOrThrow(settlementStatus);
+
+            // Recheck after acquiring the meal lock, including clients which had no preparation open.
+            if (cooking is not null &&
+                (await cooking.LatestAsync(request.MealDayId, request.ClassId, ct))?.Revision != request.PreparationRevision)
+                throw StalePreparation();
 
             await ValidateSettlementVarianceAsync(request.SettlementId, cookedPortions, normalizedVarianceReason, ct);
 

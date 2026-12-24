@@ -22,3 +22,33 @@ export async function kitchenHistory(id: string) { return (await api.get<Kitchen
 export function acknowledgeKitchen(id: string, snapshotToken: string, note: string) {
   return api.post(`/kitchen/settlements/${id}/acknowledge`, { snapshotToken, note: note.trim() || null })
 }
+
+export type CookingPreparation = {
+  revision: number
+  recordedAt: string
+  staffName: string
+  recipeNames: Record<string, string>
+  ingredientNames: Record<string, string>
+  sourceLabels: Record<string, string>
+  dishes: {
+    plannedRecipeVersionId: string
+    actualRecipeVersionId: string
+    substitutionReason?: string
+    ingredients: {
+      ingredientId: string
+      quantity: number
+      unit: string
+      weightBasis: string
+      allocations: { sourceEntryVersionId: string; quantity: number; unit: string }[]
+      sourceGap?: { missingQuantity: number; unit: string; reason: string }
+    }[]
+  }[]
+}
+
+export async function cookingPreparation(mealDayId: string, classId: string) {
+  const response = await api.get<CookingPreparation>('/kitchen/servings/preparation', {
+    params: { mealDayId, classId },
+    validateStatus: status => status === 200 || status === 404,
+  })
+  return response.status === 404 ? null : response.data
+}

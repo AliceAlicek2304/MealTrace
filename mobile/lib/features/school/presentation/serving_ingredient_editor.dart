@@ -107,12 +107,20 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
       ),
     );
     if (!mounted || item == null || item.text('versionId').isEmpty) return;
+    final remaining = (servingQuantity(quantity.text) ?? 0) - allocated;
     setState(
       () => allocations.add(
         _Allocation(
           id: item.text('versionId'),
-          label:
-              '${item.text('supplierName')} · ${shortDate(item.text('referenceDate'))}',
+          value: remaining > 0
+              ? double.parse(remaining.toStringAsFixed(6)).toString()
+              : null,
+          label: [
+            item.text('supplierName'),
+            shortDate(item.text('referenceDate')),
+            item.text('deliveryRef'),
+            item.text('lotRef'),
+          ].where((part) => part.isNotEmpty).join(' · '),
           unit: unit,
         ),
       ),

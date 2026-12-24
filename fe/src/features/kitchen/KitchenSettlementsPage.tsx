@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { isAxiosError } from 'axios'
+import { CookingSources } from './CookingSources'
 import { Modal } from '../../components/Modal'
 import { Pagination } from '../../components/Pagination'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
@@ -120,6 +121,8 @@ function KitchenDetail({ item, canAcknowledge, onClose }: Readonly<{ item: Kitch
           {!query.data.isAcknowledged && isToday() && !!history.data?.length && <p>Số suất đã thay đổi. Bếp cần đối chiếu và xác nhận lại.</p>}
           <div className="table-wrap"><ResponsiveTable><thead><tr><th>Lớp</th><th>Gốc → hiện hành</th><th>Phiên bản</th><th>Đối chiếu trẻ</th></tr></thead><tbody>{query.data.classDiffs.map(room => <tr key={room.classId}><td><strong>{room.className}</strong>{room.hasServing && <small>Đã phục vụ</small>}{room.isPreparationLocked && <small>Đã khóa chế biến</small>}</td><td>{room.originalCount} → {room.appliedCount}<small>Điều chỉnh tổng suất: {room.kitchenAdjustment}</small></td><td>Bản {room.currentVersion}</td><td>{room.hasCompleteRoster ? <details><summary>+{room.addedStudents.length} / −{room.removedStudents.length} trẻ</summary><p>Thêm: {room.addedStudents.map(x => x.studentName).join(', ') || 'Không có'}</p><p>Bớt: {room.removedStudents.map(x => x.studentName).join(', ') || 'Không có'}</p></details> : <span>Chưa đủ dữ liệu lịch sử để đối chiếu trẻ</span>}</td></tr>)}</tbody></ResponsiveTable></div>
           {receptionControls(query.data)}
+          {(query.data.isPreparationLocked || query.data.classDiffs.some(room => room.isPreparationLocked)) &&
+            <CookingSources key={item.mealDayId} mealDayId={item.mealDayId} rooms={query.data.classDiffs} />}
         </>}
       </QueryState>
       <details className="entry"><summary>Lịch sử tiếp nhận</summary><QueryState loadingMessage="Đang tải…" loading={history.isPending} error={history.isError} errorMessage={apiErrorMessage(history.error)} onRetry={() => void history.refetch()}>
