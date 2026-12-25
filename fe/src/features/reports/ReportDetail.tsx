@@ -16,12 +16,6 @@ type DetailProps = Readonly<{
 }>
 type Review = 'reject' | 'approve' | 'revise'
 const reviewNames: Record<Review, string> = { approve: 'Phê duyệt', reject: 'Từ chối', revise: 'Tạo bản mới' }
-function compareIngredientIds(left: string, right: string) {
-  if (left < right) return -1
-  if (left > right) return 1
-  return 0
-}
-
 export function ReportDetail({ id, isAdmin, names, initialArtifact, onBack, onArtifact }: DetailProps) {
   const current = useQuery({ queryKey: ['monthly-reports', 'draft', id], queryFn: ({ signal }) => reports.draft(id, signal), enabled: isAdmin })
   const [version, setVersion] = useState<number | null>(null)
@@ -183,16 +177,11 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
   const [download, setDownload] = useState<'' | 'csv' | 'pdf'>('')
   const trace = useQuery({
     queryKey: ['monthly-reports', 'trace', id, artifact], queryFn: ({ signal }) => reports.trace(id, artifact, signal),
-    enabled: traceOpen,
-  })
-  const ingredientIds = trace.data ? [...new Set(trace.data.meals.flatMap(meal =>
-    meal.serving?.dishes.flatMap(dish => dish.ingredientUses.map(use => use.ingredientId)) ?? []
-  ))].sort(compareIngredientIds) : []
-  const ingredientNames = useQuery({
-    queryKey: ['monthly-reports', 'ingredient-names', ingredientIds],
-    queryFn: ({ signal }) => reports.ingredientNames(ingredientIds, signal),
-    enabled: traceOpen && trace.isSuccess && ingredientIds.length > 0,
-    staleTime: 5 * 60 * 1000,
+    enabled: traceOpen, staleTime: 0,
+    retry: (failures, error) => {
+      const status = reportErrorStatus(error)
+      return status !== 401 && status !== 403 && failures < 3
+    },
   })
   async function exportFile(format: 'csv' | 'pdf') {
     if (download) return
@@ -232,12 +221,8 @@ function FrozenActions({ id, artifact, names }: Readonly<{ id: string; artifact:
       </button>
     </div>
     {traceOpen && <Modal title={artifact ? 'Truy nguồn · Bản tính lại' : 'Truy nguồn · Bản đã duyệt'} onClose={() => setTraceOpen(false)} wide>
-      <QueryState loading={trace.isPending} error={trace.isError} loadingMessage="Đang tải thông tin nguồn…" errorMessage={reportError(trace.error)} onRetry={() => void trace.refetch()}>
-        {trace.data && <>
-          {ingredientNames.isError && <output aria-live="polite" className="error">Không tải được tên nguyên liệu; mã đầy đủ vẫn có trong mục đối chiếu.</output>}
-          <MealProjection projection={trace.data} names={names} trace ingredientNames={ingredientNames.data}
-            ingredientNamesLoading={ingredientNames.isPending && ingredientIds.length > 0} />
-        </>}
+      <QueryState loading={trace.isPending || trace.fetchStatus !== 'idle'} error={trace.isError} loadingMessage="Đang tải thông tin nguồn…" errorMessage={reportError(trace.error)} onRetry={() => void trace.refetch()}>
+        {trace.data && <MealProjection projection={trace.data} names={names} trace />}
       </QueryState>
     </Modal>}
   </>

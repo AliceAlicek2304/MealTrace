@@ -195,6 +195,64 @@ describe('WF-06', () => {
     expect(get).toHaveBeenCalledWith(`${readDetail}/trace`, expect.objectContaining({ params: { view: 'recomputed', artifactId: artifact } }))
   })
 
+  it('shows each frozen ingredient name to Inspectors without requesting kitchen or admin data', async () => {
+    window.history.replaceState(null, '', `#/reports?reportId=${id}&artifactId=${artifact}`)
+    const get = vi.spyOn(api, 'get').mockImplementation(async (path, config) => {
+      const recalculated = (config?.params as { view?: string } | undefined)?.view === 'recomputed'
+      if (path === readDetail) return { data: {
+        view: recalculated ? 'RECOMPUTED' : 'AS_APPROVED', payload, at: summary.reportCreatedAt,
+        comparison: recalculated ? { nutrientDeltas: [], inputDifferences: [] } : null,
+      } }
+      if (path !== `${readDetail}/trace`) throw failure(403, 'FORBIDDEN')
+      const meal = traceProjection.meals[0]
+      const names = [recalculated ? 'Gạo tính lại' : 'Gạo đã duyệt', 'Gạo đợt hai', null, '  ', undefined]
+      const ingredientUses = names.map((ingredientName, index) => ({
+        id: `use-${index}`, ingredientId: 'same-id', ingredientName, quantity: 200, unit: 'g',
+        sourceStatus: 'COMPLETE', nutritionStatus: 'COMPLETE', allocations: [], issues: [],
+      }))
+      const dishes = [{ id: 'dish', servedPortions: 12, issues: [], ingredientUses }]
+      return { data: { projection: { ...traceProjection, meals: [{ ...meal, serving: { ...meal.serving, dishes } }] } } }
+    })
+    mount(false)
+    const buttons = await screen.findAllByRole('button', { name: 'Truy nguồn' })
+    for (const [index, name] of ['Gạo đã duyệt', 'Gạo tính lại'].entries()) {
+      fireEvent.click(buttons[index])
+      const dialog = within(await screen.findByRole('dialog'))
+      fireEvent.click(await dialog.findByText(/19\/11\/2026/))
+      expect(await dialog.findByText(`Nguyên liệu · ${name}`)).toBeTruthy()
+      expect(dialog.getByText('Nguyên liệu · Gạo đợt hai')).toBeTruthy()
+      expect(dialog.getAllByText('Nguyên liệu · Chưa có tên trong bản ghi')).toHaveLength(3)
+      expect(get).toHaveBeenCalledWith(`${readDetail}/trace`, expect.objectContaining({
+        params: index === 0 ? undefined : { view: 'recomputed', artifactId: artifact },
+      }))
+      fireEvent.click(dialog.getByRole('button', { name: 'Đóng cửa sổ' }))
+    }
+    expect(get.mock.calls.every(([path]) => path === readDetail || path === `${readDetail}/trace`)).toBe(true)
+  })
+
+  it('hides a cached trace when reopening after Inspector access is revoked', async () => {
+    window.history.replaceState(null, '', `#/reports?reportId=${id}`)
+    let revoked = false
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === readDetail) return { data: { view: 'AS_APPROVED', payload, at: summary.reportCreatedAt } }
+      if (path === `${readDetail}/trace` && !revoked) return { data: { projection: traceProjection } }
+      throw failure(403, 'FORBIDDEN')
+    })
+    mount(false)
+    const open = await screen.findByRole('button', { name: 'Truy nguồn' })
+    fireEvent.click(open)
+    const first = within(await screen.findByRole('dialog'))
+    await first.findByText(/19\/11\/2026/)
+    fireEvent.click(first.getByRole('button', { name: 'Đóng cửa sổ' }))
+    revoked = true
+    fireEvent.click(open)
+    const second = within(await screen.findByRole('dialog'))
+    expect(second.queryByText(/19\/11\/2026/)).toBeNull()
+    expect(await second.findByText(/không có quyền/)).toBeTruthy()
+    expect(get.mock.calls.filter(([path]) => path === `${readDetail}/trace`)).toHaveLength(2)
+    expect(second.queryByText(/19\/11\/2026/)).toBeNull()
+  })
+
   it('uses the approved version and hash for recalculation and exports the selected artifact', async () => {
     window.history.replaceState(null, '', `#/reports?reportId=${id}`)
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:wf06-test')
@@ -271,6 +329,7 @@ describe('WF-06', () => {
           ingredientUses: [{
             id: `use-${index + 1}`,
             ingredientId: 'ing-rice',
+            ingredientName: 'Gạo ST25 hữu cơ',
             nutrientVersionId: 'nut-1',
             quantity: 3.5,
             unit: 'kg',
@@ -328,7 +387,6 @@ describe('WF-06', () => {
         }
       }
       if (path === `${readDetail}/trace`) return { data: { projection: recomputedPayload.projection } }
-      if (path === '/kitchen/ingredients') return { data: { items: [{ id: 'ing-rice', name: 'Gạo ST25 hữu cơ' }], total: 1, pageSize: 100 } }
       throw new Error(path)
     })
 
