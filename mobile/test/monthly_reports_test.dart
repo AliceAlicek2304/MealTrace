@@ -359,7 +359,7 @@ void main() {
       });
       expect(find.text('Đã xem phiếu'), findsOneWidget);
       expect(
-        find.textContaining('Báo cáo thiếu dữ liệu nguồn'),
+        find.textContaining('Báo cáo chưa đủ dữ liệu để phê duyệt'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

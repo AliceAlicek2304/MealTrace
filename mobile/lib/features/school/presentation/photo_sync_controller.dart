@@ -40,8 +40,9 @@ class PhotoSyncController extends ChangeNotifier {
   Future<void> add(
     EvidenceTarget target,
     Uint8List bytes,
-    DateTime capturedAt,
-  ) async {
+    DateTime capturedAt, {
+    Map<String, Object?>? sample,
+  }) async {
     if (_closed || !active()) {
       throw const SchoolFailure('Phiên đã thay đổi. Vui lòng đăng nhập lại.');
     }
@@ -60,6 +61,14 @@ class PhotoSyncController extends ChangeNotifier {
       throw const SchoolFailure('Chọn ảnh JPEG hoặc PNG tối đa 10 MB.');
     }
     final current = await store.photos();
+    // A crash between queueing and clearing the draft must not overwrite
+    // an upload that is already in progress or has already completed.
+    if (sample != null &&
+        current.any((photo) => photo.id == sample['clientPhotoId'])) {
+      photos = current;
+      _changed();
+      return;
+    }
     if (current.where((photo) => photo.sync != PhotoSync.synced).length >= 40) {
       throw const SchoolFailure(
         'Đã có 40 ảnh chưa gửi. Đồng bộ hoặc xóa ảnh lỗi trước khi chụp thêm.',
@@ -68,7 +77,8 @@ class PhotoSyncController extends ChangeNotifier {
     if (_closed || !active()) throw const SchoolFailure('Phiên đã thay đổi.');
     await store.addPhoto(
       EvidencePhoto(
-        id: const Uuid().v4(),
+        id: sample?['clientPhotoId'] as String? ?? const Uuid().v4(),
+        sample: sample,
         servingId: target.servingId,
         versionId: target.versionId,
         capturedAt: capturedAt,
@@ -122,12 +132,25 @@ class PhotoSyncController extends ChangeNotifier {
         return photo.updated(PhotoSync.failed);
       }
       if (_closed || !active()) return photo;
+      final sample = photo.sample;
+      final operation = sample == null
+          ? SchoolOperation.uploadServingPhoto
+          : sample['additional'] == true
+          ? SchoolOperation.addSampleImage
+          : SchoolOperation.createSample;
       final result = await school.execute(
-        SchoolOperation.uploadServingPhoto,
-        context: {'id': photo.servingId},
+        operation,
+        context: {'id': sample?['clientSampleId'] ?? photo.servingId},
         input: {'metadata': photo.metadata, 'fileBytes': bytes},
       );
       final response = result.summary;
+      if (sample != null) {
+        if (response.text('id') != sample['clientSampleId'] ||
+            response.text('photoId') != photo.id) {
+          return _retry(photo);
+        }
+        return photo.updated(PhotoSync.synced, serverId: response.text('id'));
+      }
       if (!isRecordId(response.text('id')) ||
           response.text('clientPhotoId') != photo.id ||
           response.text('servingVersionId') != photo.versionId ||
@@ -140,7 +163,9 @@ class PhotoSyncController extends ChangeNotifier {
         reviewState: response.text('reviewState'),
       );
     } on SchoolFailure catch (failure) {
-      if (failure.status == 409) return photo.updated(PhotoSync.conflict);
+      if (failure.status == 409) {
+        return photo.updated(PhotoSync.conflict, reviewState: failure.code);
+      }
       if (const {400, 403, 413, 415, 422}.contains(failure.status)) {
         return photo.updated(PhotoSync.failed);
       }

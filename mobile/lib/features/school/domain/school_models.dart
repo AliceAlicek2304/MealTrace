@@ -24,12 +24,22 @@ enum SchoolOperation {
   publishMenu,
   menuNutrition,
   parentMenus,
+  cookingPreparation,
+  savePreparation,
+  cookingIngredients,
   createServing,
   servingLookup,
   servingDetail,
   correctServing,
   servingHistory,
   uploadServingPhoto,
+  sampleDishes,
+  samples,
+  sampleDetail,
+  sampleImage,
+  createSample,
+  addSampleImage,
+  disposeSample,
   servingPhoto,
   servingPhotoContent,
   adminPhotos,
@@ -68,10 +78,12 @@ enum SchoolOperation {
   revokeMonthlyReportScope,
   userDetail,
   sendTestNotification,
+  kitchenMealDays,
   kitchenSettlements,
   kitchenDiff,
   kitchenHistory,
   acknowledgeKitchen,
+  lockPreparation,
   studentImportHistory,
   studentImportBatch,
   previewStudentImport,
@@ -201,9 +213,16 @@ class SchoolResult {
 }
 
 class SchoolFailure implements Exception {
-  const SchoolFailure(this.message, {this.status});
+  const SchoolFailure(
+    this.message, {
+    this.status,
+    this.code,
+    this.pendingCount,
+  });
   final String message;
   final int? status;
+  final String? code;
+  final int? pendingCount;
 }
 
 abstract interface class SchoolRepository {
@@ -229,7 +248,7 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.children ||
   SchoolOperation.parentMenus ||
   SchoolOperation.parentPhotos ||
-  SchoolOperation.parentPhotoContent => adminRoles,
+  SchoolOperation.parentPhotoContent => const ['PARENT'],
   SchoolOperation.adminPhotos ||
   SchoolOperation.adminPhotoContent ||
   SchoolOperation.reviewServingPhoto => adminRoles,
@@ -258,11 +277,18 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.exceptionHistory ||
   SchoolOperation.recordException ||
   SchoolOperation.requestAmendment => staffRoles,
+  SchoolOperation.kitchenMealDays ||
   SchoolOperation.kitchenSettlements ||
   SchoolOperation.servingDetail ||
+  SchoolOperation.cookingPreparation ||
+  SchoolOperation.cookingIngredients ||
   SchoolOperation.servingLookup ||
   SchoolOperation.servingHistory ||
   SchoolOperation.servingPhoto ||
+  SchoolOperation.samples ||
+  SchoolOperation.sampleDishes ||
+  SchoolOperation.sampleDetail ||
+  SchoolOperation.sampleImage ||
   SchoolOperation.servingPhotoContent ||
   SchoolOperation.suppliers ||
   SchoolOperation.supplierHistory ||
@@ -295,8 +321,13 @@ List<String> rolesFor(SchoolOperation op) => switch (op) {
   SchoolOperation.meals ||
   SchoolOperation.mealDetail => kitchenRoles,
   SchoolOperation.acknowledgeKitchen ||
+  SchoolOperation.lockPreparation ||
+  SchoolOperation.savePreparation ||
   SchoolOperation.createServing ||
   SchoolOperation.correctServing ||
+  SchoolOperation.createSample ||
+  SchoolOperation.addSampleImage ||
+  SchoolOperation.disposeSample ||
   SchoolOperation.uploadServingPhoto => const ['KITCHEN_STAFF'],
   _ => adminRoles,
 };

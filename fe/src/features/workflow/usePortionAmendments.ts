@@ -158,6 +158,8 @@ export function usePortionAmendments({ mealId, rooms, roles, initialView, initia
       cache.invalidateQueries({ queryKey: ['meal-day', mealId] }),
       cache.invalidateQueries({ queryKey: ['portion-amendment-detail', mealId] }),
       cache.invalidateQueries({ queryKey: ['teacher-attendance'] }),
+      cache.invalidateQueries({ queryKey: ['kitchen-settlements'] }),
+      cache.invalidateQueries({ queryKey: ['kitchen-diff', mealId] }),
     ])
   }
 

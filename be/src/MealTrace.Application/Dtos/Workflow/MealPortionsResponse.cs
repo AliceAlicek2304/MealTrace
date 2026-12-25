@@ -2,6 +2,8 @@ using MealTrace.Application.Dtos.Portions;
 
 namespace MealTrace.Application.Dtos.Workflow;
 
+public sealed record PublishedMealMenu(int Version, List<string> Dishes);
+
 public sealed record MealPortionsResponse
 {
     public Guid Id { get; init; }
@@ -13,5 +15,6 @@ public sealed record MealPortionsResponse
 
     [System.Text.Json.Serialization.JsonPropertyName("isSettled")]
     public bool IsSettled { get; init; }
+    public PublishedMealMenu? PublishedMenu { get; init; }
     public required List<ClassPortions> Classes { get; init; }
 }

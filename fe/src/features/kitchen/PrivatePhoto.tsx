@@ -5,9 +5,11 @@ type Props = Readonly<{
   load: (signal: AbortSignal) => Promise<Blob>
   onLoaded?: () => void
   onInvalid?: () => void
+  alt?: string
+  zoom?: boolean
 }>
 
-export function PrivatePhoto({ load, onLoaded, onInvalid }: Props) {
+export function PrivatePhoto({ load, onLoaded, onInvalid, alt = 'Ảnh minh chứng bữa ăn', zoom }: Props) {
   const [src, setSrc] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
@@ -29,7 +31,8 @@ export function PrivatePhoto({ load, onLoaded, onInvalid }: Props) {
   if (error) return <p role="status">{error}</p>
   if (!src) return <p role="status">Đang tải ảnh…</p>
   return <img
-    className="private-meal-photo" src={src} alt="Ảnh minh chứng bữa ăn"
+    className="private-meal-photo" src={src} alt={alt}
+    style={zoom ? {width:'100%', maxBlockSize:'none'} : undefined}
     onLoad={onLoaded} onError={() => { onInvalid?.(); setError('Không đọc được ảnh.'); }}
   />
 }

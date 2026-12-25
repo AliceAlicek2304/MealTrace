@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 import '../domain/school_models.dart';
 import 'school_controller.dart';
+import 'preparation_review.dart';
 import '../../../core/presentation/meal_widgets.dart';
 import 'school_widgets.dart';
+import 'kitchen_settlement_week.dart';
+import 'kitchen_workflow_widgets.dart'
+    show mealName, shortDate, submitKitchenAction, workflowNotice;
 
 class KitchenSettlementsPage extends StatefulWidget {
   const KitchenSettlementsPage({
     super.key,
+    this.today = schoolToday,
     required this.repository,
     required this.roles,
     required this.onUnauthorized,
   });
+  final String Function() today;
   final SchoolRepository repository;
   final List<String> roles;
   final Future<void> Function() onUnauthorized;
@@ -20,8 +26,12 @@ class KitchenSettlementsPage extends StatefulWidget {
 
 class _KitchenSettlementsPageState extends State<KitchenSettlementsPage> {
   late final SchoolController controller;
-  String? date = schoolToday();
-  int page = 1;
+  late KitchenSettlementWeek week;
+  late Future<List<KitchenMeal>> meals;
+  String? selectedDate;
+  String? selectedMeal;
+  ReceptionStatus? selectedStatus;
+
   @override
   void initState() {
     super.initState();
@@ -30,14 +40,40 @@ class _KitchenSettlementsPageState extends State<KitchenSettlementsPage> {
       widget.roles,
       widget.onUnauthorized,
     );
-    load();
+    week = KitchenSettlementWeek(widget.today());
+    meals = week.load(controller);
   }
 
-  Future<void> load() => controller.load(
-    SchoolOperation.kitchenSettlements,
-    {},
-    {'date': date, 'page': page, 'pageSize': 20},
-  );
+  Future<void> reload() async {
+    final request = week.load(controller);
+    setState(() {
+      meals = request;
+    });
+    try {
+      await request;
+    } on SchoolFailure {
+      // The FutureBuilder shows the error and retry action.
+    }
+  }
+
+  void changeWeek(String date, {bool selectDay = false}) {
+    week = KitchenSettlementWeek(date);
+    selectedDate = selectDay ? date : null;
+    reload();
+  }
+
+  Future<void> pickDate() async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: DateTime.parse(selectedDate ?? week.dates.first),
+      firstDate: DateTime(1999, 12, 27),
+      lastDate: DateTime(2101, 1, 2),
+    );
+    if (date != null && mounted) {
+      changeWeek(date.toIso8601String().substring(0, 10), selectDay: true);
+    }
+  }
+
   @override
   void dispose() {
     controller.dispose();
@@ -53,186 +89,297 @@ class _KitchenSettlementsPageState extends State<KitchenSettlementsPage> {
           roles: widget.roles,
           onUnauthorized: widget.onUnauthorized,
           day: day,
+          today: widget.today,
         ),
       ),
     );
-    if (mounted) await load();
+    if (mounted) await reload();
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller,
-    builder: (context, _) => Scaffold(
+  Widget build(BuildContext context) {
+    return Scaffold(
       appBar: AppBar(
         title: const Text('Tiếp nhận suất ăn'),
         actions: [
           IconButton(
             tooltip: 'Tải lại',
-            onPressed: controller.loading ? null : load,
+            onPressed: reload,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: load,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(
-                canExecute(SchoolOperation.acknowledgeKitchen, widget.roles)
-                    ? 'Đối chiếu bản suất hiện hành trước khi xác nhận. Khi có bản mới, bếp cần tiếp nhận lại.'
-                    : 'Theo dõi số suất hiện hành, thay đổi theo lớp và lịch sử tiếp nhận của bếp.',
-              ),
-              MealActions(
-                menuLabel: 'Lọc ngày ăn',
-                actions: [
-                  MealAction(
-                    date ?? 'Chọn ngày',
-                    controller.loading
-                        ? null
-                        : () async {
-                            final chosen = await showDatePicker(
-                              context: context,
-                              initialDate:
-                                  DateTime.tryParse(date ?? '') ??
-                                  DateTime.now(),
-                              firstDate: DateTime(2000),
-                              lastDate: DateTime(2100),
-                            );
-                            if (chosen != null && mounted) {
-                              setState(() {
-                                date = chosen.toIso8601String().substring(
-                                  0,
-                                  10,
-                                );
-                                page = 1;
-                              });
-                              await load();
-                            }
-                          },
+          onRefresh: reload,
+          child: FutureBuilder<List<KitchenMeal>>(
+            future: meals,
+            builder: (context, snapshot) {
+              final today = widget.today();
+              final loading = snapshot.connectionState != ConnectionState.done;
+              final rows = loading
+                  ? <KitchenMeal>[]
+                  : snapshot.data ?? <KitchenMeal>[];
+              final names = {for (final row in rows) row.name, ?selectedMeal};
+              final visible = rows.where(
+                (row) =>
+                    (selectedMeal == null || selectedMeal == row.name) &&
+                    (selectedStatus == null || selectedStatus == row.status),
+              );
+              final filtered =
+                  selectedDate != null ||
+                  selectedMeal != null ||
+                  selectedStatus != null;
+              return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Tuần trước',
+                        onPressed: week.monday.year <= 1999
+                            ? null
+                            : () => changeWeek(week.dayAt(-7)),
+                        icon: const Icon(Icons.chevron_left),
+                      ),
+                      Expanded(
+                        child: TextButton(
+                          onPressed: pickDate,
+                          child: Text(
+                            '${shortDate(week.dates.first)} – ${shortDate(week.dates.last)}',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Tuần sau',
+                        onPressed: week.dayAt(7).compareTo('2100-12-31') > 0
+                            ? null
+                            : () => changeWeek(week.dayAt(7)),
+                        icon: const Icon(Icons.chevron_right),
+                      ),
+                    ],
                   ),
-                  MealAction(
-                    'Tất cả ngày',
-                    controller.loading
-                        ? null
-                        : () {
-                            setState(() {
-                              date = null;
-                              page = 1;
-                            });
-                            load();
-                          },
+                  Row(
+                    children: [
+                      for (final (index, date) in week.dates.indexed)
+                        Expanded(child: _dayButton(index, date, today)),
+                    ],
                   ),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _filter<String>(
+                        'Tất cả bữa',
+                        selectedMeal,
+                        {for (final name in names) name: name},
+                        (value) => setState(() => selectedMeal = value),
+                      ),
+                      _filter<ReceptionStatus>(
+                        'Trạng thái',
+                        selectedStatus,
+                        {
+                          for (final status in ReceptionStatus.values)
+                            if (status != ReceptionStatus.unavailable ||
+                                rows.any((r) => r.status == status) ||
+                                selectedStatus == status)
+                              status: status.label,
+                        },
+                        (value) => setState(() => selectedStatus = value),
+                      ),
+                      if (!week.dates.contains(today))
+                        TextButton(
+                          onPressed: () => changeWeek(today),
+                          child: const Text('Tuần này'),
+                        ),
+                      if (filtered)
+                        TextButton(
+                          onPressed: () => setState(() {
+                            selectedDate = null;
+                            selectedMeal = null;
+                            selectedStatus = null;
+                          }),
+                          child: const Text('Xóa lọc'),
+                        ),
+                    ],
+                  ),
+                  if (controller.allows(SchoolOperation.acknowledgeKitchen))
+                    Text(
+                      'Chỉ tiếp nhận bữa đã chốt hôm nay (giờ Việt Nam).',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  if (loading)
+                    const LinearProgressIndicator()
+                  else if (snapshot.hasError) ...[
+                    Text(
+                      snapshot.error is SchoolFailure
+                          ? (snapshot.error as SchoolFailure).message
+                          : 'Không tải được lịch tuần.',
+                    ),
+                    TextButton(onPressed: reload, child: const Text('Thử lại')),
+                  ] else ...[
+                    if (rows.any(
+                      (row) => row.status == ReceptionStatus.unavailable,
+                    ))
+                      TextButton.icon(
+                        onPressed: reload,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Thiếu bản chốt. Thử tải lại'),
+                      ),
+                    for (final (index, date) in week.dates.indexed)
+                      if (selectedDate == null || date == selectedDate)
+                        ..._group(
+                          index,
+                          date,
+                          today,
+                          visible.where((row) => row.date == date).toList(),
+                        ),
+                  ],
                 ],
-              ),
-              if (controller.loading) const LinearProgressIndicator(),
-              if (controller.error != null)
-                Column(
-                  children: [
-                    Text(controller.error!),
-                    TextButton(onPressed: load, child: const Text('Thử lại')),
-                  ],
-                ),
-              if (!controller.loading &&
-                  controller.error == null &&
-                  controller.result?.records.isEmpty == true)
-                const MealEmpty(
-                  'Chưa có phiên ăn đã chốt phù hợp.',
-                  icon: Icons.restaurant_outlined,
-                ),
-              for (final day in controller.result?.records ?? <SchoolRecord>[])
-                Card(
-                  child: InkWell(
-                    onTap: () => open(day),
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              const MealIcon(Icons.restaurant_outlined),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  '${day.text('sessionType')} · ${day.text('date')}',
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
-                              ),
-                              const Icon(
-                                Icons.chevron_right_rounded,
-                                color: MealColors.muted,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 18),
-                          Text(
-                            '${day.number('appliedPortions')} suất',
-                            style: Theme.of(context).textTheme.headlineSmall
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                          ),
-                          Text(
-                            'Bản gốc: ${day.number('originalPortions')} suất',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: MealColors.muted),
-                          ),
-                          const SizedBox(height: 14),
-                          MealStatus(
-                            day.flag('isAcknowledged')
-                                ? 'Đã tiếp nhận bản hiện hành'
-                                : 'Cần xác nhận',
-                            positive: day.flag('isAcknowledged'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              if (controller.result != null)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    IconButton(
-                      tooltip: 'Trang trước',
-                      onPressed: controller.loading || page <= 1
-                          ? null
-                          : () {
-                              page--;
-                              load();
-                            },
-                      icon: const Icon(Icons.chevron_left),
-                    ),
-                    Flexible(
-                      child: Text(
-                        'Trang $page · ${controller.result!.total} phiên',
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Trang sau',
-                      onPressed:
-                          controller.loading ||
-                              page * 20 >= controller.result!.total
-                          ? null
-                          : () {
-                              page++;
-                              load();
-                            },
-                      icon: const Icon(Icons.chevron_right),
-                    ),
-                  ],
-                ),
-            ],
+              );
+            },
           ),
         ),
       ),
-    ),
+    );
+  }
+
+  Widget _dayButton(int index, String date, String today) {
+    final selected = date == selectedDate;
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 52),
+          padding: EdgeInsets.zero,
+          foregroundColor: selected ? colors.onPrimary : null,
+          backgroundColor: selected
+              ? colors.primary
+              : date == today
+              ? colors.secondaryContainer
+              : null,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        onPressed: () => setState(() => selectedDate = selected ? null : date),
+        child: Text(
+          "${index == 6 ? 'CN' : 'T${index + 2}'}\n${date.substring(8)}",
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
+
+  Widget _filter<T extends Object>(
+    String label,
+    T? value,
+    Map<T, String> options,
+    ValueChanged<T?> onChanged,
+  ) => DropdownButton<T>(
+    borderRadius: BorderRadius.circular(16),
+    padding: const EdgeInsets.symmetric(horizontal: 4),
+    style: Theme.of(context).textTheme.titleSmall,
+    icon: const Icon(Icons.expand_more, size: 20),
+    underline: const SizedBox.shrink(),
+    value: value,
+    onChanged: onChanged,
+    items: [
+      DropdownMenuItem<T>(child: Text(label)),
+      for (final entry in options.entries)
+        DropdownMenuItem<T>(value: entry.key, child: Text(entry.value)),
+    ],
   );
+
+  List<Widget> _group(
+    int index,
+    String date,
+    String today,
+    List<KitchenMeal> rows,
+  ) {
+    final weekday = index == 6 ? 'Chủ nhật' : 'Thứ ${index + 2}';
+    final isToday = date == today;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 4),
+        child: Text(
+          "${isToday ? 'Hôm nay' : weekday} · ${shortDate(date)}",
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            color: isToday ? Theme.of(context).colorScheme.primary : null,
+          ),
+        ),
+      ),
+      if (rows.isEmpty)
+        Text(
+          selectedMeal == null && selectedStatus == null
+              ? 'Không có bữa ăn'
+              : 'Không có bữa phù hợp',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      for (final row in rows)
+        Card(
+          child: ListTile(
+            leading: switch (row.status) {
+              ReceptionStatus.received => const MealIcon(
+                Icons.check_circle_outline,
+                color: MealColors.green,
+                background: MealColors.mint,
+                size: 36,
+              ),
+              ReceptionStatus.waiting when isToday => const MealIcon(
+                Icons.restaurant_outlined,
+                size: 36,
+              ),
+              ReceptionStatus.unavailable => const MealIcon(
+                Icons.sync_problem,
+                background: MealColors.peach,
+                size: 36,
+              ),
+              _ => const MealIcon(
+                Icons.schedule,
+                color: MealColors.muted,
+                background: MealColors.background,
+                size: 36,
+              ),
+            },
+            title: Text(
+              row.settlement == null
+                  ? row.name
+                  : "${row.name} · ${row.settlement!.number('appliedPortions')} suất",
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            subtitle: Text(
+              [
+                row.status.label,
+                if (row.settlement?.flag('isPreparationLocked') == true)
+                  'Đã khóa chế biến',
+                if ((row.settlement?.number('pendingAmendmentCount') ?? 0) > 0)
+                  "${row.settlement!.number('pendingAmendmentCount')} yêu cầu chờ duyệt",
+                if (row.settlement != null && !isToday) 'Chỉ xem',
+                if (row.settlement != null &&
+                    row.settlement!.number('originalPortions') !=
+                        row.settlement!.number('appliedPortions'))
+                  "Gốc ${row.settlement!.number('originalPortions')} suất",
+              ].join(' · '),
+            ),
+            trailing: row.settlement == null
+                ? null
+                : const Icon(Icons.chevron_right),
+            onTap: row.settlement == null ? null : () => open(row.settlement!),
+          ),
+        ),
+    ];
+  }
 }
 
 class KitchenSettlementDetailPage extends StatefulWidget {
   const KitchenSettlementDetailPage({
     super.key,
+    this.today = schoolToday,
     required this.repository,
     required this.roles,
     required this.onUnauthorized,
@@ -242,6 +389,7 @@ class KitchenSettlementDetailPage extends StatefulWidget {
   final List<String> roles;
   final Future<void> Function() onUnauthorized;
   final SchoolRecord day;
+  final String Function() today;
   @override
   State<KitchenSettlementDetailPage> createState() =>
       _KitchenSettlementDetailPageState();
@@ -257,7 +405,9 @@ class _KitchenSettlementDetailPageState
   String? error;
   Map<String, Object?> get selected => {'id': widget.day.text('mealDayId')};
   bool get canAcknowledge =>
-      canExecute(SchoolOperation.acknowledgeKitchen, widget.roles);
+      controller.allows(SchoolOperation.acknowledgeKitchen) &&
+      widget.day.text('date') == widget.today() &&
+      detail?.text('date') == widget.day.text('date');
   @override
   void initState() {
     super.initState();
@@ -303,8 +453,11 @@ class _KitchenSettlementDetailPageState
   }
 
   Future<void> acknowledge() async {
-    if (!canAcknowledge ||
-        saving ||
+    if (!canAcknowledge) {
+      setState(() => reviewed = false);
+      return;
+    }
+    if (saving ||
         loading ||
         !reviewed ||
         detail == null ||
@@ -343,6 +496,91 @@ class _KitchenSettlementDetailPageState
     }
   }
 
+  bool get canLock =>
+      canAcknowledge &&
+      !loading &&
+      !saving &&
+      detail!.flag('isAcknowledged') &&
+      !detail!.flag('isPreparationLocked') &&
+      detail!.text('snapshotToken').isNotEmpty;
+
+  bool confirming = false;
+
+  Future<void> lockPreparation([SchoolRecord? room]) async {
+    if (confirming ||
+        !canLock ||
+        (room != null && room.text('classId').isEmpty)) {
+      return;
+    }
+    confirming = true;
+    final token = detail!.text('snapshotToken');
+    final scope =
+        "${room?.text('className') ?? 'Tất cả lớp'} · ${mealName(widget.day.text('sessionType'))} · ${shortDate(widget.day.text('date'))}";
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: const Text('Bắt đầu chế biến?'),
+        content: Text(
+          '$scope\nSau khi khóa, giáo viên không thể đề xuất và quản lý không thể duyệt tăng giảm suất trong phạm vi này.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Quay lại'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Khóa chế biến'),
+          ),
+        ],
+      ),
+    );
+    confirming = false;
+    if (!mounted || agreed != true || !canLock) return;
+    setState(() => saving = true);
+    try {
+      final result = await submitKitchenAction(
+        context,
+        review: PreparationReview(
+          controller,
+          widget.day.text('mealDayId'),
+          room?.text('classId'),
+          token,
+          initial: detail,
+        ),
+        scope: scope,
+        action: 'khóa chế biến',
+        submit: (confirm) {
+          if (widget.today() != widget.day.text('date')) {
+            throw const SchoolFailure('Đã qua ngày ăn.');
+          }
+          return controller.execute(
+            SchoolOperation.lockPreparation,
+            context: selected,
+            input: {
+              'snapshotToken': token,
+              if (room != null) 'classId': room.text('classId'),
+              'confirmClosePendingAmendments': confirm,
+            },
+          );
+        },
+      );
+      if (!mounted || result == null) return;
+      workflowNotice(
+        context,
+        "Đã khóa chế biến. Số yêu cầu hết hạn: ${result.summary.number('expiredAmendmentCount')}.",
+      );
+      await load();
+    } on SchoolFailure catch (failure) {
+      if (!mounted) return;
+      workflowNotice(context, failure.message);
+      if (failure.status == 409) await load();
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !saving,
@@ -369,7 +607,7 @@ class _KitchenSettlementDetailPageState
           : null,
       appBar: AppBar(
         title: Text(
-          '${widget.day.text('sessionType')} · ${widget.day.text('date')}',
+          "${mealName(widget.day.text('sessionType'))} · ${shortDate(widget.day.text('date'))}",
         ),
         actions: [
           IconButton(
@@ -398,6 +636,18 @@ class _KitchenSettlementDetailPageState
                 detail:
                     'Gốc ${detail!.number('originalTotal')} · Chênh lệch ${detail!.number('totalDiff')}',
               ),
+              PublishedMenuInfo(detail!),
+              if (detail!.number('pendingAmendmentCount') > 0)
+                Text(
+                  "${detail!.number('pendingAmendmentCount')} yêu cầu điều chỉnh đang chờ duyệt.",
+                ),
+              if (detail!.flag('isPreparationLocked'))
+                const Text('Đã khóa chế biến tất cả lớp.')
+              else if (canLock)
+                FilledButton(
+                  onPressed: () => lockPreparation(),
+                  child: const Text('Bắt đầu chế biến tất cả lớp'),
+                ),
               for (final room in detail!.records('classDiffs'))
                 Card(
                   child: Padding(
@@ -412,6 +662,15 @@ class _KitchenSettlementDetailPageState
                         Text(
                           '${room.number('originalCount')} → ${room.number('appliedCount')} suất · Điều chỉnh tổng: ${room.number('kitchenAdjustment')}',
                         ),
+                        if (room.flag('hasServing'))
+                          const Text('Đã ghi nhận phục vụ')
+                        else if (room.flag('isPreparationLocked'))
+                          const Text('Đã khóa chế biến')
+                        else if (canLock)
+                          OutlinedButton(
+                            onPressed: () => lockPreparation(room),
+                            child: const Text('Bắt đầu chế biến lớp này'),
+                          ),
                         if (!room.flag('hasCompleteRoster'))
                           const Text('Chưa đủ dữ liệu lịch sử để đối chiếu trẻ')
                         else
@@ -435,6 +694,10 @@ class _KitchenSettlementDetailPageState
               if (detail!.flag('isAcknowledged'))
                 const Text('Bếp đã tiếp nhận bản suất hiện hành.')
               else if (canAcknowledge) ...[
+                if (history.isNotEmpty)
+                  const Text(
+                    'Bản suất đã thay đổi. Hãy đối chiếu và tiếp nhận lại.',
+                  ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text(
@@ -454,7 +717,11 @@ class _KitchenSettlementDetailPageState
                     labelText: 'Ghi chú tiếp nhận',
                   ),
                 ),
-              ] else
+              ] else if (controller.allows(SchoolOperation.acknowledgeKitchen))
+                const Text(
+                  'Chỉ xem. Bếp chỉ được tiếp nhận vào đúng ngày ăn (giờ Việt Nam).',
+                )
+              else
                 const Text('Bếp chưa tiếp nhận bản suất hiện hành.'),
               ExpansionTile(
                 title: Text('Lịch sử tiếp nhận · ${history.length}'),

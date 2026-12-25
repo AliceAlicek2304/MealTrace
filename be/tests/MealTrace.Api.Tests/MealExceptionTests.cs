@@ -28,6 +28,9 @@ public sealed class MealExceptionTests
 
     internal static async Task<Scenario> SeedScenario(AuthTestFactory factory, TestClock clock)
     {
+        // The fixture sets a cutoff 20 minutes ahead on the same school day.
+        if (clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).TimeOfDay >= new TimeSpan(23, 40, 0))
+            clock.Set(clock.GetUtcNow().AddHours(-1));
         var seed = await factory.SeedUsersAsync();
         using var scope = factory.Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
         var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();

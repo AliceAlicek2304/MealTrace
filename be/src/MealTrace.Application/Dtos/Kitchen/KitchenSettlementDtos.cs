@@ -1,4 +1,5 @@
 using MealTrace.Application.Dtos.Portions;
+using MealTrace.Application.Dtos.Workflow;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
@@ -56,6 +57,7 @@ public record KitchenSettlementDiffResponse(
     bool IsAcknowledged
 )
 {
+    public PublishedMealMenu? PublishedMenu { get; init; }
     public int PendingAmendmentCount { get; init; }
     public bool IsPreparationLocked { get; init; }
     public DateTimeOffset? PreparationLockedAt { get; init; }

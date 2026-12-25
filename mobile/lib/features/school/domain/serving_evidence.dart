@@ -15,6 +15,7 @@ class EvidencePhoto {
     this.retryAt,
     this.serverId,
     this.reviewState,
+    this.sample,
   });
 
   final String id;
@@ -28,8 +29,10 @@ class EvidencePhoto {
   final DateTime? retryAt;
   final String? serverId;
   final String? reviewState;
+  final Map<String, Object?>? sample;
 
   Map<String, Object?> get metadata => {
+    ...?sample,
     'clientPhotoId': id,
     'servingVersionId': versionId,
     'capturedAt': capturedAt.toUtc().toIso8601String(),
@@ -55,6 +58,7 @@ class EvidencePhoto {
     retryAt: retryAt,
     serverId: serverId ?? this.serverId,
     reviewState: reviewState ?? this.reviewState,
+    sample: sample,
   );
 }
 
@@ -70,6 +74,10 @@ typedef ServingReference = ({
 typedef EvidenceTarget = ({String servingId, String versionId});
 
 abstract interface class ServingDeviceStore {
+  Future<void> saveSampleData(String key, Map<String, Object?>? value);
+  Future<Map<String, dynamic>?> sampleData(String key);
+  Future<void> saveSamplePreview(Uint8List? bytes);
+  Future<Uint8List?> samplePreview();
   Future<List<EvidencePhoto>> photos();
   Future<void> addPhoto(EvidencePhoto photo, Uint8List bytes);
   Future<Uint8List> bytes(String id);

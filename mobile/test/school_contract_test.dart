@@ -22,15 +22,10 @@ void main() {
       'GET /api/auth/me', 'POST /api/auth/logout',
       // Search variants retain the same business UI and support the full dataset.
       'GET /api/parent/absences',
-      'GET /api/meal-days',
       'GET /api/kitchen/settlements',
     ]);
     final features = Directory('../be/src/MealTrace.Api/Features');
     const deferred = {
-      // Photo moderation is done in Web.
-      'GET /api/admin/photos',
-      'GET /api/admin/photos/{}/content',
-      'POST /api/admin/photos/{}/review',
       'GET /api/kitchen/nutrition-references',
       'POST /api/admin/nutrition-references',
     };
