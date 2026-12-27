@@ -113,12 +113,17 @@ it.each(['poll', 'extra', 'replacement', 'network', 'locked'])('rejects stale cl
   expect(post).toHaveBeenCalledTimes(1)
 })
 
-it('requires a separate confirmation before closing pending requests in the selected class', async () => {
+it.each([false, true])('requires confirmation for the selected class and handles changed pending IDs (%s)', async changed => {
   vi.spyOn(api, 'get').mockImplementation(async url => ({ data: url.endsWith('/search')
     ? { items: [day], total: 1 } : url.endsWith('/diff') ? { ...detail, pendingAmendmentCount: 4, isAcknowledged: true } : url.endsWith('/amendments') ? amendments(['one', 'two']) : [] }))
   const conflict = new AxiosError('pending')
   conflict.response = { status: 409, data: { code: 'PENDING_AMENDMENTS_EXIST', pendingCount: 2 } } as NonNullable<AxiosError['response']>
-  const post = vi.spyOn(api, 'post').mockRejectedValueOnce(conflict).mockResolvedValue({ data: { expiredAmendmentCount: 2 } })
+  const post = vi.spyOn(api, 'post').mockRejectedValueOnce(conflict)
+  if (changed) {
+    const stale = new AxiosError('changed')
+    stale.response = { status: 409, data: { code: 'PENDING_AMENDMENTS_CHANGED', pendingCount: 2 } } as NonNullable<AxiosError['response']>
+    post.mockRejectedValueOnce(stale)
+  } else post.mockResolvedValue({ data: { expiredAmendmentCount: 2 } })
   mount()
   fireEvent.click(await screen.findByText('Đối chiếu / tiếp nhận'))
   fireEvent.change(await screen.findByLabelText('Phạm vi chế biến'), { target: { value: 'class-1' } })
@@ -130,7 +135,13 @@ it('requires a separate confirmation before closing pending requests in the sele
   const input = { classId: 'class-1', snapshotToken: token }
   expect(post).toHaveBeenCalledExactlyOnceWith(path, { ...input, confirmClosePendingAmendments: false })
   fireEvent.click(screen.getByText('Đóng yêu cầu và khóa chế biến'))
-  await waitFor(() => expect(post).toHaveBeenLastCalledWith(path, { ...input, confirmClosePendingAmendments: true }))
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith(path, { ...input, confirmClosePendingAmendments: true, expectedPendingAmendmentIds: ['one', 'two'] }))
+  if (changed) {
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Hãy đối chiếu lại'), { toasterId: 'edit-modal' }))
+    expect(screen.queryByText('Đóng yêu cầu và khóa chế biến')).toBeNull()
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(toast.success).not.toHaveBeenCalled()
+  }
 })
 it('admin can inspect current portions and history without acknowledgement controls', async () => {
   vi.spyOn(api, 'get').mockImplementation(async url => ({ data: url.endsWith('/search') ? { items: [day], total: 1 } : url.endsWith('/diff') ? detail : [] }))
@@ -202,6 +213,6 @@ it('checks all pages and classes twice and ignores repeated clicks for a whole m
   fireEvent.click(close)
   fireEvent.click(close)
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
-  expect(post.mock.calls[1][1]).toEqual({ classId: null, snapshotToken: token, confirmClosePendingAmendments: true })
+  expect(post.mock.calls[1][1]).toEqual({ classId: null, snapshotToken: token, confirmClosePendingAmendments: true, expectedPendingAmendmentIds: ['one', 'two'] })
   expect(calls.sort()).toEqual(['class-1/1', 'class-1/1', 'class-1/2', 'class-1/2', 'class-2/1', 'class-2/1'])
 })
