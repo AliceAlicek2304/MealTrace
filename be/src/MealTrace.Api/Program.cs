@@ -106,6 +106,11 @@ builder.Services.AddHostedService<MealTrace.Api.Workers.MealSettlementWorker>();
 var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
+    if (args.Contains("--seed-wf0304-demo"))
+    {
+        await Wf0304DemoSeeder.SeedAsync(app.Services);
+        return;
+    }
     if (app.Configuration.GetValue("Seed:Enabled", true))
         await DevelopmentSeeder.SeedAsync(app.Services);
     if (args.Contains("--seed-only")) return;
