@@ -14,7 +14,10 @@ public record CreateServingRequest(
     [property: Required] int? MealServedPortions = null,
     string? VarianceReason = null,
     bool ConfirmClosePendingAmendments = false,
-    int? PreparationRevision = null);
+    int? PreparationRevision = null)
+{
+    public Guid[]? ExpectedPendingAmendmentIds { get; init; }
+}
 
 public record ServedDishInput(
     Guid PlannedRecipeVersionId,

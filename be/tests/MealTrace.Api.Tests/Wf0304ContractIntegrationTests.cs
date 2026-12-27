@@ -460,13 +460,23 @@ public sealed class Wf0304ContractIntegrationTests
         Assert.Equal(1, pendingBody.GetProperty("pendingCount").GetInt32());
 
         // 5. Confirm close -> 201 Created, expiredAmendmentCount=1
-        var lockClassARes = await client.PostAsJsonAsync($"/api/kitchen/settlements/{seed.DayId}/preparation-lock", new
+        object BuildLockClassARes(Guid[]? reviewed) => new
         {
             snapshotToken = token1,
             classId = seed.ClassId,
             confirmClosePendingAmendments = true,
+            expectedPendingAmendmentIds = reviewed,
             note = "Bắt đầu nấu lớp A"
-        });
+        };
+        foreach (var stale in new Guid[]?[] { null, [], [Guid.Empty], [Guid.NewGuid()], [pendingId, pendingId], [pendingId, Guid.NewGuid()] })
+        {
+            var rejected = await client.PostAsJsonAsync($"/api/kitchen/settlements/{seed.DayId}/preparation-lock", BuildLockClassARes(stale));
+            Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+            var conflictBody = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("PENDING_AMENDMENTS_CHANGED", conflictBody.GetProperty("code").GetString());
+            Assert.Equal(1, conflictBody.GetProperty("pendingCount").GetInt32());
+        }
+        var lockClassARes = await client.PostAsJsonAsync($"/api/kitchen/settlements/{seed.DayId}/preparation-lock", BuildLockClassARes([pendingId]));
         Assert.Equal(HttpStatusCode.Created, lockClassARes.StatusCode);
         var lockClassABody = await lockClassARes.Content.ReadFromJsonAsync<JsonElement>();
         var lockAId = lockClassABody.GetProperty("id").GetGuid();
@@ -621,6 +631,87 @@ public sealed class Wf0304ContractIntegrationTests
         var perClass = await client.PostAsJsonAsync($"/api/kitchen/settlements/{seed.DayId}/preparation-lock", new { snapshotToken = token, classId = seed.ClassId });
         Assert.Equal(HttpStatusCode.OK, perClass.StatusCode);
         Assert.Equal(wholeId, (await perClass.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task WholeDayLock_RejectsReplacedPendingIdEvenWhenCountIsUnchanged()
+    {
+        var clock = new TestClock();
+        using var factory = new AuthTestFactory(clock: clock);
+        using var client = factory.CreateClient();
+        var seed = await SeedScenario(factory, clock);
+        await Authorize(client, seed.AdminEmail, seed.Password);
+        clock.Set(seed.Cutoff);
+        (await client.PostAsync($"/api/meal-days/{seed.DayId}/settle", null)).EnsureSuccessStatusCode();
+
+        Guid classASettlementId;
+        Guid classBSettlementId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            classASettlementId = await db.PortionSettlements.Where(s => s.MealDayId == seed.DayId && s.ClassId == seed.ClassId).Select(s => s.Id).SingleAsync();
+            classBSettlementId = await db.PortionSettlements.Where(s => s.MealDayId == seed.DayId && s.ClassId == seed.ForeignClassId).Select(s => s.Id).SingleAsync();
+        }
+
+        // Create two pending amendments on Class A and Class B BEFORE locking
+        var pendingA = await EventId(await client.PostAsJsonAsync($"/api/meal-days/{seed.DayId}/amendments", new
+        {
+            classId = seed.ClassId,
+            studentId = seed.AbsentId,
+            baseSettlementId = classASettlementId,
+            willEat = true,
+            reason = "Pending A"
+        }));
+        var pendingB = await EventId(await client.PostAsJsonAsync($"/api/meal-days/{seed.DayId}/amendments", new
+        {
+            classId = seed.ForeignClassId,
+            baseSettlementId = classBSettlementId,
+            willEat = true,
+            quantity = 1,
+            reason = "Pending B"
+        }));
+
+        var kitchen = await CreateKitchenUser(factory, seed);
+        using var cook = factory.CreateClient();
+        await Authorize(cook, kitchen.Email!, seed.Password);
+        var path = $"/api/kitchen/settlements/{seed.DayId}";
+        var diff = await cook.GetFromJsonAsync<JsonElement>($"{path}/diff");
+        var token = diff.GetProperty("snapshotToken").GetString()!;
+        (await cook.PostAsJsonAsync($"{path}/acknowledge", new { snapshotToken = token })).EnsureSuccessStatusCode();
+
+        (await client.PostAsJsonAsync($"/api/meal-days/{seed.DayId}/amendments/{pendingA}/review",
+            new { approve = false, reason = "Thay phiếu cũ" })).EnsureSuccessStatusCode();
+        var empty = await cook.PostAsJsonAsync($"{path}/preparation-lock", new
+        {
+            snapshotToken = token, classId = seed.ClassId, confirmClosePendingAmendments = true,
+            expectedPendingAmendmentIds = new[] { pendingA }
+        });
+        Assert.Equal(HttpStatusCode.Conflict, empty.StatusCode);
+        var none = await empty.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("PENDING_AMENDMENTS_CHANGED", none.GetProperty("code").GetString());
+        Assert.Equal(0, none.GetProperty("pendingCount").GetInt32());
+        var replacement = await EventId(await client.PostAsJsonAsync($"/api/meal-days/{seed.DayId}/amendments", new
+        {
+            classId = seed.ClassId, studentId = seed.AbsentId, baseSettlementId = classASettlementId,
+            willEat = true, reason = "Phiếu mới sau khi bếp xem"
+        }));
+
+        Task<HttpResponseMessage> Confirm(Guid first, Guid second) => cook.PostAsJsonAsync($"{path}/preparation-lock", new
+        {
+            snapshotToken = token, confirmClosePendingAmendments = true,
+            expectedPendingAmendmentIds = new[] { first, second }
+        });
+        foreach (var stale in new[] { pendingA, pendingB })
+        {
+            var response = await Confirm(stale, pendingB);
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            var conflict = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("PENDING_AMENDMENTS_CHANGED", conflict.GetProperty("code").GetString());
+            Assert.Equal(2, conflict.GetProperty("pendingCount").GetInt32());
+        }
+        var correct = await Confirm(pendingB, replacement);
+        Assert.Equal(HttpStatusCode.Created, correct.StatusCode);
+        Assert.Equal(2, (await correct.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("expiredAmendmentCount").GetInt32());
     }
 
     [Fact]
@@ -959,7 +1050,7 @@ public sealed class Wf0304ContractIntegrationTests
         Assert.Equal(1, pendingErr.GetProperty("pendingCount").GetInt32());
 
         // 6. Confirm close -> 201 Created, pending amendment auto-expired, detail returns 0-served fields
-        var zeroServingConfirmed = await client.PostAsJsonAsync("/api/kitchen/servings", new
+        object BuildZeroServingConfirmed(Guid[]? reviewed) => new
         {
             clientRequestId = Guid.NewGuid(),
             mealDayId = seed.DayId,
@@ -971,10 +1062,24 @@ public sealed class Wf0304ContractIntegrationTests
             mealServedPortions = 0,
             varianceReason = "Trẻ nghỉ đột xuất cả lớp",
             confirmClosePendingAmendments = true,
+            expectedPendingAmendmentIds = reviewed,
             dishes = new[] { new { plannedRecipeVersionId = recipeVersionId, actualRecipeVersionId = recipeVersionId, servedPortions = 0, dishCookedPortions = 1, ingredients = ingredientsPayload } }
-        });
+        };
+        foreach (var stale in new Guid[]?[] { null, [], [Guid.Empty], [Guid.NewGuid()], [pendingId, pendingId], [pendingId, Guid.NewGuid()] })
+        {
+            var rejected = await client.PostAsJsonAsync("/api/kitchen/servings", BuildZeroServingConfirmed(stale));
+            Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+            var conflictBody = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("PENDING_AMENDMENTS_CHANGED", conflictBody.GetProperty("code").GetString());
+            Assert.Equal(1, conflictBody.GetProperty("pendingCount").GetInt32());
+        }
+        var confirmedPayload = BuildZeroServingConfirmed([pendingId]);
+        var zeroServingConfirmed = await client.PostAsJsonAsync("/api/kitchen/servings", confirmedPayload);
         Assert.Equal(HttpStatusCode.Created, zeroServingConfirmed.StatusCode);
         var created = (await zeroServingConfirmed.Content.ReadFromJsonAsync<ServingResponse>())!;
+        var replay = await client.PostAsJsonAsync("/api/kitchen/servings", confirmedPayload);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(created.Id, (await replay.Content.ReadFromJsonAsync<ServingResponse>())!.Id);
 
         var detail = await client.GetFromJsonAsync<ServingDetailResponse>($"/api/kitchen/servings/{created.Id}");
         Assert.NotNull(detail);
@@ -1038,6 +1143,150 @@ public sealed class Wf0304ContractIntegrationTests
         Assert.Equal("UNAVAILABLE", classBLine.MealLevelServedPortionsStatus);
     }
 
+
+    [PostgresFact]
+    public async Task Postgres_PendingAddedWhileWaitingForMealDay_RejectsBothWrites()
+    {
+        var clock = new TestClock();
+        using var factory = new AuthTestFactory(postgres: true, clock: clock);
+        using var adminClient = factory.CreateClient();
+        using var kitchenClient = factory.CreateClient();
+        var seed = await SeedScenario(factory, clock);
+
+        Guid menuVersionId;
+        Guid recipeVersionId;
+        Guid ingredientId;
+        Guid nutrientVersionId;
+        Guid sourceVersionId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            var day = await db.MealDays.SingleAsync(d => d.Id == seed.DayId);
+            (menuVersionId, recipeVersionId, ingredientId, nutrientVersionId, sourceVersionId) =
+                await SeedKitchenMasterDataAsync(db, seed.DayId, day.Date, clock.GetUtcNow());
+        }
+
+        await Authorize(adminClient, seed.AdminEmail, seed.Password);
+        clock.Set(seed.Cutoff);
+        (await adminClient.PostAsync($"/api/meal-days/{seed.DayId}/settle", null)).EnsureSuccessStatusCode();
+
+        Guid settlementId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            settlementId = await db.PortionSettlements
+                .Where(s => s.MealDayId == seed.DayId && s.ClassId == seed.ClassId)
+                .Select(s => s.Id)
+                .SingleAsync();
+        }
+
+        var amendmentId = await EventId(await adminClient.PostAsJsonAsync($"/api/meal-days/{seed.DayId}/amendments", new
+        {
+            classId = seed.ClassId,
+            studentId = seed.AbsentId,
+            baseSettlementId = settlementId,
+            willEat = true,
+            reason = "Serving race amendment"
+        }));
+
+        var kitchen = await CreateKitchenUser(factory, seed);
+        await Authorize(kitchenClient, kitchen.Email!, seed.Password);
+        var diff = await kitchenClient.GetFromJsonAsync<JsonElement>($"/api/kitchen/settlements/{seed.DayId}/diff");
+        var token = diff.GetProperty("snapshotToken").GetString()!;
+        (await kitchenClient.PostAsJsonAsync($"/api/kitchen/settlements/{seed.DayId}/acknowledge", new { snapshotToken = token })).EnsureSuccessStatusCode();
+
+        var servingPayload = new
+        {
+            clientRequestId = Guid.NewGuid(),
+            mealDayId = seed.DayId,
+            classId = seed.ClassId,
+            menuVersionId,
+            settlementId,
+            snapshotToken = token,
+            cookedPortions = 1,
+            mealServedPortions = 1,
+            confirmClosePendingAmendments = true,
+            expectedPendingAmendmentIds = new[] { amendmentId },
+            dishes = new[]
+            {
+                new
+                {
+                    plannedRecipeVersionId = recipeVersionId,
+                    actualRecipeVersionId = recipeVersionId,
+                    servedPortions = 1,
+                    ingredients = new[]
+                    {
+                        new
+                        {
+                            ingredientId,
+                            nutrientVersionId,
+                            quantity = 500m,
+                            unit = "g",
+                            weightBasis = "gross",
+                            allocations = new[] { new { sourceEntryVersionId = sourceVersionId, quantity = 500m, unit = "g" } }
+                        }
+                    }
+                }
+            }
+        };
+
+
+        using var writer = factory.Services.CreateScope();
+        var context = writer.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        await context.LockMealDayAsync(seed.DayId);
+        var added = await context.PortionAmendments.AsNoTracking().SingleAsync(a => a.Id == amendmentId);
+        added.Id = Guid.NewGuid();
+        added.Students.Clear();
+        added.IsQuantityOnly = true;
+        added.StudentId = Guid.Empty;
+        added.Reason = "New pending request";
+        context.PortionAmendments.Add(added);
+        await context.SaveChangesAsync();
+
+        var firstAttempt = kitchenClient.PostAsJsonAsync($"/api/kitchen/settlements/{seed.DayId}/preparation-lock",
+            new { snapshotToken = token, classId = seed.ClassId });
+        var serving = kitchenClient.PostAsJsonAsync("/api/kitchen/servings", servingPayload);
+        var preparation = kitchenClient.PostAsJsonAsync($"/api/kitchen/settlements/{seed.DayId}/preparation-lock",
+            new { snapshotToken = token, classId = seed.ClassId, confirmClosePendingAmendments = true,
+                expectedPendingAmendmentIds = new[] { amendmentId } });
+
+        // Wait for this writer’s entire blocking chain, including tuple-lock waiters.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (await context.Database.SqlQueryRaw<int>("""
+            WITH RECURSIVE blocked(pid) AS (
+                SELECT pg_backend_pid()
+                UNION
+                SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
+                WHERE a.datname = current_database() AND a.wait_event_type = 'Lock'
+                  AND a.query LIKE '%MealDays%FOR UPDATE%'
+            )
+            SELECT count(*)::int AS "Value" FROM blocked WHERE pid <> pg_backend_pid()
+            """).SingleAsync(timeout.Token) < 3)
+        {
+            await context.Database.ExecuteSqlRawAsync("SELECT pg_stat_clear_snapshot()", timeout.Token);
+            await Task.Delay(25, timeout.Token);
+        }
+        await transaction.CommitAsync();
+        var responses = await Task.WhenAll(serving, preparation, firstAttempt);
+        Assert.Equal(HttpStatusCode.Conflict, responses[2].StatusCode);
+        var initial = await responses[2].Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("PENDING_AMENDMENTS_EXIST", initial.GetProperty("code").GetString());
+        Assert.Equal(2, initial.GetProperty("pendingCount").GetInt32());
+        foreach (var response in responses.Take(2))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("PENDING_AMENDMENTS_CHANGED", body.GetProperty("code").GetString());
+            Assert.Equal(2, body.GetProperty("pendingCount").GetInt32());
+        }
+        Assert.False(await context.KitchenPreparationLocks.AnyAsync());
+        Assert.False(await context.Servings.AnyAsync());
+        Assert.False(await context.PortionAmendmentResolutions.AnyAsync());
+        Assert.False(await context.ServingVersions.AnyAsync());
+        Assert.False(await context.SourceAllocations.AnyAsync());
+    }
+
     [PostgresFact]
     public async Task Postgres_Race_AdminReview_Vs_KitchenPreparationLock_NeverDeadlocksOrReturns500()
     {
@@ -1088,6 +1337,7 @@ public sealed class Wf0304ContractIntegrationTests
                 snapshotToken = token,
                 classId = seed.ClassId,
                 confirmClosePendingAmendments = true,
+                expectedPendingAmendmentIds = new[] { amendmentId },
                 note = "Kitchen race lock"
             });
 
@@ -1191,6 +1441,7 @@ public sealed class Wf0304ContractIntegrationTests
                 cookedPortions = 1,
                 mealServedPortions = 1,
                 confirmClosePendingAmendments = true,
+                expectedPendingAmendmentIds = new[] { amendmentId },
                 dishes = new[]
                 {
                     new
