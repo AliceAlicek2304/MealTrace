@@ -55,6 +55,21 @@ export function ReportIssues({ issues }: Readonly<{ issues: Issue[] }>) {
   return messages.length > 0 && <ul className="report-issues">{messages.map(message => <li key={message}>{message}</li>)}</ul>
 }
 
+function served(meal: ReportMeal) {
+  if (meal.mealLevelServedPortionsStatus === 'UNAVAILABLE') return null
+  return meal.serving?.mealServedPortions ?? meal.mealLevelServedPortions
+}
+
+function totalOf(meals: ReportMeal[], read: (meal: ReportMeal) => number | null | undefined) {
+  let total = 0
+  for (const meal of meals) {
+    const value = read(meal)
+    if (value == null) return 'Chưa có đủ dữ liệu'
+    total += value
+  }
+  return metric(total)
+}
+
 export function ReportData({ payload, names }: Readonly<{ payload: ReportPayload; names: ClassNames }>) {
   const { totals, projection } = payload
   const hasMeals = projection.meals.length > 0
@@ -66,7 +81,9 @@ export function ReportData({ payload, names }: Readonly<{ payload: ReportPayload
     </div>
     {hasMeals && <dl className="report-metrics">
       <div><dt>Suất đã chốt</dt><dd>{metric(totals.settledPortions)}</dd></div>
-      <div><dt>Suất món thực phục vụ</dt><dd>{metric(totals.servedDishPortions)}</dd></div>
+      <div><dt>Suất đã nấu</dt><dd>{totalOf(projection.meals, meal => meal.serving?.cookedPortions)}</dd></div>
+      <div><dt>Suất đã phục vụ theo bữa</dt><dd>{totalOf(projection.meals, served)}</dd></div>
+      <div><dt>Tổng suất từng món (không dùng để đếm trẻ)</dt><dd>{metric(totals.servedDishPortions)}</dd></div>
       {(['kcal', 'proteinG', 'fatG', 'carbG'] as const).map(key => <div key={key}>
         <dt>{nutrientNames[key]}</dt><dd>{metric(totals[key].unknownUses > 0 ? null : totals[key].roundedTotalIfKnown)}</dd>
         {totals[key].unknownUses > 0 && <small>Thiếu {totals[key].unknownUses} lượt dùng</small>}
@@ -100,7 +117,8 @@ function MealLine({ meal, names, trace }: Readonly<{
   return <details className="report-line" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{day(meal.date)} · {mealName(meal.mealType)} · {className(names, meal.classId)}</summary>
     {open && <div className="report-stack">
-      <p>Suất chốt hiện hành {metric(meal.latestSettlement?.count)} · Suất thực phục vụ {metric(meal.mealLevelServedPortions)}</p>
+      <p>Suất chốt hiện hành {metric(meal.latestSettlement?.count)} · Suất đã nấu {metric(meal.serving?.cookedPortions)} · Suất đã phục vụ {metric(served(meal))}</p>
+      {meal.serving?.varianceReason?.trim() && <p>Lý do chênh lệch · {meal.serving.varianceReason}</p>}
       {meal.pinnedSettlement && <p>Bản chốt dùng khi phục vụ {meal.pinnedSettlement.version} · {meal.pinnedSettlement.count} suất</p>}
       <ReportIssues issues={meal.issues} />
       {!meal.serving && <p>Chưa có bản ghi phục vụ.</p>}
@@ -113,7 +131,7 @@ function MealLine({ meal, names, trace }: Readonly<{
         </div></details>}
       </>}
       {meal.serving?.dishes.map((dish, index) => <div key={dish.id} className="report-line">
-        <strong>Món {index + 1} · {dish.servedPortions} suất</strong>
+        <strong>Món {index + 1} · Nấu {metric(dish.dishCookedPortions)} · Phục vụ {metric(dish.servedPortions)}</strong>
         {dish.substitutionReason && <p>Đổi món · {dish.substitutionReason}</p>}
         {trace && <details className="report-code-details"><summary>Mã phiên bản công thức</summary><p className="report-id">{dish.actualRecipeVersionId}</p></details>}
         <ReportIssues issues={dish.issues} />
