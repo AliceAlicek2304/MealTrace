@@ -18,7 +18,7 @@ public static class MonthlyReportReadEndpoints
         DateTimeOffset? KnownAt = null, MonthlyReportComparison? Comparison = null,
         string? ReferenceStatus = null, string? ApprovedBy = null,
         DateTimeOffset? ApprovedAt = null, string? ApprovedHash = null,
-        string? RoundingVersion = null);
+        string? RoundingVersion = null, MonthlyReportPayload? ApprovedPayload = null);
     public sealed record InspectorScopeRequest(Guid UserId, Guid ClassId, DateOnly FromDate,
         DateOnly ThroughDate);
     public sealed record ScopedMonthlyReportResponse(string View, string SourceHash, bool Redacted,
@@ -92,7 +92,7 @@ public static class MonthlyReportReadEndpoints
                 frozen.Actor, frozen.At, payload, frozen.Reason,
                 frozen.ValidAt, frozen.KnownAt, frozen.ReferenceStatus,
                 frozen.ApprovedBy, frozen.ApprovedAt, frozen.ApprovedHash, frozen.Comparison,
-                frozen.RoundingVersion, ingredientNames, classNames);
+                frozen.RoundingVersion, ingredientNames, classNames, frozen.ApprovedPayload);
             return Results.File(bytes, "application/pdf", $"mealtrace-{frozen.View.ToLowerInvariant()}-{id}.pdf");
         }).WithName("ExportScopedMonthlyReportPdf")
             .Produces<Stream>(StatusCodes.Status200OK, "application/pdf");
@@ -173,7 +173,7 @@ public static class MonthlyReportReadEndpoints
                 recomputed.Document.ValidAt, recomputed.Document.KnownAt,
                 recomputed.Document.Comparison, recomputed.Document.ReferenceStatus,
                 recomputed.Document.ApprovedByUserId, recomputed.Document.ApprovedAt,
-                recomputed.Document.ApprovedHash, approval.Document.RoundingVersion);
+                recomputed.Document.ApprovedHash, approval.Document.RoundingVersion, approval.Document.Payload);
         }
         var approved = await repository.ReadApprovedAsync(id, ct);
         return approved is null ? null : new("AS_APPROVED", approved.ApprovedHash,

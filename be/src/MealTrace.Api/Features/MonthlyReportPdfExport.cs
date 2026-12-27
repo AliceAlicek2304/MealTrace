@@ -81,7 +81,7 @@ public static class MonthlyReportPdfExport
         DateTimeOffset? approvedAt = null, string? approvedHash = null,
         MonthlyReportComparison? comparison = null, string? roundingVersion = null,
         IReadOnlyDictionary<Guid, string>? ingredientNames = null,
-        IReadOnlyDictionary<Guid, string>? classNames = null)
+        IReadOnlyDictionary<Guid, string>? classNames = null, MonthlyReportPayload? approvedPayload = null)
     {
         EnsureFontResolver();
         using var pdf = new PdfDocument();
@@ -230,6 +230,8 @@ public static class MonthlyReportPdfExport
                 }
             }
             if (wrappedLines.Count == 0) return;
+            var boxTotal = wrappedLines.Sum(part => part.Height) + 2 * padY;
+            if (y + boxTotal > bottom && boxTotal <= bottom - 58) NewPage();
 
             var offset = 0;
             while (offset < wrappedLines.Count)
@@ -348,6 +350,8 @@ public static class MonthlyReportPdfExport
         {
             var columns = values.Select((value, index) => Wrap(value, widths[index] - 12)).ToArray();
             var maxLines = columns.Max(c => c.Count);
+            var rowHeight = maxLines * line + 8;
+            if (!header && y + rowHeight > bottom && rowHeight + line + 8 <= bottom - 58) NewPage();
             var offset = 0;
             while (offset < maxLines)
             {
@@ -413,7 +417,9 @@ public static class MonthlyReportPdfExport
         };
         static string StatusName(string value) => value switch
         {
-            "COMPLETE" => "Đầy đủ", "INCOMPLETE" => "Thiếu dữ liệu", _ => value
+            "COMPLETE" => "Đầy đủ", "INCOMPLETE" => "Thiếu dữ liệu",
+            "UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE" => "Kỳ báo cáo chưa có nhóm tuổi để đối chiếu",
+            _ => value
         };
         static string WeightBasisName(string value) => value switch
         {
@@ -439,11 +445,40 @@ public static class MonthlyReportPdfExport
         });
         Space(4);
 
+        static string Portions(int? value) => value?.ToString() ?? "Chưa có đủ dữ liệu";
+        static int? Served(DraftMealLine meal) => meal.MealLevelServedPortionsStatus == "UNAVAILABLE"
+            ? null : meal.Serving?.MealServedPortions ?? meal.MealLevelServedPortions;
+        string TotalOf(Func<DraftMealLine, int?> read)
+        {
+            if (payload.Projection.Meals.Count == 0) return "Chưa có đủ dữ liệu";
+            long sum = 0;
+            foreach (var meal in payload.Projection.Meals)
+            {
+                if (read(meal) is not int value) return "Chưa có đủ dữ liệu";
+                sum += value;
+            }
+            return sum.ToString(CultureInfo.InvariantCulture);
+        }
+
+        // Measure wrapped rows before drawing the section. Oversized groups still paginate normally.
+        double RowsHeight(double[] widths, IEnumerable<string[]> rows) =>
+            rows.Sum(row => 8 + line * row.Select((cell, index) => Wrap(cell, widths[index] - 12).Count).Max());
+
+        void KeepTogether(double[] widths, IEnumerable<string[]> rows, double extra = 0)
+        {
+            var height = 36 + RowsHeight(widths, rows);
+            if (height + extra <= bottom - 58) height += extra;
+            if (y + height > bottom && height <= bottom - 58) NewPage();
+        }
+
+        if (y + 36 + 11 * (line + 8) > bottom) NewPage();
         Section("I. Tổng hợp suất ăn và dinh dưỡng");
         var summaryWidths = new[] { 340d, 171d };
         Table(["Chỉ tiêu", "Giá trị"], summaryWidths);
-        DrawCells(["Số suất đã chốt (theo lớp)", payload.Totals.SettledPortions?.ToString() ?? "Chưa có"], summaryWidths, numeric: [false, true]);
-        DrawCells(["Số suất thực tế (tổng theo món, không phải số trẻ)", payload.Totals.ServedDishPortions?.ToString() ?? "Chưa có"], summaryWidths, numeric: [false, true]);
+        DrawCells(["Suất đã chốt hiện hành (theo lớp)", payload.Totals.SettledPortions?.ToString() ?? "Chưa có"], summaryWidths, numeric: [false, true]);
+        DrawCells(["Suất đã nấu", TotalOf(m => m.Serving?.CookedPortions)], summaryWidths, numeric: [false, true]);
+        DrawCells(["Suất đã phục vụ theo bữa", TotalOf(Served)], summaryWidths, numeric: [false, true]);
+        DrawCells(["Tổng suất từng món (không dùng để đếm trẻ)", payload.Totals.ServedDishPortions?.ToString() ?? "Chưa có"], summaryWidths, numeric: [false, true]);
         DrawCells(["Năng lượng (kcal)", N(payload.Totals.Kcal.RoundedTotalIfKnown)], summaryWidths, numeric: [false, true]);
         DrawCells(["Đạm (g)", N(payload.Totals.ProteinG.RoundedTotalIfKnown)], summaryWidths, numeric: [false, true]);
         DrawCells(["Chất béo (g)", N(payload.Totals.FatG.RoundedTotalIfKnown)], summaryWidths, numeric: [false, true]);
@@ -458,12 +493,17 @@ public static class MonthlyReportPdfExport
             var className = classNames is not null && classNames.TryGetValue(meal.ClassId, out var foundClass) && !string.IsNullOrWhiteSpace(foundClass)
                 ? foundClass : "Lớp";
             var mealTitleLines = Wrap($"{meal.Date:dd/MM/yyyy}  ·  {className}  ·  {MealName(meal.MealType)}", right - left - 16, heading);
-            var mealMetaLines = Wrap($"Bản suất đã chốt v{meal.PinnedSettlement?.Version.ToString() ?? "—"}  ·  " +
+            var mealMetaLines = Wrap($"Chốt khi phục vụ v{meal.PinnedSettlement?.Version.ToString() ?? "—"}  ·  " +
                 $"Bản gần nhất v{meal.LatestSettlement?.Version.ToString() ?? "—"}  ·  " +
                 $"Hồ sơ phục vụ v{meal.Serving?.Version.ToString() ?? "—"}", right - left - 16, body);
+            mealMetaLines.AddRange(Wrap($"Suất chốt dùng khi phục vụ {Portions(meal.PinnedSettlement?.Count)}  ·  " +
+                $"Chốt gần nhất {Portions(meal.LatestSettlement?.Count)}  ·  Nấu {Portions(meal.Serving?.CookedPortions)}  ·  " +
+                $"Phục vụ {Portions(Served(meal))}", right - left - 16, body));
             var headingLine = Math.Max(line, Math.Ceiling(heading.Size * 1.4));
             var stripHeight = mealTitleLines.Count * headingLine + mealMetaLines.Count * line + 12;
-            if (y + stripHeight > bottom) NewPage();
+            var reasonHeight = string.IsNullOrWhiteSpace(meal.Serving?.VarianceReason) ? 0
+                : Wrap($"Lý do chênh lệch · {meal.Serving.VarianceReason}", right - left, body).Count * line;
+            if (y + stripHeight + reasonHeight + 5 * line > bottom) NewPage();
             gfx!.DrawRectangle(subHeaderBrush, left, y, right - left, stripHeight);
             gfx.DrawRectangle(borderPen, left, y, right - left, stripHeight);
             var sy = y + 6;
@@ -479,12 +519,17 @@ public static class MonthlyReportPdfExport
             }
             y += stripHeight;
             Space(4);
+            if (!string.IsNullOrWhiteSpace(meal.Serving?.VarianceReason))
+                Text($"Lý do chênh lệch · {meal.Serving?.VarianceReason}");
             var dishes = meal.Serving?.Dishes ?? [];
             if (dishes.Count == 0) Text("Chưa ghi nhận món thực phục vụ.");
             for (var dishIndex = 0; dishIndex < dishes.Count; dishIndex++)
             {
                 var dish = dishes[dishIndex];
-                Text($"Món {dishIndex + 1}  ·  {dish.ServedPortions} suất", bodyBold);
+                var firstSupplier = dish.IngredientUses.FirstOrDefault()?.Allocations.FirstOrDefault()?.Source?.SupplierName;
+                var minimumLines = 2 + Wrap(firstSupplier ?? "Chưa rõ", traceWidths[2] - 12).Count;
+                if (y + minimumLines * line + 16 > bottom) NewPage();
+                Text($"Món {dishIndex + 1}  ·  Nấu {Portions(dish.DishCookedPortions)}  ·  Phục vụ {dish.ServedPortions}", bodyBold);
                 if (dish.IngredientUses.Count == 0)
                 {
                     Table(["Nguyên liệu", "Số lượng", "Nhà cung cấp", "Chứng từ / lô"], traceWidths);
@@ -496,8 +541,12 @@ public static class MonthlyReportPdfExport
                     var ingredient = !string.IsNullOrWhiteSpace(use.IngredientName)
                         ? use.IngredientName!
                         : ingredientNames is not null && ingredientNames.TryGetValue(use.IngredientId, out var name)
-                            ? name : "Nguyên liệu chưa xác định";
+                            ? $"{name} (tên hiện tại)" : "Nguyên liệu chưa xác định";
                     var quantity = $"{N(use.Quantity)} {use.Unit}";
+                    var supplier = use.Allocations.FirstOrDefault()?.Source?.SupplierName ?? "Chưa rõ";
+                    var firstRow = Math.Max(Wrap(ingredient, traceWidths[0] - 12).Count,
+                        Wrap(supplier, traceWidths[2] - 12).Count);
+                    if (y + (firstRow + 1) * line + 16 > bottom) NewPage();
                     Table(["Nguyên liệu", "Số lượng", "Nhà cung cấp", "Chứng từ / lô"], traceWidths);
                     if (use.Allocations.Count == 0)
                         DrawCells([ingredient, quantity, "Chưa rõ", "Chưa có chứng từ"], traceWidths);
@@ -541,42 +590,122 @@ public static class MonthlyReportPdfExport
         }
         if (payload.Projection.Meals.Count == 0) Text("Không có bữa ăn trong dữ liệu báo cáo.");
 
-        if (view == "RECOMPUTED")
+        static Dictionary<(Guid Ingredient, Guid Version), DraftUseLine> NutrientPins(MonthlyReportPayload? report) =>
+            (report?.Projection.Meals ?? []).SelectMany(m => m.Serving?.Dishes ?? [])
+                .SelectMany(d => d.IngredientUses).Where(u => u.NutrientVersionId.HasValue)
+                .GroupBy(u => (u.IngredientId, u.NutrientVersionId!.Value)).ToDictionary(g => g.Key, g => g.First());
+
+        static string Basis(DraftUseLine use)
         {
-            Section("III. So sánh tái tính");
-            if (comparison is not null)
-            {
-                var compareWidths = new[] { 160d, 117d, 117d, 117d };
-                Table(["Chỉ số", "Đã duyệt", "Tính lại", "Chênh lệch"], compareWidths);
-                foreach (var delta in comparison.NutrientDeltas)
-                    DrawCells([NutrientName(delta.Nutrient), N(delta.Approved), N(delta.Recomputed), N(delta.Delta)],
-                        compareWidths, numeric: [false, true, true, true]);
-                EndTable();
-                Text("Thay đổi đầu vào", heading);
-                foreach (var diff in comparison.InputDifferences)
-                    Text($"{diff.Kind}; giá trị đã duyệt: {diff.ApprovedValue ?? "Chưa có"} → " +
-                        $"tính lại: {diff.RecomputedValue ?? "Chưa có"}; lý do: {diff.Reason ?? "Chưa có"}");
-            }
-            else Text("Không có dữ liệu so sánh.");
+            var n = use.Nutrition;
+            return $"v{use.NutrientVersion?.Version.ToString() ?? "—"} · {N(n?.KcalPer100G)} kcal · " +
+                $"Đạm {N(n?.ProteinPer100G)} g · Béo {N(n?.FatPer100G)} g · Carb {N(n?.CarbPer100G)} g";
         }
 
-        Section(view == "RECOMPUTED" ? "IV. Thông tin kiểm toán" : "III. Thông tin kiểm toán");
+        var identifiers = new List<string[]>();
+        if (view == "RECOMPUTED")
+        {
+            const string compareTitle = "III. So sánh tái tính";
+            if (comparison is not null)
+            {
+                var widths = new[] { 160d, 117d, 117d, 117d };
+                string[] header = ["Chỉ số", "Đã duyệt", "Tính lại", "Chênh lệch"];
+                var rows = comparison.NutrientDeltas.Select(delta => new[] {
+                    NutrientName(delta.Nutrient), N(delta.Approved), N(delta.Recomputed), N(delta.Delta)
+                }).ToArray();
+                KeepTogether(widths, rows.Prepend(header));
+                Section(compareTitle);
+                Table(header, widths);
+                foreach (var row in rows) DrawCells(row, widths, numeric: [false, true, true, true]);
+                EndTable();
+                if (y + 4 * line > bottom) NewPage();
+                Text("Thay đổi đầu vào", heading);
+                if (!comparison.InputDifferences.Any()) Text("Không ghi nhận thay đổi đầu vào.");
+                var previousPins = NutrientPins(approvedPayload);
+                var currentPins = NutrientPins(payload);
+                foreach (var diff in comparison.InputDifferences)
+                {
+                    var label = diff.Kind switch
+                    {
+                        "MEAL" => "Bữa ăn", "SETTLEMENT" => "Bản chốt hiện hành",
+                        "PINNED_SETTLEMENT" => "Bản chốt khi phục vụ", "SERVED_DISH" => "Món phục vụ",
+                        "ACTUAL_RECIPE_VERSION" => "Công thức thực tế", "SERVED_PORTIONS" => "Suất món phục vụ",
+                        "SUBSTITUTION_REASON" => "Lý do đổi món", "INGREDIENT_USE" => "Nguyên liệu sử dụng",
+                        "INGREDIENT_UNIT" => "Đơn vị nguyên liệu", "WEIGHT_BASIS" => "Cơ sở khối lượng",
+                        "MISSING_QUANTITY" => "Khối lượng thiếu", "SOURCE_QUANTITY" => "Lượng phân bổ",
+                        "SOURCE_UNIT" => "Đơn vị nguồn",
+                        "SERVING_VERSION" => "Phiên bản phục vụ", "INPUT_ID" => "Nguyên liệu thực tế",
+                        "INGREDIENT_QUANTITY" => "Lượng nguyên liệu", "NUTRIENT_VERSION" => "Phiên bản dinh dưỡng",
+                        "SOURCE_VERSION" => "Phiên bản phiếu nguồn", "SUPPLIER_REVISION" => "Phiên bản nhà cung cấp",
+                        "SUPPLIER_NAME" => "Tên nhà cung cấp", _ => "Dữ liệu đầu vào"
+                    };
+                    var before = diff.ApprovedValue ?? "Chưa có";
+                    var after = diff.RecomputedValue ?? "Chưa có";
+                    var description = $"{label}  ·  Đã duyệt {before}  ·  Tính lại {after}";
+                    if (diff.Kind is "MEAL" or "SERVED_DISH" || Guid.TryParse(before, out _) || Guid.TryParse(after, out _))
+                    {
+                        // Composite values contain a recipe ID and count, or a meal and class ID.
+                        identifiers.Add([label, before.Replace(":", " : "), after.Replace(":", " : ")]);
+                        var action = diff.ApprovedValue is null ? "Thêm" : diff.RecomputedValue is null ? "Bỏ" : "Thay đổi";
+                        description = $"{action} {label.ToLowerInvariant()} (xem mục mã đối chiếu {identifiers.Count}).";
+                    }
+                    if (diff.Kind == "NUTRIENT_VERSION" && Guid.TryParse(before, out var oldId)
+                        && Guid.TryParse(after, out var newId)
+                        && previousPins.TryGetValue((diff.InputId, oldId), out var oldUse)
+                        && currentPins.TryGetValue((diff.InputId, newId), out var newUse))
+                    {
+                        var room = diff.ClassId is Guid c && classNames?.TryGetValue(c, out var name) == true
+                            ? $" · {name}" : "";
+                        description = $"{newUse.IngredientName ?? oldUse.IngredientName ?? "Nguyên liệu"}{room} · " +
+                            $"Định mức trên 100 g (mã đối chiếu {identifiers.Count})\n" +
+                            $"Đã duyệt {Basis(oldUse)}\nTính lại {Basis(newUse)}";
+                    }
+                    if (diff.Kind == "WEIGHT_BASIS")
+                        description = $"{label}  ·  Đã duyệt {WeightBasisName(before)}  ·  Tính lại {WeightBasisName(after)}";
+                    if (!string.IsNullOrWhiteSpace(diff.Reason)) description += $"  ·  Lý do {diff.Reason}";
+                    var lines = Wrap(description, right - left, body).Count;
+                    if (y + lines * line > bottom && lines * line <= bottom - 58) NewPage();
+                    Text(description);
+                }
+            }
+            else
+            {
+                Section(compareTitle);
+                Text("Không có dữ liệu so sánh.");
+            }
+        }
+
         var auditWidths = new[] { 150d, 361d };
-        Table(["Chỉ mục", "Giá trị"], auditWidths);
-        DrawCells(["Mã kiểm tra SHA-256", hash], auditWidths);
+        string[] auditHeader = ["Chỉ mục", "Giá trị"];
+        var audit = new List<string[]> { new[] { "Mã kiểm tra SHA-256", hash } };
         if (view == "RECOMPUTED")
-            DrawCells(["Mã kiểm tra bản duyệt gốc", approvedHash ?? "Chưa có"], auditWidths);
-        DrawCells(["Thuật toán / Làm tròn", $"{payload.AlgorithmVersion}  ·  {roundingVersion ?? "Chưa có"}"], auditWidths);
-        DrawCells([view == "AS_APPROVED" ? "Người duyệt / Thời gian" : "Người tính lại / Thời gian", $"{actor}  ·  {D(eventAt)}"], auditWidths);
+            audit.Add(["Mã kiểm tra bản duyệt gốc", approvedHash ?? "Chưa có"]);
+        audit.Add(["Thuật toán / Làm tròn", $"{payload.AlgorithmVersion}  ·  {roundingVersion ?? "Chưa có"}"]);
+        audit.Add([view == "AS_APPROVED" ? "Người duyệt / Thời gian" : "Người tính lại / Thời gian", $"{actor}  ·  {D(eventAt)}"]);
         if (view == "RECOMPUTED")
-            DrawCells(["Người duyệt gốc", $"{approvedBy ?? "Chưa có"}  ·  {D(approvedAt)}"], auditWidths);
-        if (reason is not null)
-            DrawCells(["Lý do", reason], auditWidths);
+            audit.Add(["Người duyệt gốc", $"{approvedBy ?? "Chưa có"}  ·  {D(approvedAt)}"]);
+        if (reason is not null) audit.Add(["Lý do", reason]);
         if (validAt is not null || knownAt is not null)
-            DrawCells(["Hiệu lực / Ghi nhận", $"Hiệu lực tại: {D(validAt)}  ·  dữ liệu ghi nhận đến: {D(knownAt)}"], auditWidths);
+            audit.Add(["Hiệu lực / Ghi nhận", $"Hiệu lực tại: {D(validAt)}  ·  dữ liệu ghi nhận đến: {D(knownAt)}"]);
         if (referenceStatus is not null)
-            DrawCells(["Trạng thái tham chiếu", StatusName(referenceStatus)], auditWidths);
+            audit.Add(["Trạng thái tham chiếu", StatusName(referenceStatus)]);
+        double[] idWidths = [111, 200, 200];
+        string[] idHeader = ["Mã đối chiếu", "Đã duyệt", "Tính lại"];
+        for (var i = 0; i < identifiers.Count; i++)
+            identifiers[i][0] = $"{i + 1}. {identifiers[i][0]}";
+        var idHeight = identifiers.Count == 0 ? 0 : 4 + RowsHeight(idWidths, identifiers.Prepend(idHeader));
+        KeepTogether(auditWidths, audit.Prepend(auditHeader), idHeight);
+        Section(view == "RECOMPUTED" ? "IV. Thông tin kiểm toán" : "III. Thông tin kiểm toán");
+        Table(auditHeader, auditWidths);
+        foreach (var row in audit) DrawCells(row, auditWidths);
         EndTable();
+        if (identifiers.Count > 0)
+        {
+            KeepTogether(idWidths, identifiers.Prepend(idHeader));
+            Table(idHeader, idWidths);
+            foreach (var row in identifiers) DrawCells(row, idWidths);
+            EndTable();
+        }
         gfx?.Dispose();
         for (var i = 0; i < pdf.PageCount; i++)
         {

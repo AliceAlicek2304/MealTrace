@@ -348,40 +348,101 @@ public sealed class MonthlyReportReviewBlockersTests
     [Fact]
     public void PdfExport_ApprovedAndRecomputed_MultiPageSamples()
     {
-        var payload = BuildPayload(Id(31), Id(20), servedPortions: 10, useQuantity: 1000m, useUnit: "g",
-            alloc1Qty: 600m, alloc2Qty: 400m, nutrientVersionId: Id(91), reverseOrder: false);
-        var meal = payload.Projection.Meals.Single();
-        var longSupplier = "Nhà cung cấp " + new string('Á', 180);
-        var meals = Enumerable.Range(0, 12).Select(i => meal with
+        var start = new DateOnly(2026, 12, 1);
+        var classes = new[] { "Mầm A", "Mầm B" }.Select((name, i) =>
+            new SchoolClass { Id = Id(i + 1), Name = name, SchoolYear = "2026" }).ToArray();
+        var days = Enumerable.Range(0, 6).Select(i => new MealDay
         {
-            Date = meal.Date.AddDays(i),
-            Serving = meal.Serving! with
-            {
-                Dishes = meal.Serving.Dishes.Select(d => d with
-                {
-                    IngredientUses = d.IngredientUses.Select(u => u with
-                    {
-                        Allocations = u.Allocations.Select(a => a with
-                        {
-                            Source = a.Source is null ? null : a.Source with { SupplierName = longSupplier }
-                        }).ToArray()
-                    }).ToArray()
-                }).ToArray()
-            }
+            Id = Id(100 + i), Date = start.AddDays(i), MealType = "Lunch", SchoolYear = "2026"
         }).ToArray();
-        var sample = payload with { Projection = payload.Projection with { Meals = meals } };
-        var at = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.FromHours(7));
-        var approved = MonthlyReportPdfExport.Write("AS_APPROVED", new string('a', 64),
-            "admin-id", at, sample, "Đã kiểm tra", approvedHash: new string('a', 64),
-            roundingVersion: "monthly-sum-away-from-zero-v1");
-        var comparison = new MonthlyReportComparison(
-            [new MonthlyReportNutrientDelta("kcal", 1000, 1200, 200)],
-            [new MonthlyReportInputDifference(Id(51), "INGREDIENT_QUANTITY", "1000 g", "1200 g",
-                "Điều chỉnh theo chứng từ")]);
-        var recomputed = MonthlyReportPdfExport.Write("RECOMPUTED", new string('b', 64),
-            "recomputer-id", at, sample, "Tính lại theo dữ liệu lịch sử", at, at,
-            "UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE", "admin-id", at.AddDays(-1),
-            new string('a', 64), comparison, "monthly-sum-away-from-zero-v1");
+        var scope = new ReportDraftRequest(start, days.Last().Date, classes.Select(c => c.Id).ToArray(), ["Lunch"]);
+        var settlements = new List<PortionSettlement>();
+        var servings = new List<Serving>();
+        var sources = new Dictionary<Guid, DraftSource>();
+        var ingredients = new Dictionary<Guid, string> { [Id(51)] = "Gạo tẻ", [Id(52)] = "Đậu xanh" };
+        var pins = new Dictionary<Guid, IngredientVersion>();
+        var at = new DateTimeOffset(2026, 12, 8, 3, 0, 0, TimeSpan.Zero);
+        foreach (var id in new[] { 91, 92, 93 })
+        {
+            var revised = id == 93;
+            pins[Id(id)] = new IngredientVersion
+            {
+                Id = Id(id), IngredientId = Id(id == 92 ? 52 : 51), Version = revised ? 2 : 1,
+                EffectiveFrom = at.AddDays(revised ? -2 : -10), RecordedAt = at.AddDays(revised ? 0 : -10),
+                EnergyKcalPer100G = revised ? 110 : 100, ProteinGPer100G = 10, FatGPer100G = 5,
+                CarbGPer100G = revised ? 4 : 2, EdibleFraction = 1
+            };
+        }
+        int?[] served = [null, 0, 19, 21, 20, 20, 20, 20, 20, 20, 20, 20];
+        for (var i = 0; i < served.Length; i++)
+        {
+            var day = days[i / 2];
+            var room = classes[i % 2];
+            var recorded = at.AddDays(i / 2 - 7);
+            var settlement = new PortionSettlement { MealDayId = day.Id, ClassId = room.Id, Version = 1,
+                Count = 20, SettledBy = "admin-id", SettledAt = recorded.AddHours(-2) };
+            settlements.Add(settlement);
+            if (i == 0)
+                settlements.Add(new PortionSettlement { MealDayId = day.Id, ClassId = room.Id, Version = 2,
+                    Count = 21, SupersedesId = settlement.Id, SettledBy = "admin-id", SettledAt = recorded.AddHours(1) });
+            var serving = new Serving { MealDayId = day.Id, ClassId = room.Id };
+            var version = new ServingVersion
+            {
+                ServingId = serving.Id, MenuVersionId = Id(200 + i / 2), SettlementId = settlement.Id,
+                RecordedAt = recorded, SnapshotToken = "sample", ResponsibleStaffId = "staff-id",
+                CookedPortions = i == 0 ? null : 20, MealServedPortions = served[i],
+                VarianceReason = i switch { 1 => "Cả lớp nghỉ sau khi nấu", 2 => "Một trẻ nghỉ", 3 => "Thêm một trẻ", _ => null }
+            };
+            serving.Versions.Add(version);
+            servings.Add(serving);
+            for (int j = 0; j < 2; j++)
+            {
+                var source = Id(300 + i * 2 + j);
+                var supplier = i == 0 && j == 0 ? "Nhà cung cấp " + new string('Á', 180) : "Nông trại mẫu";
+                sources[source] = new(source, Guid.NewGuid(), 1, Id(51 + j), Guid.NewGuid(), supplier, null,
+                    day.Date, $"PN-{i}-{j}", $"L-{i}-{j}", 100, "g", SourceRecordedAt: recorded.AddHours(-1));
+                version.Dishes.Add(new ServedDish
+                {
+                    Id = Id(400 + i * 2 + j), ServingVersionId = version.Id, PlannedRecipeVersionId = Id(71 + j),
+                    ActualRecipeVersionId = Id(71 + j), DishCookedPortions = version.CookedPortions,
+                    ServedPortions = served[i] ?? 10,
+                    IngredientUses = [new IngredientUse
+                    {
+                        IngredientId = Id(51 + j), NutrientVersionId = Id(91 + j), Quantity = 100, Unit = "g",
+                        WeightBasis = "gross", Allocations = [new SourceAllocation
+                            { SourceEntryVersionId = source, Quantity = 100, Unit = "g" }]
+                    }]
+                });
+            }
+        }
+        var data = new DraftReadData(classes, days, settlements, servings, sources, pins, ingredients);
+        var sample = MonthlyReportCalculator.Calculate(scope, data);
+        Assert.Equal(241, sample.Totals.SettledPortions);
+        Assert.Equal(420, sample.Totals.ServedDishPortions);
+        Assert.Equal(2400m, sample.Totals.Kcal.RoundedTotalIfKnown);
+        foreach (var serving in servings.TakeLast(2))
+            serving.Versions.Single().Dishes.First().IngredientUses.Single().NutrientVersionId = Id(93);
+        var updated = MonthlyReportCalculator.Calculate(scope, data);
+        var comparison = MonthlyReportComparer.Compare(sample, updated);
+        Assert.Equal(2420m, updated.Totals.Kcal.RoundedTotalIfKnown);
+        Assert.Equal(2, comparison.InputDifferences.Count);
+        var names = classes.ToDictionary(c => c.Id, c => c.Name);
+        const string rounding = "monthly-sum-away-from-zero-v1";
+        static string Hash<T>(T value) => MonthlyReportCalculator.Hash(MonthlyReportCalculator.CanonicalJson(value));
+        var original = new MonthlyReportApprovalDocument(Id(700), Id(701), 1, Hash(sample.Projection),
+            sample.AlgorithmVersion, rounding, "admin-id", at.AddDays(-1), "Đã kiểm tra", sample);
+        var approvedHash = Hash(original);
+        var revisedDoc = new MonthlyReportRecomputedDocument(original.ReportId, Id(702), "RECOMPUTED",
+            approvedHash, original.ApprovedByUserId, original.ApprovedAt, 1, at.AddDays(-1), at,
+            "Cập nhật định mức theo dữ liệu lịch sử", "recomputer-id", at.AddHours(1), updated, comparison,
+            "UNAVAILABLE_NO_AGE_GROUP_IN_MONTHLY_SCOPE");
+        var approved = MonthlyReportPdfExport.Write("AS_APPROVED", approvedHash, original.ApprovedByUserId,
+            original.ApprovedAt, sample, original.Reason, approvedHash: approvedHash,
+            roundingVersion: rounding, classNames: names);
+        var recomputed = MonthlyReportPdfExport.Write("RECOMPUTED", Hash(revisedDoc),
+            revisedDoc.RecomputedByUserId, revisedDoc.RecomputedAt, updated, revisedDoc.Reason,
+            revisedDoc.ValidAt, revisedDoc.KnownAt, revisedDoc.ReferenceStatus, original.ApprovedByUserId,
+            original.ApprovedAt, approvedHash, comparison, rounding, classNames: names, approvedPayload: sample);
         foreach (var bytes in new[] { approved, recomputed })
         {
             using var stream = new MemoryStream(bytes);
