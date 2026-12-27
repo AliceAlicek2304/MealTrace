@@ -243,9 +243,6 @@ function RecomputeForm({ id, approved, latestMealDate, onRecomputed, reload }: R
   function currentSchoolDateTime() {
     return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 16)
   }
-  function suggestedValidAt() {
-    return latestMealDate ? `${latestMealDate}T23:59` : currentSchoolDateTime()
-  }
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (lock.current) return
@@ -279,8 +276,9 @@ function RecomputeForm({ id, approved, latestMealDate, onRecomputed, reload }: R
   }
   function openForm() {
     setError('')
-    setValid(suggestedValidAt())
-    setKnown(currentSchoolDateTime())
+    const now = currentSchoolDateTime()
+    setValid(latestMealDate && latestMealDate < now.slice(0, 10) ? latestMealDate + 'T23:59' : now)
+    setKnown(now)
     setValidInputIsValid(true)
     setKnownInputIsValid(true)
     setOpen(true)

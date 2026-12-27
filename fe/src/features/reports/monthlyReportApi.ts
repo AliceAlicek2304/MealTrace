@@ -16,12 +16,13 @@ export type IngredientUse = {
   allocations: Allocation[]; missingQuantity: number | null; missingReason: string | null
   sourceStatus: string; nutritionStatus: string; issues: Issue[]
 }
-type Dish = { id: string; plannedRecipeVersionId: string; actualRecipeVersionId: string; servedPortions: number; substitutionReason: string | null; ingredientUses: IngredientUse[]; issues: Issue[] }
+type Dish = { dishCookedPortions?: number | null; id: string; plannedRecipeVersionId: string; actualRecipeVersionId: string; servedPortions: number; substitutionReason: string | null; ingredientUses: IngredientUse[]; issues: Issue[] }
 type Settlement = { id: string; version: number; count: number }
 export type ReportMeal = {
   mealDayId: string; date: string; mealType: string; classId: string; issues: Issue[]
-  pinnedSettlement: Settlement | null; latestSettlement: Settlement | null; mealLevelServedPortions: number | null
-  serving: { servingId: string; version: number; menuVersionId: string; responsibleStaffId: string; dishes: Dish[] } | null
+  pinnedSettlement: Settlement | null; latestSettlement: Settlement | null; mealLevelServedPortions: number | null; mealLevelServedPortionsStatus?: string
+  serving: { cookedPortions?: number | null; mealServedPortions?: number | null; varianceReason?: string | null
+    servingId: string; version: number; menuVersionId: string; responsibleStaffId: string; dishes: Dish[] } | null
 }
 export type ReportPreview = { state: string; nutritionStatus: string; scope: ReportScope; meals: ReportMeal[]; issues: Issue[] }
 type NutrientSum = { knownSum: number; unknownUses: number; roundedTotalIfKnown: number | null }

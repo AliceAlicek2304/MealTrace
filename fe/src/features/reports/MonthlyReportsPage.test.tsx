@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../lib/api'
 import { canOpenPage, pageFromHash } from '../../lib/navigation'
 import { MonthlyReportsPage } from './MonthlyReportsPage'
-import { MealProjection } from './ReportData'
+import { MealProjection, ReportData } from './ReportData'
 import { reportError, type ReportDraft, type ReportPayload, type ReportPreview, type ReportScope } from './monthlyReportApi'
 
 const id = '00000000-0000-0000-0000-000000000111'
@@ -59,6 +59,41 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('WF-06 report helpers', () => {
+  it.each([0, 19, 21])('keeps meal servings %i separate from dish totals', async count => {
+    const base = traceProjection.meals[0]
+    const meal = { ...base, latestSettlement: { id, count: 20, version: 2 }, mealLevelServedPortions: count,
+      serving: { ...base.serving!, cookedPortions: 20, mealServedPortions: count, varianceReason: 'Thay đổi sĩ số' } }
+    const data = { ...payload, projection: { ...traceProjection, meals: [meal] },
+      totals: { ...payload.totals, settledPortions: 20, servedDishPortions: 2 * count } }
+    render(<ReportData payload={data} names={new Map([[room, 'Demo A']])} />)
+    expect(screen.getByText('Suất đã phục vụ theo bữa').nextElementSibling?.textContent).toBe(String(count))
+    expect(screen.getByText('Suất đã nấu').nextElementSibling?.textContent).toBe('20')
+    fireEvent.click(document.querySelector('summary')!)
+    expect(await screen.findByText('Suất chốt hiện hành 20 · Suất đã nấu 20 · Suất đã phục vụ ' + count)).toBeTruthy()
+    expect(screen.getByText(/Thay đổi sĩ số/)).toBeTruthy()
+  })
+
+  it('totals three classes in the same session including a recorded zero', () => {
+    const base = traceProjection.meals[0]
+    const meals = [19, 0, 21].map((count, index) => ({
+      ...base, classId: String(index), mealLevelServedPortions: count,
+      serving: { ...base.serving!, cookedPortions: 20, mealServedPortions: count },
+    }))
+    render(<ReportData payload={{ ...payload, projection: { ...traceProjection, meals } }} names={new Map()} />)
+    expect(screen.getByText('Suất đã nấu').nextElementSibling?.textContent).toBe('60')
+    expect(screen.getByText('Suất đã phục vụ theo bữa').nextElementSibling?.textContent).toBe('40')
+  })
+
+  it('does not total partial historical data as zero or sum dishes', () => {
+    const base = traceProjection.meals[0]
+    const meals = [{ ...base, mealLevelServedPortions: null, mealLevelServedPortionsStatus: 'UNAVAILABLE' },
+      { ...base, mealDayId: 'other', serving: { ...base.serving!, cookedPortions: 20, mealServedPortions: 19 } }]
+    render(<ReportData payload={{ ...payload, projection: { ...traceProjection, meals } }} names={new Map()} />)
+    for (const label of ['Suất đã nấu', 'Suất đã phục vụ theo bữa']) {
+      expect(screen.getByText(label).nextElementSibling?.textContent).toBe('Chưa có đủ dữ liệu')
+    }
+  })
+
   it('shows the responsible staff identifier in the detailed trace', async () => {
     render(<MealProjection projection={traceProjection} names={new Map([[room, 'Demo A']])} trace />)
     fireEvent.click(screen.getByText(/19\/11\/2026/))
@@ -280,8 +315,12 @@ describe('WF-06', () => {
     const history = within(screen.getByRole('dialog', { name: 'Phiên bản 1' }))
     await history.findByText('Thiếu dữ liệu')
     fireEvent.click(history.getByRole('button', { name: 'Đóng cửa sổ' }))
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-19T08:15:00Z'))
     fireEvent.click(await screen.findByRole('button', { name: 'Tính lại báo cáo' }))
+    clock.mockRestore()
     const dialog = within(screen.getByRole('dialog'))
+    expect((dialog.getByLabelText('Hiệu lực tại') as HTMLInputElement).value).toBe('19/11/2026 15:15')
+    expect((dialog.getByLabelText('Dữ liệu biết đến') as HTMLInputElement).value).toBe('19/11/2026 15:15')
     fireEvent.change(dialog.getByLabelText('Hiệu lực tại'), { target: { value: '18/11/2026 16:00' } })
     fireEvent.change(dialog.getByLabelText('Dữ liệu biết đến'), { target: { value: '20/11/2026 17:00' } })
     fireEvent.change(dialog.getByLabelText('Lý do tính lại'), { target: { value: 'Hiệu chỉnh dữ liệu' } })
