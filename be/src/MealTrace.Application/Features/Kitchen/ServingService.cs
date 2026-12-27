@@ -74,12 +74,9 @@ public sealed partial class ServingService(
 
         try
         {
-            await using var transaction = await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-
-            if (await _repository.LockMealDayAsync(request.MealDayId, ct) is null)
-            {
-                throw new KitchenException(400, "INVALID_MEAL_DAY_OR_CLASS", "Phiên ăn hoặc lớp học không hợp lệ, đã hủy hoặc không cùng niên khóa.");
-            }
+            await using var transaction = await PendingAmendmentReview.BeginAsync(_unitOfWork,
+                request.MealDayId, request.ClassId, _repository.LockMealDayAsync,
+                () => new KitchenException(400, "INVALID_MEAL_DAY_OR_CLASS", "Phiên ăn hoặc lớp học không hợp lệ, đã hủy hoặc không cùng niên khóa."), ct);
 
             if (request.ClientRequestId.HasValue)
             {
@@ -130,14 +127,8 @@ public sealed partial class ServingService(
             }
 
             var pendingAmendments = await _repository.ListPendingAmendmentsForUpdateAsync(request.MealDayId, request.ClassId, ct);
-            if (pendingAmendments.Count > 0 && !request.ConfirmClosePendingAmendments)
-            {
-                throw new KitchenException(
-                    409,
-                    "PENDING_AMENDMENTS_EXIST",
-                    $"Còn {pendingAmendments.Count} phiếu đề xuất điều chỉnh của lớp đang chờ Admin duyệt.",
-                    new Dictionary<string, object?> { ["pendingCount"] = pendingAmendments.Count });
-            }
+            PendingAmendmentReview.Validate(pendingAmendments, request.ConfirmClosePendingAmendments,
+                request.ExpectedPendingAmendmentIds);
 
             var servingId = Guid.NewGuid();
             var versionId = Guid.NewGuid();

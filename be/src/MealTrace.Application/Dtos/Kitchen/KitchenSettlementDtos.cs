@@ -89,7 +89,10 @@ public record LockPreparationRequest(
     [property: Required, StringLength(64, MinimumLength = 64)] string? SnapshotToken = null,
     Guid? ClassId = null,
     bool ConfirmClosePendingAmendments = false,
-    [property: StringLength(500)] string? Note = null);
+    [property: StringLength(500)] string? Note = null)
+{
+    public Guid[]? ExpectedPendingAmendmentIds { get; init; }
+}
 
 public record KitchenPreparationLockResponse(
     Guid Id,

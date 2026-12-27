@@ -16,12 +16,12 @@ Future<SchoolResult?> submitKitchenAction(
   required PreparationReview review,
   required String scope,
   required String action,
-  required Future<SchoolResult> Function(bool confirmClose) submit,
+  required Future<SchoolResult> Function(List<String>? reviewedIds) submit,
 }) async {
   try {
     if (review.initial != null) await review.refresh();
     if (!context.mounted) return null;
-    return await submit(false);
+    return await submit(null);
   } on SchoolFailure catch (failure) {
     if (failure.status != 409 || failure.code != 'PENDING_AMENDMENTS_EXIST') {
       rethrow;
@@ -47,7 +47,15 @@ Future<SchoolResult?> submitKitchenAction(
       throw reviewAgain;
     }
     if (!context.mounted) return null;
-    return submit(true);
+    try {
+      return await submit(ids.map((pair) => pair.split('/').last).toList());
+    } on SchoolFailure catch (conflict) {
+      if (conflict.status == 409 &&
+          conflict.code == 'PENDING_AMENDMENTS_CHANGED') {
+        throw reviewAgain;
+      }
+      rethrow;
+    }
   }
 }
 

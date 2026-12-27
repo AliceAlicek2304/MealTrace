@@ -41,7 +41,7 @@ function receptionLabel(item: KitchenSummary) {
   return item.lastAcknowledgedAt ? 'Cần xác nhận lại' : 'Cần xác nhận'
 }
 
-type LockRequest = { classId: string | null; scope: string; snapshotToken: string; key: string; pending?: { count: number; ids: string } }
+type LockRequest = { classId: string | null; scope: string; snapshotToken: string; key: string; pending?: { count: number; ids: Awaited<ReturnType<typeof pendingKey>> } }
 
 function KitchenDetail({ item, canAcknowledge, onClose }: Readonly<{ item: KitchenSummary; canAcknowledge: boolean; onClose: () => void }>) {
   const cache = useQueryClient()
@@ -63,7 +63,7 @@ function KitchenDetail({ item, canAcknowledge, onClose }: Readonly<{ item: Kitch
     ].map(key => cache.invalidateQueries({ queryKey: [key] }))])
   }
   async function handleError(error: unknown) {
-    toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' })
+    toast.error(isAxiosError(error) && apiErrorCode(error) === 'PENDING_AMENDMENTS_CHANGED' ? reviewAgain : apiErrorMessage(error), { toasterId: 'edit-modal' })
     if (isAxiosError(error) && error.response?.status === 409) await reload()
   }
   const mutation = useMutation({
@@ -91,11 +91,11 @@ function KitchenDetail({ item, canAcknowledge, onClose }: Readonly<{ item: Kitch
       if (!data || target !== validRequest || !isToday()) throw new Error(reviewAgain)
       const ids = target.pending && await pendingKey(item.mealDayId, data, target.classId, target.pending.count)
       const fresh = await query.refetch({ throwOnError: true })
-      if (!fresh.data || !isToday() || ids !== target.pending?.ids || target.key !== reviewKey(fresh.data, target.classId)) {
+      if (!fresh.data || !isToday() || ids?.key !== target.pending?.ids.key || target.key !== reviewKey(fresh.data, target.classId)) {
         throw new Error(reviewAgain)
       }
       try {
-        return await lockPreparation(item.mealDayId, target.snapshotToken, target.classId, !!target.pending)
+        return await lockPreparation(item.mealDayId, target.snapshotToken, target.classId, target.pending?.ids.values)
       } catch (error) {
         if (!isAxiosError(error) || error.response?.status !== 409 || apiErrorCode(error) !== 'PENDING_AMENDMENTS_EXIST' || target.pending) throw error
         const count = error.response.data?.pendingCount

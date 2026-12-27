@@ -163,6 +163,7 @@ void main() {
     'none',
     'extra',
     'replacement',
+    'server',
     'network',
     'poll',
     'whole',
@@ -207,6 +208,14 @@ void main() {
                 'Chờ duyệt',
                 status: 409,
                 code: 'PENDING_AMENDMENTS_EXIST',
+                pendingCount: 2,
+              );
+            }
+            if (change == 'server') {
+              throw const SchoolFailure(
+                'Changed',
+                status: 409,
+                code: 'PENDING_AMENDMENTS_CHANGED',
                 pendingCount: 2,
               );
             }
@@ -281,6 +290,13 @@ void main() {
         }
         await tester.tap(find.text('Đóng yêu cầu và khóa chế biến'));
         await tester.pumpAndSettle();
+        if (change == 'server') {
+          expect(writes, hasLength(2));
+          expect(writes.last['expectedPendingAmendmentIds'], ['a', 'b']);
+          expect(find.textContaining('Hãy đối chiếu lại'), findsOneWidget);
+          expect(find.text('Đóng yêu cầu và khóa chế biến'), findsNothing);
+          return;
+        }
         if (changed) {
           expect(writes, hasLength(1));
           expect(find.text('Đóng yêu cầu và khóa chế biến'), findsNothing);
@@ -289,6 +305,7 @@ void main() {
         expect(writes.last, {
           ...writes.first,
           'confirmClosePendingAmendments': true,
+          'expectedPendingAmendmentIds': ['a', 'b'],
         });
         expect(find.text('Đã khóa chế biến tất cả lớp.'), findsOneWidget);
       },

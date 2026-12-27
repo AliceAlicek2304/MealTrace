@@ -204,9 +204,9 @@ public sealed class KitchenSettlementService(IKitchenSettlementRepository reposi
             validation.Add("classId", "ClassId không hợp lệ.");
         validation.ThrowIfAny();
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-        if (await repository.LockMealDayAsync(mealDayId, ct) is null)
-            throw KitchenException.NotFound("MEAL_DAY_NOT_FOUND", "Không tìm thấy phiên ăn.");
+        await using var transaction = await PendingAmendmentReview.BeginAsync(unitOfWork, mealDayId,
+            request.ClassId, repository.LockMealDayAsync,
+            () => KitchenException.NotFound("MEAL_DAY_NOT_FOUND", "Không tìm thấy phiên ăn."), ct);
 
         var day = await ReadSettled(mealDayId, ct);
         var groups = Groups(day).ToList();
@@ -236,10 +236,8 @@ public sealed class KitchenSettlementService(IKitchenSettlementRepository reposi
         }
 
         var pending = await repository.ListPendingAmendmentsForUpdateAsync(mealDayId, request.ClassId, ct);
-        if (pending.Count > 0 && !request.ConfirmClosePendingAmendments)
-            throw new KitchenException(409, "PENDING_AMENDMENTS_EXIST",
-                $"Còn {pending.Count} phiếu đề xuất điều chỉnh đang chờ Admin duyệt.",
-                new Dictionary<string, object?> { ["pendingCount"] = pending.Count });
+        PendingAmendmentReview.Validate(pending, request.ConfirmClosePendingAmendments,
+            request.ExpectedPendingAmendmentIds);
 
         var actorId = actor.UserId ?? throw new InvalidOperationException("An authenticated actor is required.");
         var actorName = await repository.GetActorNameAsync(actorId, ct);

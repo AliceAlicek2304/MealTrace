@@ -238,9 +238,13 @@ class _ServingEditorState extends State<ServingEditor> {
               ),
               scope: widget.title,
               action: 'lưu phục vụ',
-              submit: (confirm) => widget.controller.execute(
+              submit: (reviewedIds) => widget.controller.execute(
                 SchoolOperation.createServing,
-                input: {...payload, 'confirmClosePendingAmendments': confirm},
+                input: {
+                  ...payload,
+                  'confirmClosePendingAmendments': reviewedIds != null,
+                  'expectedPendingAmendmentIds': ?reviewedIds,
+                },
               ),
             );
       if (mounted && result != null) Navigator.of(context).pop(result.summary);
