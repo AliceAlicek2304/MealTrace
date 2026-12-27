@@ -134,7 +134,12 @@ export function StudentDirectory({ onLink, view, onCreate, onImport, onImportHis
         <div className="form-actions"><button type="button" className="button secondary" disabled={save.isPending} onClick={() => setEditor(null)}>Hủy</button><button type="submit" className="button primary" disabled={save.isPending}>Lưu thay đổi</button></div>
       </form>
     </Modal>}
-    {profileTarget && <Modal title="Hồ sơ trẻ" description={profileTarget.studentCode} onClose={() => setProfileTarget(null)}><dl className="student-import-detail"><div><dt>Họ tên</dt><dd>{profileTarget.fullName}</dd></div><div><dt>Ngày sinh</dt><dd>{displayBirth(profileTarget.dateOfBirth)}</dd></div><div><dt>Giới tính</dt><dd>{displayGender(profileTarget.gender)}</dd></div><div><dt>Lớp</dt><dd>{profileTarget.className}</dd></div></dl></Modal>}
+    {profileTarget && <Modal title="Hồ sơ trẻ" description={profileTarget.studentCode} onClose={() => setProfileTarget(null)}><dl className="student-import-detail"><div><dt>Họ tên</dt><dd>{profileTarget.fullName}</dd></div><div><dt>Ngày sinh</dt><dd>{displayBirth(profileTarget.dateOfBirth)}</dd></div><div><dt>Giới tính</dt><dd>{displayGender(profileTarget.gender)}</dd></div><div><dt>Lớp</dt><dd>{profileTarget.className}</dd></div></dl>
+      <h3>Tài khoản phụ huynh đã liên kết</h3>
+      {profileTarget.parents.length ? <div className="parent-contact-list">{profileTarget.parents.map(parent => <article className="parent-contact" key={parent.id}>
+        <h3>{parent.fullName}</h3><dl><dt>SĐT</dt><dd>{parent.phoneNumber || 'Chưa có'}</dd><dt>Email</dt><dd>{parent.email || 'Chưa có'}</dd></dl>
+      </article>)}</div> : <p className="form-help">Chưa có tài khoản phụ huynh liên kết với trẻ.</p>}
+    </Modal>}
     {parentsTarget && <Modal title={`Phụ huynh: ${parentsTarget.fullName}`} description={parentsTarget.studentCode} onClose={() => setParentsTarget(null)}>
       <div className="parent-contact-list">{parentsTarget.parents.map(parent => <article className="parent-contact" key={parent.id}>
         <h3>{parent.fullName}</h3><dl><dt>SĐT</dt><dd>{parent.phoneNumber || 'Chưa có'}</dd><dt>Email</dt><dd>{parent.email || 'Chưa có'}</dd></dl>

@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import { StudentImportForm } from './StudentImportForm'
 import { StudentProfileFields } from './StudentProfileFields'
 import { StudentImportHistory } from './StudentImportHistory'
+import { preferredSchoolYear } from './preferredSchoolYear'
 
 type Student = { id: string; fullName: string; classId: string }
 type NotificationResult = { status: string; message: string; providerMessageId: string | null }
@@ -27,6 +28,9 @@ export function ClassesPage({ isAdmin = true }: Readonly<{ isAdmin?: boolean }>)
   const queryClient = useQueryClient()
   const notifications = useQuery({ queryKey: ['notification-settings'], queryFn: async () =>
     (await api.get<{ enabled: boolean }>('/notifications/settings')).data })
+
+  const years = useQuery({ queryKey: ['admin-academic-years'], enabled: isAdmin,
+    queryFn: async () => (await api.get<{ code: string; startDate: string | null; endDate: string | null }[]>('/admin/academic-years')).data })
 
   const [tab, setTab] = useState<'students' | 'classes' | 'years'>('students')
   const [importing, setImporting] = useState(false)
@@ -70,6 +74,11 @@ export function ClassesPage({ isAdmin = true }: Readonly<{ isAdmin?: boolean }>)
     },
     onError: error => toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' }) })
 
+  function openCreate() {
+    if (isAdmin && tab === 'classes') setSchoolYear(preferredSchoolYear(years.data ?? [], today))
+    setCreating(isAdmin && tab === 'classes' ? 'class' : 'student')
+    setName(''); setStudentName(''); setStudentCode(''); setBirth(''); setGender(''); setStartDate(today)
+  }
   function submitClass(event: FormEvent) { event.preventDefault(); addClass.mutate() }
   function submitStudent(event: FormEvent) { event.preventDefault(); addStudent.mutate() }
   function submitLink(event: FormEvent) { event.preventDefault(); if (linkParent.isPending) { return }; setTemporaryPassword(''); setNotificationResult(null); linkParent.mutate() }
@@ -87,7 +96,7 @@ export function ClassesPage({ isAdmin = true }: Readonly<{ isAdmin?: boolean }>)
     </div>}
     {importing && isAdmin && <Modal title="Nhập trẻ từ Excel" busy={importBusy} onClose={() => setImporting(false)}><StudentImportForm initialClassId={classId} onDone={() => setImporting(false)} onBusy={setImportBusy} /></Modal>}
     {importHistory && isAdmin && <Modal wide title="Lịch sử nhập trẻ" onClose={() => setImportHistory(false)}><StudentImportHistory /></Modal>}
-    {isAdmin && tab === 'years' ? <AcademicYears /> : <StudentDirectory onImportHistory={() => setImportHistory(true)} onImport={() => setImporting(true)} isAdmin={isAdmin} view={isAdmin ? tab as 'classes' | 'students' : 'students'} onCreate={() => { setCreating(isAdmin && tab === 'classes' ? 'class' : 'student'); setName(''); setStudentName(''); setStudentCode(''); setBirth(''); setGender(''); setStartDate(today) }} onViewStudents={id => { setClassId(id); setTab('students') }} initialClassId={classId} onLink={openParent} />}
+    {isAdmin && tab === 'years' ? <AcademicYears /> : <StudentDirectory onImportHistory={() => setImportHistory(true)} onImport={() => setImporting(true)} isAdmin={isAdmin} view={isAdmin ? tab as 'classes' | 'students' : 'students'} onCreate={openCreate} onViewStudents={id => { setClassId(id); setTab('students') }} initialClassId={classId} onLink={openParent} />}
     {creating === 'class' && <Modal title="Tạo lớp" busy={addClass.isPending} onClose={() => setCreating(null)}><form className="workflow-form" onSubmit={submitClass}>
         <label className="field">Tên lớp<input required maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>
         <SchoolYearPicker value={schoolYear} onChange={setSchoolYear} />

@@ -36,3 +36,14 @@ it('edits birth and gender with the selected profile revision', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }))
   await waitFor(() => expect(put).toHaveBeenCalledWith('/admin/students/child-1', { fullName: 'Nguyễn An', updateProfile: true, revision: 7, dateOfBirth: '2022-04-05', gender: 'FEMALE' }))
 })
+
+it('shows linked parent contacts in the student profile', async () => {
+  const student = { id: 'child-1', fullName: 'Nguyễn An', studentCode: 'HS-001', dateOfBirth: null, gender: null, revision: 1, isActive: true, className: 'A3',
+    parents: [{ id: 'parent-1', fullName: 'Trần Bình', phoneNumber: '0900000000', email: null }] }
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { items: [student], total: 1 } })
+  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={cache}><StudentDirectory view="students" initialClassId="" onLink={vi.fn()} onCreate={vi.fn()} onViewStudents={vi.fn()} /></QueryClientProvider>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem hồ sơ Nguyễn An' }))
+  expect(screen.getByText('Tài khoản phụ huynh đã liên kết')).toBeTruthy()
+  expect(screen.getByText('0900000000')).toBeTruthy()
+})
