@@ -2,6 +2,14 @@ import 'school_models.dart';
 
 typedef ServingFields = Map<String, Object?>;
 
+int? portionInput(String text, {bool allowZero = false}) {
+  final count = int.tryParse(text.trim(), radix: 10);
+  if (count == null || count < (allowZero ? 0 : 1) || count > 2147483647) {
+    return null;
+  }
+  return count;
+}
+
 bool sameServingInput(Object? left, Object? right) {
   if (left is Map && right is Map) {
     return left.length == right.length &&
@@ -44,3 +52,24 @@ class ServingDishDraft {
   final String label;
   final ServingFields fields;
 }
+
+ServingFields dishPayload(SchoolRecord dish, {bool cooking = false}) => {
+  'plannedRecipeVersionId': dish.text('plannedRecipeVersionId'),
+  'actualRecipeVersionId': dish.text('actualRecipeVersionId'),
+  if (!cooking) 'servedPortions': dish.number('servedPortions'),
+  if (dish['dishCookedPortions'] != null)
+    'dishCookedPortions': dish.number('dishCookedPortions'),
+  'substitutionReason': dish.text('substitutionReason').isEmpty
+      ? null
+      : dish.text('substitutionReason'),
+  'ingredients': [
+    for (final item in dish.records('ingredients'))
+      {
+        ...servingFields(item)..remove('ingredientName'),
+        'allocations': [
+          for (final allocation in item.records('allocations'))
+            servingFields(allocation)..remove('sourceLabel'),
+        ],
+      },
+  ],
+};

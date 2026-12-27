@@ -66,7 +66,8 @@ public sealed class ApiContractTests
                         continue;
                     }
                     if (path.Key is "/api/parent/students/{studentId}/photos/{photoId}/content" or
-                        "/api/admin/photos/{id}/content" or "/api/kitchen/photos/{id}/content")
+                        "/api/admin/photos/{id}/content" or "/api/kitchen/photos/{id}/content" or
+                        "/api/kitchen/food-samples/{id}/photos/{photoId}/content")
                     {
                         Assert.True(response.Value.Content.ContainsKey("image/jpeg"));
                         Assert.True(response.Value.Content.ContainsKey("image/png"));

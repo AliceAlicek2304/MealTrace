@@ -58,7 +58,35 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
     'GET',
     '/parent/students/{studentId}/menus',
   ),
+  SchoolOperation.cookingPreparation: ApiRoute(
+    'GET',
+    '/kitchen/servings/preparation',
+  ),
+  SchoolOperation.savePreparation: ApiRoute(
+    'POST',
+    '/kitchen/servings/preparation',
+  ),
+  SchoolOperation.cookingIngredients: ApiRoute(
+    'GET',
+    '/kitchen/servings/preparation/ingredients',
+  ),
   SchoolOperation.createServing: ApiRoute('POST', '/kitchen/servings'),
+  SchoolOperation.sampleDishes: ApiRoute('GET', '/kitchen/food-samples/dishes'),
+  SchoolOperation.samples: ApiRoute('GET', '/kitchen/food-samples'),
+  SchoolOperation.sampleDetail: ApiRoute('GET', '/kitchen/food-samples/{id}'),
+  SchoolOperation.sampleImage: ApiRoute(
+    'GET',
+    '/kitchen/food-samples/{id}/photos/{photoId}/content',
+  ),
+  SchoolOperation.createSample: ApiRoute('POST', '/kitchen/food-samples'),
+  SchoolOperation.addSampleImage: ApiRoute(
+    'POST',
+    '/kitchen/food-samples/{id}/photos',
+  ),
+  SchoolOperation.disposeSample: ApiRoute(
+    'POST',
+    '/kitchen/food-samples/{id}/disposal',
+  ),
   SchoolOperation.servingLookup: ApiRoute('GET', '/kitchen/servings/lookup'),
   SchoolOperation.servingDetail: ApiRoute('GET', '/kitchen/servings/{id}'),
   SchoolOperation.correctServing: ApiRoute(
@@ -177,6 +205,7 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
     'POST',
     '/admin/notifications/test',
   ),
+  SchoolOperation.kitchenMealDays: ApiRoute('GET', '/meal-days'),
   SchoolOperation.kitchenSettlements: ApiRoute(
     'GET',
     '/kitchen/settlements/search',
@@ -192,6 +221,10 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
   SchoolOperation.acknowledgeKitchen: ApiRoute(
     'POST',
     '/kitchen/settlements/{id}/acknowledge',
+  ),
+  SchoolOperation.lockPreparation: ApiRoute(
+    'POST',
+    '/kitchen/settlements/{id}/preparation-lock',
   ),
   SchoolOperation.studentImportHistory: ApiRoute(
     'GET',
@@ -345,6 +378,9 @@ const schoolRoutes = <SchoolOperation, ApiRoute>{
 };
 
 const arrayOperations = {
+  SchoolOperation.cookingIngredients,
+  SchoolOperation.sampleDishes,
+  SchoolOperation.kitchenMealDays,
   SchoolOperation.servingHistory,
   SchoolOperation.kitchenHistory,
   SchoolOperation.parentLinkClasses,
@@ -358,6 +394,7 @@ const arrayOperations = {
   SchoolOperation.calendarHistory,
 };
 const pagedOperations = {
+  SchoolOperation.samples,
   SchoolOperation.adminPhotos,
   SchoolOperation.monthlyReports,
   SchoolOperation.suppliers,
@@ -383,6 +420,17 @@ const pagedOperations = {
 
 List<String> queryFields(SchoolOperation operation) => switch (operation) {
   SchoolOperation.adminPhotos => ['page', 'pageSize'],
+  SchoolOperation.sampleDishes => ['servingVersionId'],
+  SchoolOperation.samples => [
+    'code',
+    'servingVersionId',
+    'page',
+    'date',
+    'dish',
+    'classroom',
+    'mealType',
+    'disposed',
+  ],
   SchoolOperation.monthlyReports => [
     'periodStart',
     'periodEnd',
@@ -415,6 +463,8 @@ List<String> queryFields(SchoolOperation operation) => switch (operation) {
     'knownAt',
   ],
   SchoolOperation.parentMenus || SchoolOperation.parentPhotos => ['from', 'to'],
+  SchoolOperation.cookingIngredients => ['recipeVersionId'],
+  SchoolOperation.cookingPreparation ||
   SchoolOperation.servingLookup => ['mealDayId', 'classId'],
   SchoolOperation.estimateCsv => ['format'],
   SchoolOperation.auditLogs ||
@@ -465,6 +515,7 @@ List<String> queryFields(SchoolOperation operation) => switch (operation) {
     'page',
     'pageSize',
   ],
+  SchoolOperation.kitchenMealDays => ['from', 'to'],
   SchoolOperation.kitchenSettlements => ['date', 'page', 'pageSize'],
   SchoolOperation.workflowDays => ['date', 'page'],
   SchoolOperation.teacherAttendance => ['classId', 'date'],
@@ -518,7 +569,11 @@ class SchoolRepositoryImpl implements SchoolRepository {
         operation == SchoolOperation.previewStudentImport ||
         operation == SchoolOperation.confirmStudentImport;
     final http.BaseRequest request;
-    if (operation == SchoolOperation.uploadServingPhoto) {
+    final photoUpload =
+        operation == SchoolOperation.uploadServingPhoto ||
+        operation == SchoolOperation.createSample ||
+        operation == SchoolOperation.addSampleImage;
+    if (photoUpload) {
       final bytes = input['fileBytes'];
       final metadata = input['metadata'];
       if (bytes is! List<int> ||
@@ -569,6 +624,7 @@ class SchoolRepositoryImpl implements SchoolRepository {
     }
     final imageRequest =
         operation == SchoolOperation.parentPhotoContent ||
+        operation == SchoolOperation.sampleImage ||
         operation == SchoolOperation.adminPhotoContent ||
         operation == SchoolOperation.servingPhotoContent;
     final reportMime = switch (operation) {
@@ -576,9 +632,7 @@ class SchoolRepositoryImpl implements SchoolRepository {
       SchoolOperation.monthlyReportCsv => 'text/csv',
       _ => null,
     };
-    if (imageRequest ||
-        reportMime != null ||
-        operation == SchoolOperation.uploadServingPhoto) {
+    if (imageRequest || reportMime != null || photoUpload) {
       request.followRedirects = false;
     }
     request.headers.addAll({
@@ -612,6 +666,10 @@ class SchoolRepositoryImpl implements SchoolRepository {
         );
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        if (response.statusCode == 409 || response.statusCode == 400) {
+          final failure = _kitchenFailure(response);
+          if (failure != null) throw failure;
+        }
         throw SchoolFailure(switch (response.statusCode) {
           401 => 'Phiên đã hết hạn. Vui lòng đăng nhập lại.',
           403 => 'Bạn không có quyền thực hiện thao tác này.',
@@ -625,22 +683,37 @@ class SchoolRepositoryImpl implements SchoolRepository {
           422 when operation == SchoolOperation.approveMonthlyReport =>
             switch (_errorCode(response.body)) {
               'REPORT_SOURCE_INCOMPLETE' =>
-                'Báo cáo thiếu dữ liệu nguồn. Kiểm tra phiếu nguồn trước khi phê duyệt.',
+                'Báo cáo chưa đủ dữ liệu để phê duyệt. Kiểm tra các mục cảnh báo bên trên (chốt suất, bản ghi phục vụ thực tế hoặc phân bổ phiếu nguồn).',
               'REPORT_NUTRITION_INCOMPLETE' =>
-                'Báo cáo thiếu dữ liệu dinh dưỡng.',
+                'Báo cáo thiếu dữ liệu dinh dưỡng. Kiểm tra phiên bản dinh dưỡng của nguyên liệu trong bản phục vụ trước khi phê duyệt.',
               _ =>
                 'Báo cáo thiếu dữ liệu cần thiết. Kiểm tra các mục chưa đầy đủ.',
             },
-          422 when operation == SchoolOperation.recomputeMonthlyReport =>
-            switch (_errorCode(response.body)) {
-              'HISTORICAL_INPUTS_INCOMPLETE' =>
-                'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.',
-              'HISTORICAL_MEAL_SCOPE_UNAVAILABLE' =>
-                'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.',
-              'HISTORICAL_SETTLEMENT_STALE' =>
-                'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.',
-              _ => _businessError(response.body),
-            },
+          422 when operation == SchoolOperation.recomputeMonthlyReport => switch (_errorCode(
+            response.body,
+          )) {
+            'HISTORICAL_INPUTS_INCOMPLETE' =>
+              'Thiếu dữ liệu lịch sử tại thời điểm tính lại. Bổ sung dữ liệu còn thiếu rồi thử lại.',
+            'HISTORICAL_NUTRIENT_PIN_MISSING' =>
+              'Bản phục vụ chưa lưu phiên bản dinh dưỡng đã dùng. Kiểm tra dữ liệu phiên bản của nguyên liệu trong bản phục vụ.',
+            'HISTORICAL_NUTRIENT_UNAVAILABLE' =>
+              'Ít nhất một nguyên liệu không có phiên bản dinh dưỡng áp dụng tại ngày bữa ăn và đã được ghi nhận trước mốc “Dữ liệu biết đến”. Kiểm tra lịch sử phiên bản, ngày hiệu lực và thời điểm ghi nhận.',
+            'HISTORICAL_SOURCE_UNAVAILABLE' =>
+              'Không tìm thấy phiên bản phiếu nguồn cần thiết tại mốc dữ liệu đã chọn. Kiểm tra lịch sử phiếu nguồn.',
+            'HISTORICAL_SOURCE_NOT_VALID_AT' =>
+              'Phiếu nguồn chưa có hiệu lực vào ngày bữa ăn. Kiểm tra ngày tham chiếu của phiếu nguồn.',
+            'HISTORICAL_SOURCE_LINEAGE_UNAVAILABLE' =>
+              'Thiếu mắt xích lịch sử của phiếu nguồn. Kiểm tra các phiên bản trước và sau của phiếu.',
+            'HISTORICAL_SUPPLIER_UNAVAILABLE' =>
+              'Không tìm thấy phiên bản nhà cung cấp liên quan tại mốc dữ liệu đã chọn. Kiểm tra lịch sử nhà cung cấp.',
+            'HISTORICAL_SUPPLIER_LINEAGE_UNAVAILABLE' =>
+              'Thiếu mắt xích lịch sử của nhà cung cấp. Kiểm tra các phiên bản trước và sau của nhà cung cấp.',
+            'HISTORICAL_MEAL_SCOPE_UNAVAILABLE' =>
+              'Không xác định được phạm vi bữa ăn tại thời điểm đã chọn. Kiểm tra lại ngày hiệu lực và dữ liệu lịch sử.',
+            'HISTORICAL_SETTLEMENT_STALE' =>
+              'Bản chốt suất đã thay đổi so với báo cáo đã duyệt. Tải lại báo cáo để đối chiếu trước khi tính lại.',
+            _ => _businessError(response.body),
+          },
           400 || 422 => _businessError(response.body),
           413 => 'Ảnh vượt quá 10 MB.',
           429 => 'Thao tác quá nhanh. Vui lòng chờ và thử lại.',
@@ -774,6 +847,50 @@ class SchoolRepositoryImpl implements SchoolRepository {
     } on FormatException {
       return null;
     }
+  }
+
+  static SchoolFailure? _kitchenFailure(http.Response response) {
+    final code = _errorCode(response.body);
+    final message = switch (code) {
+      'PENDING_AMENDMENTS_EXIST' => 'Còn yêu cầu điều chỉnh đang chờ duyệt.',
+      'SAMPLE_CODE_EXISTS' => 'Mã mẫu đã được dùng. Hãy đổi nhãn và chụp lại.',
+      'SAMPLE_CONFLICT' => 'Mẫu đã thay đổi. Tải lại để kiểm tra.',
+      'SAMPLE_DISPOSED' => 'Mẫu đã được hủy.',
+      'INVALID_SAMPLE' => 'Kiểm tra giờ lấy mẫu, lượng mẫu và vị trí bảo quản.',
+      'ACK_DATE_MISMATCH' => 'Chỉ được tiếp nhận vào đúng ngày ăn.',
+      'STALE_SETTLEMENT' || 'INVALID_SETTLEMENT_SNAPSHOT' =>
+        'Bản chốt đã thay đổi. Tải lại và đối chiếu số suất mới.',
+      'KITCHEN_ACK_REQUIRED' => 'Bếp cần tiếp nhận bản suất hiện hành trước.',
+      'KITCHEN_PREPARATION_LOCKED' =>
+        'Bếp đã khóa chế biến. Không thể điều chỉnh suất.',
+      'STALE_PREPARATION' =>
+        'Bản chế biến đã thay đổi. Mở lại lớp để lấy bản mới.',
+      'ALREADY_SERVED' => 'Đã có hồ sơ phục vụ. Mở lại lớp để điều chỉnh.',
+      'PREPARATION_LOCK_REQUIRED' =>
+        'Cần khóa chế biến cho lớp hoặc cả bữa trước.',
+      'INVALID_PREPARATION' =>
+        'Kiểm tra nguyên liệu và phiếu nguồn cho từng món.',
+      'PREPARATION_LOCK_CONFLICT' =>
+        'Trạng thái chế biến vừa thay đổi. Tải lại để kiểm tra.',
+      'REPORT_PERIOD_LOCKED' =>
+        'Kỳ báo cáo đã duyệt. Không thể điều chỉnh suất.',
+      'SERVING_ALREADY_RECORDED' ||
+      'SERVING_CONFLICT' => 'Lớp đã ghi nhận phục vụ. Hãy mở lại hồ sơ.',
+      'VARIANCE_REASON_REQUIRED' => 'Cần nhập lý do chênh lệch số suất.',
+      'INVALID_PORTION_COUNTS' =>
+        'Kiểm tra số suất nấu và số suất thực phục vụ.',
+      _ => null,
+    };
+    if (message == null) return null;
+    final pending = code == 'PENDING_AMENDMENTS_EXIST'
+        ? jsonDecode(response.body)['pendingCount']
+        : null;
+    return SchoolFailure(
+      message,
+      status: response.statusCode,
+      code: code,
+      pendingCount: pending is int ? pending : null,
+    );
   }
 
   static String _businessError(String body) {

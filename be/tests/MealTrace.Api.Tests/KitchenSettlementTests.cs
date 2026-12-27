@@ -14,6 +14,27 @@ namespace MealTrace.Api.Tests;
 
 public sealed class KitchenSettlementTests
 {
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public async Task KitchenCanReadOtherDatesButCannotCreateAcknowledgements(int offset)
+    {
+        var clock = new TestClock();
+        clock.Set(new DateTimeOffset(2026, 12, 21, 17, 5, 0, TimeSpan.Zero));
+        using var factory = new AuthTestFactory(clock: clock);
+        using var client = factory.CreateClient();
+        var seed = await SetupSettled(factory, clock, client);
+        var kitchen = await CreateKitchenUser(factory, seed);
+        clock.Set(seed.Cutoff.AddDays(offset));
+        await Authorize(client, kitchen.Email!, seed.Password);
+        var path = $"/api/kitchen/settlements/{seed.DayId}";
+        var diff = await client.GetFromJsonAsync<JsonElement>($"{path}/diff");
+        var attempt = await client.PostAsJsonAsync($"{path}/acknowledge", new { snapshotToken = diff.GetProperty("snapshotToken").GetString() });
+        Assert.Equal(HttpStatusCode.Conflict, attempt.StatusCode);
+        Assert.Equal("ACK_DATE_MISMATCH", (await attempt.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>($"{path}/acknowledgements")).EnumerateArray());
+    }
+
     private static async Task<Scenario> SetupSettled(AuthTestFactory factory, TestClock clock, HttpClient client)
     {
         var seed = await SeedScenario(factory, clock);

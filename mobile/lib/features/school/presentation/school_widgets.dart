@@ -132,6 +132,7 @@ const valueLabels = {
   'ACTIVE': 'Hoạt động',
   'SUSPENDED': 'Tạm khóa',
   'PENDING': 'Chờ duyệt',
+  'EXPIRED': 'Hết hạn',
   'APPROVED': 'Đã duyệt',
   'REJECTED': 'Đã từ chối',
   'DEFAULT': 'Mặc định',
@@ -200,6 +201,24 @@ String? schoolDateInputToIso(String value) {
 String schoolRecordTitle(SchoolRecord record) => record.text('mealType').isEmpty
     ? record.title
     : displayValue(record.text('mealType'));
+
+class PublishedMenuInfo extends StatelessWidget {
+  const PublishedMenuInfo(this.session, {super.key});
+  final SchoolRecord session;
+
+  @override
+  Widget build(BuildContext context) {
+    final menu = session.record('publishedMenu');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Text(
+        menu == null
+            ? 'Chưa có thực đơn công bố.'
+            : "Thực đơn đã công bố · Bản ${menu.number('version')}\n${menu.values('dishes').join(' · ')}",
+      ),
+    );
+  }
+}
 
 class RecordDetails extends StatelessWidget {
   const RecordDetails({super.key, required this.record, this.compact = false});

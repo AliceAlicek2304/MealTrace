@@ -24,6 +24,7 @@ class ServingIngredientEditor extends StatefulWidget {
 }
 
 class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
+  bool showGapError = false;
   late String ingredientId = widget.initial?.text('ingredientId') ?? '';
   late String name = widget.initial?.text('ingredientName') ?? '';
   late String unit = widget.initial?.text('unit') ?? 'g';
@@ -107,12 +108,20 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
       ),
     );
     if (!mounted || item == null || item.text('versionId').isEmpty) return;
+    final remaining = (servingQuantity(quantity.text) ?? 0) - allocated;
     setState(
       () => allocations.add(
         _Allocation(
           id: item.text('versionId'),
-          label:
-              '${item.text('supplierName')} · ${shortDate(item.text('referenceDate'))}',
+          value: remaining > 0
+              ? double.parse(remaining.toStringAsFixed(6)).toString()
+              : null,
+          label: [
+            item.text('supplierName'),
+            shortDate(item.text('referenceDate')),
+            item.text('deliveryRef'),
+            item.text('lotRef'),
+          ].where((part) => part.isNotEmpty).join(' · '),
           unit: unit,
         ),
       ),
@@ -142,7 +151,7 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
       return;
     }
     if (missing > 0 && reason.text.trim().isEmpty) {
-      workflowNotice(context, 'Nhập lý do cho phần chưa có phiếu nguồn.');
+      setState(() => showGapError = true);
       return;
     }
     Navigator.of(context).pop(
@@ -255,9 +264,16 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
               const SizedBox(height: 12),
               TextField(
                 controller: reason,
+                onChanged: (_) {
+                  if (showGapError) setState(() => showGapError = false);
+                },
                 maxLength: 500,
                 decoration: InputDecoration(
                   labelText: 'Lý do thiếu $difference $unit',
+                  errorMaxLines: 3,
+                  errorText: showGapError && reason.text.trim().isEmpty
+                      ? 'Nhập lý do cho phần chưa có phiếu nguồn.'
+                      : null,
                 ),
               ),
             ],

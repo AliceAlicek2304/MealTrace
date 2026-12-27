@@ -1,10 +1,12 @@
 using MealTrace.Application.Models.Persistence;
+using MealTrace.Application.Dtos.Workflow;
 using MealTrace.Domain.Entities;
 
 namespace MealTrace.Application.Abstractions.Repositories;
 
 public interface IKitchenSettlementRepository
 {
+    Task<PublishedMealMenu?> ReadPublishedMenuAsync(Guid mealDayId, CancellationToken ct);
     Task<List<MealDay>> ListSettledMealDaysAsync(DateOnly? date, int skip, int take, CancellationToken ct);
     Task<int> CountSettledMealDaysAsync(DateOnly? date, CancellationToken ct);
     Task<MealDay?> LockMealDayAsync(Guid id, CancellationToken ct);

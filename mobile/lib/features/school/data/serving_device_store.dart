@@ -31,13 +31,54 @@ class FileServingDeviceStore implements ServingDeviceStore {
   }
 
   Future<void> _replace(File destination, List<int> bytes) async {
-    final temp = File('${destination.path}.tmp');
+    final temp = File(
+      '${destination.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
     await temp.writeAsBytes(bytes, flush: true);
     await temp.rename(destination.path);
   }
 
   Future<void> _delete(File file) async {
     if (await file.exists()) await file.delete();
+  }
+
+  Future<File> _sampleFile(String key) {
+    if (key != 'draft' && !isRecordId(key)) throw const FormatException();
+    return _file('sample-$key.json');
+  }
+
+  @override
+  Future<void> saveSampleData(String key, Map<String, Object?>? value) async {
+    final file = await _sampleFile(key);
+    if (value == null) {
+      await _delete(file);
+    } else {
+      await _writeJson(file, value);
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> sampleData(String key) async {
+    final file = await _sampleFile(key);
+    if (!await file.exists()) return null;
+    return _readJson(file);
+  }
+
+  @override
+  Future<void> saveSamplePreview(Uint8List? bytes) async {
+    final file = await _file('sample-preview.bin');
+    if (bytes == null) {
+      await _delete(file);
+    } else {
+      await _replace(file, bytes);
+    }
+  }
+
+  @override
+  Future<Uint8List?> samplePreview() async {
+    final file = await _file('sample-preview.bin');
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
   }
 
   Future<void> _writeJson(File file, Map<String, Object?> data) =>
@@ -71,6 +112,7 @@ class FileServingDeviceStore implements ServingDeviceStore {
           retryAt: DateTime.tryParse(data['retryAt'] as String? ?? ''),
           serverId: data['serverId'] as String?,
           reviewState: data['reviewState'] as String?,
+          sample: data['sample'] as Map<String, dynamic>?,
         ),
       );
     }
@@ -116,6 +158,7 @@ class FileServingDeviceStore implements ServingDeviceStore {
       'retryAt': photo.retryAt?.toIso8601String(),
       'serverId': photo.serverId,
       'reviewState': photo.reviewState,
+      if (photo.sample != null) 'sample': photo.sample,
     });
     if (photo.sync == PhotoSync.synced) {
       await _delete(await _file('$name.bin'));

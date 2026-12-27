@@ -347,6 +347,87 @@ public sealed class ServingIntegrationTests
         await assertAsync(freshDb);
     }
 
+    [Fact]
+    public Task Preparation_PinsSplitSourcesUntilServing_Sqlite() => CheckPreparationAsync(false);
+
+    [PostgresFact]
+    public Task Preparation_PinsSplitSourcesUntilServing_Postgres() => CheckPreparationAsync(true);
+
+    private static async Task CheckPreparationAsync(bool postgres)
+    {
+        using var h = await CreateSettledHarnessAsync(postgres);
+        const string path = "/api/kitchen/servings/preparation";
+        var serving = BuildSplitServingRequest(h, Guid.NewGuid(), h.Source1VersionId, h.Source2VersionId);
+        var dish = serving.Dishes.Single();
+        var save = new SavePreparationRequest(serving.MealDayId, serving.ClassId, serving.MenuVersionId,
+            serving.SettlementId, serving.SnapshotToken, 0,
+            [new(dish.PlannedRecipeVersionId, dish.ActualRecipeVersionId, null, dish.Ingredients)]);
+        using (var scope = h.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            db.RecipeIngredients.Add(new RecipeIngredient
+            {
+                RecipeVersionId = h.RecipeVersionId, IngredientVersionId = h.IngredientVersionId,
+                Quantity = 50m, GramsPerPortion = 50m, Unit = "g", WeightBasis = "gross"
+            });
+            await db.SaveChangesAsync();
+        }
+        var template = await h.Client.GetFromJsonAsync<List<CookingIngredient>>(
+            $"{path}/ingredients?recipeVersionId={h.RecipeVersionId}");
+        var ingredient = Assert.Single(template!);
+        Assert.Equal(h.IngredientId, ingredient.IngredientId);
+        Assert.Equal(50m, ingredient.QuantityPerPortion);
+        var lookup = $"{path}?mealDayId={serving.MealDayId}&classId={serving.ClassId}";
+        Assert.Equal(HttpStatusCode.NotFound, (await h.Client.GetAsync(lookup)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await h.Client.PostAsJsonAsync(path, save)).StatusCode);
+        var locked = await h.Client.PostAsJsonAsync($"/api/kitchen/settlements/{serving.MealDayId}/preparation-lock",
+            new LockPreparationRequest(serving.SnapshotToken, serving.ClassId));
+        locked.EnsureSuccessStatusCode();
+        var invalid = save with { Dishes = [save.Dishes[0] with { Ingredients = [
+            dish.Ingredients[0] with { Allocations = [new(h.OtherIngredientSourceVersionId, 1000m, "g")] }] }] };
+        Assert.Equal(HttpStatusCode.BadRequest, (await h.Client.PostAsJsonAsync(path, invalid)).StatusCode);
+        var missing = dish.Ingredients[0] with { Allocations = [], SourceGap = new(1000m, "g", "") };
+        var gap = save with { Dishes = [save.Dishes[0] with { Ingredients = [missing] }] };
+        Assert.Equal(HttpStatusCode.BadRequest, (await h.Client.PostAsJsonAsync(path, gap)).StatusCode);
+        var withReason = missing with { SourceGap = new(1000m, "g", "Chờ phiếu nhập") };
+        (await h.Client.PostAsJsonAsync(path, save with
+        {
+            Dishes = [save.Dishes[0] with { Ingredients = [withReason] }]
+        })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await h.Client.PostAsJsonAsync(path, save)).StatusCode);
+        (await h.Client.PostAsJsonAsync(path, save with { ExpectedRevision = 1 })).EnsureSuccessStatusCode();
+        var detail = (await h.Client.GetFromJsonAsync<PreparationDetail>(lookup))!;
+        Assert.Equal(2, detail.Revision);
+        Assert.Equal(2, detail.SourceLabels.Count);
+        Assert.Contains("PNK-001", detail.SourceLabels[h.Source1VersionId]);
+        Assert.Contains("Công ty Thực phẩm An Toàn", detail.SourceLabels[h.Source1VersionId]);
+        Assert.NotEmpty(detail.IngredientNames[h.IngredientId]);
+        Assert.NotEmpty(detail.RecipeNames[h.RecipeVersionId]);
+        await RunWithReadDbAsync(h, postgres, async db =>
+        {
+            Assert.False(await db.Servings.AnyAsync(s => s.MealDayId == serving.MealDayId));
+            Assert.Equal(2, await db.CookingPreparations.CountAsync(s => s.MealDayId == serving.MealDayId));
+        });
+        const string url = "/api/kitchen/servings";
+        Assert.Equal(HttpStatusCode.Conflict, (await h.Client.PostAsJsonAsync(url, serving)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await h.Client.PostAsJsonAsync(url, serving with { PreparationRevision = 1 })).StatusCode);
+        var final = serving with { PreparationRevision = 2, Dishes = [dish with { Ingredients = [] }] };
+        var created = await h.Client.PostAsJsonAsync(url, final);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<ServingResponse>())!.Id;
+        var record = (await h.Client.GetFromJsonAsync<ServingDetailResponse>($"{url}/{id}"))!;
+        var lines = record.Dishes.Single().Ingredients.Single().Allocations;
+        Assert.Equal(600m, lines.Single(x => x.SourceEntryVersionId == h.Source1VersionId).Quantity);
+        Assert.Equal(400m, lines.Single(x => x.SourceEntryVersionId == h.Source2VersionId).Quantity);
+        Assert.Equal(HttpStatusCode.OK, (await h.Client.PostAsJsonAsync(url, final)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await h.Client.PostAsJsonAsync(path, save with { ExpectedRevision = 2 })).StatusCode);
+        await Authorize(h.Client, h.Seed.AdminEmail, h.Seed.Password);
+        Assert.Equal(HttpStatusCode.OK, (await h.Client.GetAsync(lookup)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await h.Client.PostAsJsonAsync(path, save)).StatusCode);
+        await Authorize(h.Client, h.Seed.TeacherEmail, h.Seed.Password);
+        Assert.Equal(HttpStatusCode.Forbidden, (await h.Client.GetAsync(lookup)).StatusCode);
+    }
+
     // ---- Scenario 1: Split allocations 600g + 400g survive scope/context restart ----
 
     [Fact]

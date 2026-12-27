@@ -47,6 +47,19 @@ class _ParentMenusPageState extends State<ParentMenusPage> {
     input: {'from': appliedFrom, 'to': appliedTo},
   );
 
+  void applyWeek({required bool previous}) {
+    final today = DateTime.parse('${schoolToday()}T00:00:00Z');
+    final start = previous
+        ? today.subtract(Duration(days: today.weekday + 6))
+        : today.subtract(const Duration(days: 6));
+    final end = previous ? start.add(const Duration(days: 6)) : today;
+    setState(() {
+      from = appliedFrom = start.toIso8601String().substring(0, 10);
+      to = appliedTo = end.toIso8601String().substring(0, 10);
+      request = loadMenus();
+    });
+  }
+
   void filter() {
     final days =
         DateTime.parse(
@@ -108,8 +121,29 @@ class _ParentMenusPageState extends State<ParentMenusPage> {
                         request = loadMenus();
                       }),
                     ),
+                    const SizedBox(height: 12),
+                    const MealSectionTitle(
+                      'Thực đơn đã công bố',
+                      subtitle: 'Chọn khoảng ngày để xem thực đơn trước đây.',
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () => applyWeek(previous: false),
+                          icon: const Icon(Icons.history),
+                          label: const Text('7 ngày gần đây'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => applyWeek(previous: true),
+                          icon: const Icon(Icons.history_toggle_off),
+                          label: const Text('Tuần trước'),
+                        ),
+                      ],
+                    ),
                     ExpansionTile(
-                      title: const Text('Khoảng ngày'),
+                      title: const Text('Chọn ngày khác'),
                       children: [
                         WorkflowDate(
                           label: 'Từ ngày',
@@ -127,7 +161,12 @@ class _ParentMenusPageState extends State<ParentMenusPage> {
                         ),
                       ],
                     ),
-                    Text('${shortDate(appliedFrom)} – ${shortDate(appliedTo)}'),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        'Đang xem: ${shortDate(appliedFrom)} – ${shortDate(appliedTo)}',
+                      ),
+                    ),
                     if (request != null)
                       FutureBuilder<SchoolResult>(
                         future: request,

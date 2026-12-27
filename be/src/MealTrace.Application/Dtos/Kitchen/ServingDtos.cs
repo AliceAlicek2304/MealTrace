@@ -13,7 +13,8 @@ public record CreateServingRequest(
     [property: Required] int? CookedPortions = null,
     [property: Required] int? MealServedPortions = null,
     string? VarianceReason = null,
-    bool ConfirmClosePendingAmendments = false);
+    bool ConfirmClosePendingAmendments = false,
+    int? PreparationRevision = null);
 
 public record ServedDishInput(
     Guid PlannedRecipeVersionId,
@@ -86,7 +87,8 @@ public record ServedDishDetail(
     int ServedPortions,
     string? SubstitutionReason,
     List<IngredientUseDetail> Ingredients,
-    int? DishCookedPortions = null);
+    int? DishCookedPortions = null,
+    Guid ServedDishId = default);
 
 public record IngredientUseDetail(
     Guid IngredientId,

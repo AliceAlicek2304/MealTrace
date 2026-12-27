@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,6 +7,8 @@ import '../../../core/presentation/meal_widgets.dart';
 import '../domain/school_models.dart';
 import '../domain/serving_draft.dart';
 import '../domain/serving_evidence.dart';
+import 'cooking_page.dart';
+import 'cooking_plan.dart';
 import 'kitchen_workflow_widgets.dart';
 import 'photo_sync_controller.dart';
 import 'school_controller.dart';
@@ -82,75 +86,28 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
         await openRecord(reference.id, reference: reference);
         return;
       }
-      final results = await Future.wait([
-        widget.school.execute(
-          SchoolOperation.portions,
-          context: {'dayId': dayId},
-        ),
-        widget.school.execute(
-          SchoolOperation.menus,
-          input: {'from': mealDate, 'to': mealDate},
-        ),
-      ]);
-      final portion = results[0].records
-          .where((item) => item.text('classId') == classId)
-          .firstOrNull;
-      final menu = results[1].records
-          .where(
-            (item) =>
-                item.text('mealDayId') == dayId &&
-                item.text('publishedVersionId').isNotEmpty,
-          )
-          .firstOrNull;
-      final settlementId = portion?.text('settlementId') ?? '';
-      if (settlementId.isEmpty ||
-          day.text('snapshotToken').isEmpty ||
-          portion?.number('version') != classroom.number('version')) {
+      if (!day.flag('isAcknowledged')) {
         throw const SchoolFailure(
-          'Bản chốt suất đã thay đổi. Tải lại phiên ăn rồi thử lại.',
+          'Vào Tiếp nhận suất ăn để xác nhận bản hiện hành, sau đó tải lại.',
         );
       }
-      if (menu == null) {
-        throw const SchoolFailure('Phiên ăn chưa có thực đơn công bố.');
-      }
-      final detail = await widget.school.execute(
-        SchoolOperation.menuDetail,
-        context: {'id': menu.text('id')},
-        input: {'version': menu.number('publishedVersion')},
-      );
-      final currentMenu = detail.summary.record('latest');
-      if (currentMenu == null ||
-          currentMenu.text('versionId') != menu.text('publishedVersionId')) {
+      if (!classroom.flag('isPreparationLocked') &&
+          !day.flag('isPreparationLocked')) {
         throw const SchoolFailure(
-          'Không tải được đúng phiên bản thực đơn đã công bố.',
+          'Vào Tiếp nhận suất ăn, khóa chế biến cho lớp hoặc cả bữa rồi tải lại.',
         );
       }
-      final dishes = currentMenu.records('dishes');
-      if (dishes.isEmpty) {
-        throw const SchoolFailure('Thực đơn chưa có món để ghi nhận.');
-      }
+      final plan = await loadCookingPlan(widget.school, day, classroom);
       if (!mounted) return;
       final savedRecord = await openWorkflow<SchoolRecord>(
         context,
-        ServingEditor(
+        CookingPage(
           controller: widget.school,
           title: label,
           date: mealDate,
-          creation: {
-            'mealDayId': dayId,
-            'classId': classId,
-            'menuVersionId': currentMenu.text('versionId'),
-            'settlementId': settlementId,
-            'snapshotToken': day.text('snapshotToken'),
-          },
-          dishes: [
-            for (final dish in dishes)
-              ServingDishDraft(dish.text('recipeName'), {
-                'plannedRecipeVersionId': dish.text('recipeVersionId'),
-                'actualRecipeVersionId': dish.text('recipeVersionId'),
-                'servedPortions': 0,
-              }),
-          ],
+          settledCount: plan.settledCount,
+          creation: plan.creation,
+          dishes: plan.dishes,
         ),
       );
       if (!mounted || savedRecord == null) return;
@@ -198,8 +155,17 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Ghi nhận phục vụ'),
+      title: const Text('Chế biến và phục vụ'),
       actions: [
+        IconButton(
+          tooltip: 'Tải lại phiên ăn',
+          icon: const Icon(Icons.refresh),
+          onPressed: preparing
+              ? null
+              : () => setState(() {
+                  sessions = _load();
+                }),
+        ),
         IconButton(
           tooltip: 'Ảnh minh chứng trên máy',
           icon: const Icon(Icons.photo_library_outlined),
@@ -237,14 +203,24 @@ class _KitchenServingPageState extends State<KitchenServingPage> {
                     ExpansionTile(
                       title: Text(mealName(day.text('sessionType'))),
                       subtitle: Text(
-                        "${day.records('classes').length} lớp · ${day.number('appliedPortions')} suất đã chốt",
+                        "${day.records('classes').length} lớp · ${day.number('appliedPortions')} suất đã chốt\n${day.flag('isAcknowledged') ? 'Đã tiếp nhận' : 'Cần tiếp nhận bản hiện hành'}",
                       ),
                       children: [
                         for (final classroom in day.records('classes'))
                           WorkflowCard(
                             title: classroom.text('className'),
-                            subtitle:
-                                "${classroom.number('appliedCount')} suất",
+                            subtitle: [
+                              "${classroom.number('appliedCount')} suất",
+                              if (classroom.flag('hasServing'))
+                                'Xem hồ sơ phục vụ'
+                              else if (!day.flag('isAcknowledged'))
+                                'Chưa tiếp nhận'
+                              else if (classroom.flag('isPreparationLocked') ||
+                                  day.flag('isPreparationLocked'))
+                                'Chọn nguồn và ghi phục vụ'
+                              else
+                                'Chưa khóa chế biến',
+                            ].join(' · '),
                             onTap: preparing
                                 ? null
                                 : () => openClass(day, classroom),
@@ -343,6 +319,7 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
     setState(() => reference = updated);
     try {
       await widget.sync.store.rememberServing(updated);
+      unawaited(cacheSampleDishes(updated.versionId));
     } catch (_) {
       if (mounted) {
         workflowNotice(
@@ -352,6 +329,25 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
       }
     }
     return result;
+  }
+
+  Future<void> cacheSampleDishes(String versionId) async {
+    try {
+      if (await widget.sync.store.sampleData(versionId) != null || !mounted) {
+        return;
+      }
+      final menu = await widget.school.execute(
+        SchoolOperation.sampleDishes,
+        input: {'servingVersionId': versionId},
+      );
+      if (menu.records.isNotEmpty && mounted && widget.sync.active()) {
+        await widget.sync.store.saveSampleData(versionId, {
+          'items': [for (final row in menu.records) row.fields],
+        });
+      }
+    } catch (_) {
+      // The samples tab retries this read when the device is online.
+    }
   }
 
   Future<void> history() async {
@@ -424,6 +420,11 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
           title: label,
           date: date,
           current: detail,
+          onReload: (day) async {
+            final updated = await load();
+            if (mounted) setState(() => request = Future.value(updated));
+          },
+          settledCount: currentPortion!.number('count'),
           currentSettlementId: settlementId,
           currentSnapshotToken: snapshotToken,
           dishes: [
@@ -442,7 +443,6 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
                 ServingDishDraft(entry.value, {
                   'plannedRecipeVersionId': entry.key,
                   'actualRecipeVersionId': entry.key,
-                  'servedPortions': 0,
                 }),
           ],
         ),
@@ -526,6 +526,14 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
                       'Bản hiện hành ${detail.number('version')}',
                       subtitle: schoolTimestamp(detail.text('recordedAt')),
                     ),
+                    if (detail['cookedPortions'] != null)
+                      Text(
+                        "Đã nấu ${detail.number('cookedPortions')} suất · Phục vụ ${detail.number('mealServedPortions')} suất",
+                      ),
+                    if (detail.text('varianceReason').isNotEmpty)
+                      Text(
+                        "Lý do chênh lệch: ${detail.text('varianceReason')}",
+                      ),
                     if (detail.flag('hasSourceGap'))
                       const Text('Có nguyên liệu chưa đủ nguồn'),
                     for (final (index, dish)
@@ -535,6 +543,10 @@ class _ServingRecordPageState extends State<_ServingRecordPage> {
                           "Món ${index + 1} · ${dish.number('servedPortions')} suất",
                         ),
                         children: [
+                          if (dish['dishCookedPortions'] != null)
+                            Text(
+                              "Đã nấu ${dish.number('dishCookedPortions')} suất cho món này",
+                            ),
                           if (dish.text('substitutionReason').isNotEmpty)
                             ListTile(
                               title: const Text('Đổi món'),

@@ -337,10 +337,27 @@ class _SourceUse extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
+          use.text('ingredientName').trim().isEmpty
+              ? 'Nguyên liệu chưa có tên'
+              : use.text('ingredientName'),
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        Text(
           '${use.text('quantity')} ${use.text('unit')}',
           style: Theme.of(context).textTheme.titleSmall,
         ),
-        if (trace) Text('Mã nguyên liệu · ${use.text('ingredientId')}'),
+        if (trace)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Mã nguyên liệu và dinh dưỡng'),
+            children: [
+              SelectableText('Mã nguyên liệu · ${use.text('ingredientId')}'),
+              if (use.text('nutrientVersionId').isNotEmpty)
+                SelectableText(
+                  'Bản dinh dưỡng · ${use.text('nutrientVersionId')}',
+                ),
+            ],
+          ),
         if (use['missingQuantity'] is num &&
             (use['missingQuantity'] as num) > 0)
           Text(

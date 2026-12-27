@@ -51,6 +51,7 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
     public DbSet<PortionAmendment> PortionAmendments => Set<PortionAmendment>();
     public DbSet<PortionAmendmentResolution> PortionAmendmentResolutions => Set<PortionAmendmentResolution>();
     public DbSet<SettlementAcknowledgement> SettlementAcknowledgements => Set<SettlementAcknowledgement>();
+    public DbSet<CookingPreparation> CookingPreparations => Set<CookingPreparation>();
     public DbSet<KitchenPreparationLock> KitchenPreparationLocks => Set<KitchenPreparationLock>();
     public DbSet<MealEvidence> MealEvidence => Set<MealEvidence>();
     public DbSet<ReportSnapshot> ReportSnapshots => Set<ReportSnapshot>();
@@ -63,6 +64,8 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
     public DbSet<Serving> Servings => Set<Serving>();
     public DbSet<ServingVersion> ServingVersions => Set<ServingVersion>();
     public DbSet<ServedDish> ServedDishes => Set<ServedDish>();
+    public DbSet<FoodSample> FoodSamples => Set<FoodSample>();
+    public DbSet<FoodSamplePhoto> FoodSamplePhotos => Set<FoodSamplePhoto>();
     public DbSet<IngredientUse> IngredientUses => Set<IngredientUse>();
     public DbSet<SourceAllocation> SourceAllocations => Set<SourceAllocation>();
     public DbSet<ServingPhoto> ServingPhotos => Set<ServingPhoto>();
@@ -124,6 +127,7 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
         model.ApplyConfiguration(new Configurations.MonthlyReportDraftVersionConfiguration());
         model.ApplyConfiguration(new Configurations.MonthlyReportDraftEventConfiguration());
         model.ApplyConfiguration(new Configurations.SettlementAcknowledgementConfiguration());
+        model.ApplyConfiguration(new Configurations.CookingPreparationConfiguration());
         model.ApplyConfiguration(new Configurations.KitchenPreparationLockConfiguration());
         model.ApplyConfiguration(new Configurations.ServingConfiguration());
         model.ApplyConfiguration(new Configurations.ServingVersionConfiguration());
@@ -131,6 +135,13 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
         model.ApplyConfiguration(new Configurations.IngredientUseConfiguration());
         model.ApplyConfiguration(new Configurations.SourceAllocationConfiguration());
         model.ApplyConfiguration(new Configurations.ServingPhotoConfiguration());
+        model.Entity<FoodSample>(sample =>
+        {
+            sample.HasIndex(x => x.Code).IsUnique();
+            sample.Property(x => x.Revision).IsConcurrencyToken();
+            sample.HasOne(x => x.Dish).WithMany().HasForeignKey(x => x.ServedDishId).OnDelete(DeleteBehavior.Restrict);
+            sample.HasMany(x => x.Photos).WithOne().HasForeignKey(x => x.FoodSampleId).OnDelete(DeleteBehavior.Restrict);
+        });
         model.ApplyConfiguration(new Configurations.ServingPhotoReviewConfiguration());
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -158,7 +169,7 @@ public sealed partial class MealTraceDbContext(DbContextOptions<MealTraceDbConte
                 or Supplier or SupplierRevision or IngredientSourceEntry or IngredientSourceEntryVersion
                 or Menu or MenuVersion or MenuItem or MenuTransition or MenuNutritionSnapshot or IngredientEstimate)))
             throw new InvalidOperationException("Nutrient data and recipe versions are append-only; record a new version instead.");
-        if (ChangeTracker.Entries().Any(x => (x.State is EntityState.Modified or EntityState.Deleted) && (x.Entity is ServingVersion or ServedDish or IngredientUse or SourceAllocation)))
+        if (ChangeTracker.Entries().Any(x => (x.State is EntityState.Modified or EntityState.Deleted) && (x.Entity is CookingPreparation or ServingVersion or ServedDish or IngredientUse or SourceAllocation)))
             throw new InvalidOperationException("Serving history is append-only; record a new version instead.");
         if (ChangeTracker.Entries<MealCalendarAudit>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Calendar audit records are append-only.");

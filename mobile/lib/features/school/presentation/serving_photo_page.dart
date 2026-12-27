@@ -7,6 +7,7 @@ import '../domain/school_models.dart';
 import '../domain/serving_evidence.dart';
 import 'kitchen_workflow_widgets.dart';
 import 'photo_sync_controller.dart';
+import 'food_samples_page.dart';
 
 class ServingPhotoPage extends StatefulWidget {
   const ServingPhotoPage({super.key, required this.sync, this.serving});
@@ -45,7 +46,7 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.serving == null) _recoverCapture();
+    _recoverCapture();
   }
 
   Future<void> _add(
@@ -109,6 +110,12 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
     setState(() => capturing = true);
     final target = (servingId: serving.id, versionId: serving.versionId);
     try {
+      if ((await widget.sync.store.sampleData('draft'))?['cameraPending'] ==
+          true) {
+        throw const SchoolFailure(
+          'Mở nháp ở Mẫu thức ăn để khôi phục ảnh trước.',
+        );
+      }
       await widget.sync.store.setCaptureTarget(target);
       final photo = await picker.pickImage(
         source: ImageSource.camera,
@@ -143,81 +150,108 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
     builder: (context, _) {
       final serving = widget.serving;
       final photos = widget.sync.photos.reversed
-          .where((item) => serving == null || item.servingId == serving.id)
+          .where(
+            (item) =>
+                item.sample == null &&
+                (serving == null || item.servingId == serving.id),
+          )
           .toList();
-      return Scaffold(
-        appBar: AppBar(
-          title: const Text('Ảnh minh chứng'),
-          actions: [
-            IconButton(
-              tooltip: 'Thử đồng bộ',
-              onPressed: () => widget.sync.sync(retryNow: true),
-              icon: const Icon(Icons.sync),
-            ),
-          ],
-        ),
-        body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (serving != null) ...[
-                MealSectionTitle(
-                  serving.label,
-                  subtitle: 'Bản ${serving.version}',
-                ),
-                FilledButton.icon(
-                  onPressed: capturing ? null : capture,
-                  icon: const Icon(Icons.photo_camera_outlined),
-                  label: const Text('Chụp ảnh'),
-                ),
-                const SizedBox(height: 12),
+      return DefaultTabController(
+        length: 2,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('Ảnh minh chứng'),
+            bottom: const TabBar(
+              tabs: [
+                Tab(text: 'Ảnh bữa ăn'),
+                Tab(text: 'Mẫu thức ăn'),
               ],
-              if (widget.sync.error case final message?) Text(message),
-              if (photos.isEmpty)
-                const MealEmpty('Chưa có ảnh trên thiết bị này.'),
-              for (final photo in photos)
-                Card(
-                  child: ListTile(
-                    leading: photo.sync == PhotoSync.synced
-                        ? const MealIcon(Icons.cloud_done_outlined, size: 56)
-                        : FutureBuilder<Uint8List>(
-                            future: _bytes(photo),
-                            builder: (context, snapshot) => ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: SizedBox(
-                                width: 56,
-                                height: 56,
-                                child: snapshot.hasData
-                                    ? Image.memory(
-                                        snapshot.data!,
-                                        fit: BoxFit.cover,
-                                        cacheWidth: 240,
-                                        errorBuilder: (context, error, stack) =>
-                                            const Icon(
-                                              Icons.broken_image_outlined,
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Thử đồng bộ',
+                onPressed: widget.sync.uploadingId != null
+                    ? null
+                    : () => widget.sync.sync(retryNow: true),
+                icon: const Icon(Icons.sync),
+              ),
+            ],
+          ),
+          body: TabBarView(
+            children: [
+              SafeArea(
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (serving != null) ...[
+                      MealSectionTitle(
+                        serving.label,
+                        subtitle: 'Bản ${serving.version}',
+                      ),
+                      FilledButton.icon(
+                        onPressed: capturing ? null : capture,
+                        icon: const Icon(Icons.photo_camera_outlined),
+                        label: const Text('Chụp ảnh'),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (widget.sync.error case final message?) Text(message),
+                    if (photos.isEmpty)
+                      const MealEmpty('Chưa có ảnh trên thiết bị này.'),
+                    for (final photo in photos)
+                      Card(
+                        child: ListTile(
+                          leading: photo.sync == PhotoSync.synced
+                              ? const MealIcon(
+                                  Icons.cloud_done_outlined,
+                                  size: 56,
+                                )
+                              : FutureBuilder<Uint8List>(
+                                  future: _bytes(photo),
+                                  builder: (context, snapshot) => ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: SizedBox(
+                                      width: 56,
+                                      height: 56,
+                                      child: snapshot.hasData
+                                          ? Image.memory(
+                                              snapshot.data!,
+                                              fit: BoxFit.cover,
+                                              cacheWidth: 240,
+                                              errorBuilder:
+                                                  (
+                                                    context,
+                                                    error,
+                                                    stack,
+                                                  ) => const Icon(
+                                                    Icons.broken_image_outlined,
+                                                  ),
+                                            )
+                                          : const ColoredBox(
+                                              color: MealColors.lavender,
+                                              child: Icon(Icons.photo_outlined),
                                             ),
-                                      )
-                                    : const ColoredBox(
-                                        color: MealColors.lavender,
-                                        child: Icon(Icons.photo_outlined),
-                                      ),
-                              ),
-                            ),
+                                    ),
+                                  ),
+                                ),
+                          title: Text(
+                            schoolTimestamp(photo.capturedAt.toIso8601String()),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                    title: Text(
-                      schoolTimestamp(photo.capturedAt.toIso8601String()),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      widget.sync.uploadingId == photo.id
-                          ? 'Đang gửi'
-                          : syncLabel(photo),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _details(photo),
-                  ),
+                          subtitle: Text(
+                            widget.sync.uploadingId == photo.id
+                                ? 'Đang gửi'
+                                : syncLabel(photo),
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => _details(photo),
+                        ),
+                      ),
+                  ],
                 ),
+              ),
+              FoodSamplesPage(sync: widget.sync, serving: serving),
             ],
           ),
         ),
@@ -305,7 +339,6 @@ class _ServingPhotoPageState extends State<ServingPhotoPage> {
                 subtitle: schoolTimestamp(photo.capturedAt.toIso8601String()),
               ),
               if (id != null) ...[
-                SelectableText(id),
                 OutlinedButton.icon(
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: id));

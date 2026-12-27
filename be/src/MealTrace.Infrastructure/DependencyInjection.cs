@@ -94,6 +94,7 @@ public static class DependencyInjection
         services.AddScoped<IMenuRepository, MenuRepository>();
         services.AddScoped<IIngredientEstimateRepository, IngredientEstimateRepository>();
         services.AddScoped<IKitchenSettlementRepository, KitchenSettlementRepository>();
+        services.AddScoped<ICookingRepository, CookingRepository>();
         services.AddScoped<IServingRepository, ServingRepository>();
         services.AddScoped<IReportDraftReadRepository, ReportDraftReadRepository>();
         services.AddScoped<IMonthlyReportRepository, MonthlyReportRepository>();
@@ -112,6 +113,7 @@ public static class DependencyInjection
         services.AddSingleton(new PhotoStorageOptions(Path.GetFullPath(rootPath)));
         services.AddSingleton<IPhotoStorage, LocalPhotoStorage>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
+        services.AddScoped<IFoodSampleRepository, FoodSampleRepository>();
         return services;
     }
 }

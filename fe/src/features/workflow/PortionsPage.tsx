@@ -31,7 +31,7 @@ type Day = {
 }
 type DayPage = { items: Day[]; total: number }
 type Room = { classId: string; className: string; schoolYear: string; studentIds: string[]; studentNames: string[]; absentStudentIds: string[]; isSettled: boolean; version: number; originalCount: number | null; count: number | null; kitchenAdjustment: number }
-type Portions = { id: string; date: string; mealType: string; cutoffAt: string; classes: Room[]; isCancelled: boolean; cancellationReason: string | null; isSettled: boolean }
+type Portions = { id: string; date: string; mealType: string; cutoffAt: string; classes: Room[]; isCancelled: boolean; cancellationReason: string | null; isSettled: boolean; publishedMenu?: { version: number; dishes: string[] } | null }
 const mealTypeOptions = [
   { value: 'Breakfast', label: 'Bữa sáng' },
   { value: 'Lunch', label: 'Bữa trưa' },
@@ -86,7 +86,7 @@ export function PortionsPage({ roles }: Readonly<{ roles: string[] }>) {
   }, [])
 
   const days = useQuery({ queryKey: ['workflow-days', filterDate, dayPage], queryFn: async () => (await api.get<DayPage>('/meal-days/workflow', { params: { date: filterDate || undefined, page: dayPage } })).data })
-  const portions = useQuery({ queryKey: ['portions', selected], enabled: !!selected,
+  const portions = useQuery({ queryKey: ['portions', selected], enabled: !!selected, refetchInterval: 15000,
     queryFn: async () => (await api.get<Portions>(`/meal-days/${selected}/portions`)).data })
   const createDay = useMutation({ mutationFn: () => api.post<Day>('/meal-days', { date, mealType, schoolYear }),
     onSuccess: async response => {
@@ -102,6 +102,7 @@ export function PortionsPage({ roles }: Readonly<{ roles: string[] }>) {
     onError: error => toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' }) })
   const settle = useMutation({ mutationFn: () => api.post(`/meal-days/${selected}/settle`),
     onSuccess: async () => { setConfirmSettle(false); toast.success('Đã lưu bản chốt suất ăn. Nhà bếp có thể tra cứu bản chốt trong phiên ăn.', { toasterId: 'edit-modal' }); await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['kitchen-settlements'] }),
       queryClient.invalidateQueries({ queryKey: ['workflow-days'] }), queryClient.invalidateQueries({ queryKey: ['portions', selected] }), queryClient.invalidateQueries({ queryKey: ['meal-decisions', selected] })]) },
     onError: error => toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' }) })
   function submitDay(event: FormEvent) { event.preventDefault(); createDay.mutate() }
@@ -168,6 +169,9 @@ export function PortionsPage({ roles }: Readonly<{ roles: string[] }>) {
         ...(isAdmin || isTeacher ? [{ value: 'exceptions' as const, label: settled ? 'Nguồn trước điều chỉnh' : 'Nguồn / Ngoại lệ' }] : []),
         ...(settled && !cancelled ? [{ value: 'amendments' as const, label: 'Điều chỉnh sau chốt' }] : []),
       ]} />
+    {portions.data && !cancelled && <p className="entry">{portions.data.publishedMenu
+      ? `Thực đơn đã công bố · Bản ${portions.data.publishedMenu.version} · ${portions.data.publishedMenu.dishes.join(' · ')}`
+      : 'Chưa có thực đơn công bố.'}</p>}
     {detailTab === 'portions' && <section className="workflow-lists"><div className="panel-head"><div><h2>Suất ăn theo lớp</h2>
       <p>Giờ chốt: {modalCutoffAt ? schoolDateTime(modalCutoffAt) : '—'} · {total} suất</p>{cancelled && <p className="error">Đã hủy: {portions.data?.cancellationReason ?? current?.cancellationReason}</p>}</div>
       {isAdmin && (current || portions.data) && !settled && !cancelled && <button type="button" className="button primary" disabled={settle.isPending || !cutoffPassed} onClick={() => setConfirmSettle(true)}>Chốt suất ăn</button>}</div>

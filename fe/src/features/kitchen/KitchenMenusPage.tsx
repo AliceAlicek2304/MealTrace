@@ -104,6 +104,7 @@ function MenuOverview({ menu, isAdmin, busy, onBusy, onEdit }: Readonly<{
       await Promise.all([
         cache.invalidateQueries({ queryKey: ['ops-menus'] }), cache.invalidateQueries({ queryKey: ['ops-menu', id] }),
         cache.invalidateQueries({ queryKey: ['ops-menu-history', id] }), cache.invalidateQueries({ queryKey: ['ops-parent-menus'] }),
+        cache.invalidateQueries({ queryKey: ['portions'] }), cache.invalidateQueries({ queryKey: ['kitchen-diff'] }),
       ])
       toast.success('Đã cập nhật thực đơn.', { toasterId: 'edit-modal' })
     },

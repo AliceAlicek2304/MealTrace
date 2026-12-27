@@ -7,6 +7,7 @@ import { api } from '../../lib/api'
 import { canOpenPage } from '../../lib/navigation'
 import { ParentMealPhotos } from './ParentMealPhotos'
 import { PhotoReviewPage } from './PhotoReviewPage'
+import FoodSamplesPage from './FoodSamplesPage'
 
 const id = '6be085df-2979-4bbd-8e35-76fb49f68798'
 const content = `/admin/photos/${id}/content`
@@ -26,6 +27,36 @@ function lookUpPhoto() {
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+it('finds a private sample by label and shows its actual supplier and disposal history', async () => {
+  expect(canOpenPage('food-samples', ['PARENT'])).toBe(false)
+  expect(canOpenPage('food-samples', ['TEACHER'])).toBe(false)
+  expect(canOpenPage('food-samples', ['KITCHEN_STAFF'])).toBe(true)
+  expect(canOpenPage('food-samples', ['ADMIN'])).toBe(true)
+  const sample = {
+    id, code: 'MT-261202-ABCDEFGH', dishName: 'Canh bí', quantity: 150, unit: 'g', location: 'Tủ 1',
+    date: '2026-12-02', mealType: 'Lunch', className: 'A', takenAt: metadata.capturedAt,
+    receivedAt: metadata.receivedAt, version: 2, disposedAt: metadata.receivedAt, disposedBy: 'Bếp A', disposalReason: 'Đã xử lý mẫu',
+  }
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {configurable:true, value: function(this: HTMLDialogElement) {this.open = true}})
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {configurable:true, value: function(this: HTMLDialogElement) {this.open = false}})
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+    if (url.endsWith('/' + id)) return {data: {sample, photos: [], sources: [{ingredient:'Bí', quantity:15, unit:'kg', supplier:'HTX Đà Lạt', deliveryRef:'PNK-09', lotRef:'LOT-25'}]}}
+    return {data: (config?.params as {code?:string})?.code ? {items: [sample], total:1} : {items: [], total:0}}
+  })
+  mount(<FoodSamplesPage />)
+  await screen.findByText('Không tìm thấy mẫu phù hợp.')
+  fireEvent.change(screen.getByLabelText('Mã mẫu'), {target:{value:sample.code}})
+  fireEvent.click(screen.getByText('Tra cứu'))
+  fireEvent.click(await screen.findByText(sample.code))
+  await screen.findByText(/HTX Đà Lạt.*PNK-09.*LOT-25/)
+  expect(screen.getByText('Canh bí · 150 g')).toBeTruthy()
+  expect(screen.getByText(/Bữa trưa · A · Bản phục vụ 2/)).toBeTruthy()
+  expect(screen.getByText(/Bếp A xác nhận hủy lúc/)).toBeTruthy()
+  expect(screen.queryByText(id)).toBeNull()
+  expect(screen.getByText(/Đã xử lý mẫu/)).toBeTruthy()
+  expect(get).toHaveBeenCalledWith('/kitchen/food-samples', expect.objectContaining({params:{code:sample.code,page:1}}))
+})
 
 it('keeps review exclusive to administrators and blocks approval without a preview', async () => {
   const get = vi.spyOn(api, 'get').mockImplementation(async path => ({
