@@ -33,9 +33,15 @@ http.Response json(Object body, [int status = 200]) => http.Response(
 );
 
 void main() {
-  for (final swap in [false, true]) {
+  for (final (swap, pending) in [
+    (false, false),
+    (true, false),
+    (false, true),
+  ]) {
     testWidgets(
-      swap
+      pending
+          ? 'Serving confirms reviewed IDs, retains preparation, stops on changed list'
+          : swap
           ? 'Replace recipe A with B, allocate 15 + 10 kg, justify 5 kg, reopen and serve'
           : 'Cook from template, reopen the saved sources, then serve without selecting again',
       (tester) async {
@@ -45,6 +51,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         Map<String, dynamic>? snapshot;
         Map<String, dynamic>? served;
+        final attempts = <Map<String, dynamic>>[];
         final repository = SchoolRepositoryImpl(
           MockClient((request) async {
             switch (request.url.path) {
@@ -150,8 +157,39 @@ void main() {
                   'total': swap ? 2 : 1,
                   'pageSize': 20,
                 });
+              case '/api/kitchen/settlements/day/diff':
+                return json({
+                  'snapshotToken': 'snapshot',
+                  'isAcknowledged': true,
+                  'pendingAmendmentCount': 1,
+                  'classDiffs': [
+                    {'classId': 'class'},
+                  ],
+                });
+              case '/api/meal-days/day/amendments':
+                expect(request.url.queryParameters['classId'], 'class');
+                return json({
+                  'classId': 'class',
+                  'page': 1,
+                  'pageSize': 25,
+                  'total': 1,
+                  'items': [
+                    {'id': 'request-a', 'status': 'PENDING'},
+                  ],
+                });
               case '/api/kitchen/servings':
-                served = jsonDecode(request.body) as Map<String, dynamic>;
+                final attempt =
+                    jsonDecode(request.body) as Map<String, dynamic>;
+                attempts.add(attempt);
+                if (pending) {
+                  return json({
+                    'code': attempts.length == 1
+                        ? 'PENDING_AMENDMENTS_EXIST'
+                        : 'PENDING_AMENDMENTS_CHANGED',
+                    'pendingCount': 1,
+                  }, 409);
+                }
+                served = attempt;
                 return json({
                   'id': servingId,
                   'versionId': versionId,
@@ -272,6 +310,24 @@ void main() {
         );
         await tap('Lưu món');
         await tap('Lưu bản phục vụ');
+        expect(attempts.single['confirmClosePendingAmendments'], isFalse);
+        expect(
+          attempts.single.containsKey('expectedPendingAmendmentIds'),
+          isFalse,
+        );
+        if (pending) {
+          await tap('Đóng yêu cầu và lưu phục vụ');
+          expect(attempts, hasLength(2));
+          expect(attempts.last['preparationRevision'], 1);
+          expect(attempts.last, {
+            ...attempts.first,
+            'confirmClosePendingAmendments': true,
+            'expectedPendingAmendmentIds': ['request-a'],
+          });
+          expect(find.textContaining('Hãy đối chiếu lại'), findsOneWidget);
+          expect(served, isNull);
+          return;
+        }
         expect(
           served?['dishes'][0]['actualRecipeVersionId'],
           swap ? 'other' : 'recipe',

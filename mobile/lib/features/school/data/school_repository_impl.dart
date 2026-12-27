@@ -852,6 +852,8 @@ class SchoolRepositoryImpl implements SchoolRepository {
   static SchoolFailure? _kitchenFailure(http.Response response) {
     final code = _errorCode(response.body);
     final message = switch (code) {
+      'PENDING_AMENDMENTS_CHANGED' || 'KITCHEN_SNAPSHOT_CONFLICT' =>
+        'Dữ liệu đã thay đổi. Hãy đối chiếu lại và xác nhận lại.',
       'PENDING_AMENDMENTS_EXIST' => 'Còn yêu cầu điều chỉnh đang chờ duyệt.',
       'SAMPLE_CODE_EXISTS' => 'Mã mẫu đã được dùng. Hãy đổi nhãn và chụp lại.',
       'SAMPLE_CONFLICT' => 'Mẫu đã thay đổi. Tải lại để kiểm tra.',
@@ -882,7 +884,9 @@ class SchoolRepositoryImpl implements SchoolRepository {
       _ => null,
     };
     if (message == null) return null;
-    final pending = code == 'PENDING_AMENDMENTS_EXIST'
+    final pending =
+        code == 'PENDING_AMENDMENTS_EXIST' ||
+            code == 'PENDING_AMENDMENTS_CHANGED'
         ? jsonDecode(response.body)['pendingCount']
         : null;
     return SchoolFailure(

@@ -551,7 +551,7 @@ class _KitchenSettlementDetailPageState
         ),
         scope: scope,
         action: 'khóa chế biến',
-        submit: (confirm) {
+        submit: (reviewedIds) {
           if (widget.today() != widget.day.text('date')) {
             throw const SchoolFailure('Đã qua ngày ăn.');
           }
@@ -561,7 +561,8 @@ class _KitchenSettlementDetailPageState
             input: {
               'snapshotToken': token,
               if (room != null) 'classId': room.text('classId'),
-              'confirmClosePendingAmendments': confirm,
+              'confirmClosePendingAmendments': reviewedIds != null,
+              'expectedPendingAmendmentIds': ?reviewedIds,
             },
           );
         },
