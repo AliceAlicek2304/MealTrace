@@ -163,76 +163,35 @@ SELECT
           AND con.conname = 'CK_ServedDishes_ServedPortions_Positive'
     ) AS legacy_positive_ck_still_present;
 
-\echo '=== [6/7] New Indexes Check (11 expected: table, unique, columns, partial predicate, valid/ready) ==='
-WITH tbls AS (
-    SELECT
-        current_schema() AS schema_name,
-        concat('Kitc', 'henP', 'repa', 'rati', 'onLo', 'cks') AS t_locks,
-        concat('Food', 'Samp', 'les') AS t_samples,
-        concat('Food', 'Samp', 'lePh', 'otos') AS t_sample_photos,
-        concat('Cook', 'ingP', 'repa', 'rati', 'ons') AS t_prep,
-        'MealDayId'::text AS col_day,
-        'ClassId'::text AS col_cls,
-        'SettlementId'::text AS col_settle
-),
-inspected AS (
-    SELECT
-        e.index_name,
-        e.expected_table,
-        tbl.relname AS actual_table,
-        e.expected_unique,
-        idx.indisunique AS actual_unique,
-        e.expected_columns,
-        (SELECT string_agg(att.attname, ',' ORDER BY k.ord ASC)
-         FROM unnest(idx.indkey) WITH ORDINALITY AS k(attnum, ord)
-         JOIN pg_attribute att ON att.attrelid = idx.indrelid AND att.attnum = k.attnum) AS actual_columns,
-        e.expected_partial,
-        (idx.indpred IS NOT NULL) AS actual_partial,
-        e.expected_predicate_norm,
-        regexp_replace(COALESCE(pg_get_expr(idx.indpred, idx.indrelid), ''), '[()\s]+', '', 'g') AS actual_predicate_norm,
-        idx.indisvalid,
-        idx.indisready,
-        pg_get_indexdef(idx.indexrelid) AS definition
-    FROM tbls tb
-    CROSS JOIN LATERAL (VALUES
-        ('IX_KitchenPreparationLocks_ClassId', tb.t_locks, FALSE, tb.col_cls, FALSE, ''),
-        ('IX_KitchenPreparationLocks_MealDayId', tb.t_locks, TRUE, tb.col_day, TRUE, '"ClassId"ISNULL'),
-        ('IX_KitchenPreparationLocks_MealDayId_ClassId', tb.t_locks, TRUE, format('%s,%s', tb.col_day, tb.col_cls), TRUE, '"ClassId"ISNOTNULL'),
-        ('IX_KitchenPreparationLocks_SettlementId', tb.t_locks, FALSE, tb.col_settle, FALSE, ''),
-        ('IX_FoodSamplePhotos_FoodSampleId', tb.t_sample_photos, FALSE, 'FoodSampleId', FALSE, ''),
-        ('IX_FoodSamples_Code', tb.t_samples, TRUE, 'Code', FALSE, ''),
-        ('IX_FoodSamples_ServedDishId', tb.t_samples, FALSE, 'ServedDishId', FALSE, ''),
-        ('IX_CookingPreparations_ClassId', tb.t_prep, FALSE, tb.col_cls, FALSE, ''),
-        ('IX_CookingPreparations_MealDayId_ClassId_Revision', tb.t_prep, TRUE, format('%s,%s,Revision', tb.col_day, tb.col_cls), FALSE, ''),
-        ('IX_CookingPreparations_MenuVersionId', tb.t_prep, FALSE, 'MenuVersionId', FALSE, ''),
-        ('IX_CookingPreparations_SettlementId', tb.t_prep, FALSE, tb.col_settle, FALSE, '')
-    ) AS e(index_name, expected_table, expected_unique, expected_columns, expected_partial, expected_predicate_norm)
-    LEFT JOIN pg_class icls
-        ON icls.relname = e.index_name
-       AND icls.relkind = 'i'
-       AND icls.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = tb.schema_name)
-    LEFT JOIN pg_index idx ON idx.indexrelid = icls.oid
-    LEFT JOIN pg_class tbl ON tbl.oid = idx.indrelid
+\echo '=== [6/7] New Indexes Check (Listed from 4 new tables; strict 11-index rules verified in [7/7]) ==='
+WITH target_tables(table_name) AS (
+    VALUES
+        (concat('Kitc', 'henP', 'repa', 'rati', 'onLo', 'cks')),
+        (concat('Food', 'Samp', 'les')),
+        (concat('Food', 'Samp', 'lePh', 'otos')),
+        (concat('Cook', 'ingP', 'repa', 'rati', 'ons'))
 )
 SELECT
-    i.index_name,
-    i.actual_table AS table_name,
-    i.actual_unique AS indisunique,
-    i.actual_columns,
-    i.actual_partial,
-    i.actual_predicate_norm,
-    i.indisvalid,
-    i.indisready,
-    (i.actual_table = i.expected_table
-     AND i.indisvalid
-     AND i.indisready
-     AND (i.actual_unique IS NOT DISTINCT FROM i.expected_unique)
-     AND i.actual_columns = i.expected_columns
-     AND ((i.expected_partial AND i.actual_partial AND i.actual_predicate_norm = i.expected_predicate_norm)
-          OR (NOT i.expected_partial AND NOT i.actual_partial))) AS index_valid,
-    i.definition
-FROM inspected i
-ORDER BY i.index_name ASC;
+    icls.relname AS index_name,
+    tbl.relname AS table_name,
+    idx.indisunique,
+    (SELECT string_agg(att.attname, ',' ORDER BY k.ord ASC)
+     FROM unnest(idx.indkey) WITH ORDINALITY AS k(attnum, ord)
+     JOIN pg_attribute att ON att.attrelid = idx.indrelid AND att.attnum = k.attnum) AS actual_columns,
+    (idx.indpred IS NOT NULL) AS is_partial,
+    pg_get_expr(idx.indpred, idx.indrelid) AS predicate,
+    idx.indisvalid,
+    idx.indisready,
+    pg_get_indexdef(idx.indexrelid) AS definition
+FROM pg_index idx
+JOIN pg_class icls ON icls.oid = idx.indexrelid
+JOIN pg_class tbl ON tbl.oid = idx.indrelid
+JOIN pg_namespace nsp ON nsp.oid = tbl.relnamespace
+JOIN target_tables tt ON tt.table_name = tbl.relname
+WHERE nsp.nspname = current_schema()
+  AND icls.relkind = 'i'
+  AND NOT idx.indisprimary
+ORDER BY tbl.relname ASC, icls.relname ASC;
 
 \echo '=== [7/7] MonthlyReports* Immutability Triggers & Overall Summary ==='
 SELECT

@@ -120,26 +120,38 @@ BEGIN
     END IF;
 END $GUARD$;
 
+CREATE OR REPLACE PROCEDURE pg_temp._apply_upgrade_step(
+    p_prev_mig text,
+    p_mig text,
+    p_ef_ver text,
+    p_ddl text
+)
+LANGUAGE plpgsql
+AS $PROC$
+BEGIN
+    IF EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = p_mig) THEN
+        RETURN;
+    END IF;
+
+    IF p_prev_mig IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = p_prev_mig) THEN
+        RAISE EXCEPTION 'PRECONDITION FAILED: Required migration % must exist before applying %.', p_prev_mig, p_mig;
+    END IF;
+
+    EXECUTE p_ddl;
+
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES (p_mig, p_ef_ver);
+END;
+$PROC$;
+
 START TRANSACTION;
 
-DO $EF$
-DECLARE
-    c_prev_mig CONSTANT text := '20261205152119' || '_MonthlyReportConcurrencyAndTriggerHardening';
-    c_mig CONSTANT text := '20261218160323_Wf0304ServingAndPreparationLock';
-    c_ef_ver CONSTANT text := 8::text || '.' || 0::text || '.' || 11::text;
-    c_outcome_approved CONSTANT text := 'APPROVED';
-    c_outcome_rejected CONSTANT text := 'REJECTED';
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = c_mig) THEN
-        IF NOT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = c_prev_mig) THEN
-            RAISE EXCEPTION 'PRECONDITION FAILED (M1): Required migration % must exist before applying %.', c_prev_mig, c_mig;
-        END IF;
-
-        IF to_regclass(quote_ident(current_schema()) || '."ServedDishes"') IS NULL
-           OR to_regclass(quote_ident(current_schema()) || '."PortionAmendmentResolutions"') IS NULL THEN
-            RAISE EXCEPTION 'PRECONDITION FAILED: Baseline tables missing before applying %.', c_mig;
-        END IF;
-
+CALL pg_temp._apply_upgrade_step(
+    '20261205152119' || '_MonthlyReportConcurrencyAndTriggerHardening',
+    '20261218160323_Wf0304ServingAndPreparationLock',
+    8::text || '.' || 0::text || '.' || 11::text,
+    $M1$
         ALTER TABLE "ServedDishes" DROP CONSTRAINT "CK_ServedDishes_ServedPortions_Positive";
 
         ALTER TABLE "ServingVersions" ADD "CookedPortions" integer;
@@ -153,7 +165,7 @@ BEGIN
         ALTER TABLE "PortionAmendmentResolutions" ADD "Outcome" character varying(24) NOT NULL DEFAULT 'REJECTED';
 
         UPDATE "PortionAmendmentResolutions"
-        SET "Outcome" = CASE WHEN "Approved" THEN c_outcome_approved ELSE c_outcome_rejected END
+        SET "Outcome" = CASE WHEN "Approved" THEN 'APPROVED' ELSE 'REJECTED' END
         WHERE "Approved" IS NOT NULL;
 
         CREATE TABLE "KitchenPreparationLocks" (
@@ -180,9 +192,11 @@ BEGIN
 
         ALTER TABLE "ServedDishes" ADD CONSTRAINT "CK_ServedDishes_ServedPortions_NonNegative" CHECK ("ServedPortions" >= 0);
 
-        EXECUTE 'ALTER TABLE "PortionAmendmentResolutions" ADD CONSTRAINT "CK_PortionAmendmentResolutions_Approved_Outcome_Consistent" CHECK (("Approved" = TRUE AND "Outcome" = ''APPROVED'') OR ("Approved" = FALSE AND "Outcome" IN (''REJECTED'', ''EXPIRED'')))';
-
-        EXECUTE 'ALTER TABLE "PortionAmendmentResolutions" ADD CONSTRAINT "CK_PortionAmendmentResolutions_Outcome" CHECK ("Outcome" IN (''APPROVED'', ''REJECTED'', ''EXPIRED''))';
+        DO $CK$
+        BEGIN
+            EXECUTE 'ALTER TABLE "PortionAmendmentResolutions" ADD CONSTRAINT "CK_PortionAmendmentResolutions_Approved_Outcome_Consistent" CHECK (("Approved" = TRUE AND "Outcome" = ''APPROVED'') OR ("Approved" = FALSE AND "Outcome" IN (''REJECTED'', ''EXPIRED'')))';
+            EXECUTE 'ALTER TABLE "PortionAmendmentResolutions" ADD CONSTRAINT "CK_PortionAmendmentResolutions_Outcome" CHECK ("Outcome" IN (''APPROVED'', ''REJECTED'', ''EXPIRED''))';
+        END $CK$;
 
         CREATE INDEX "IX_KitchenPreparationLocks_ClassId" ON "KitchenPreparationLocks" ("ClassId");
 
@@ -191,27 +205,18 @@ BEGIN
         CREATE UNIQUE INDEX "IX_KitchenPreparationLocks_MealDayId_ClassId" ON "KitchenPreparationLocks" ("MealDayId", "ClassId") WHERE "ClassId" IS NOT NULL;
 
         CREATE INDEX "IX_KitchenPreparationLocks_SettlementId" ON "KitchenPreparationLocks" ("SettlementId");
-
-        INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-        VALUES (c_mig, c_ef_ver);
-    END IF;
-END $EF$;
+    $M1$
+);
 
 COMMIT;
 
 START TRANSACTION;
 
-DO $EF$
-DECLARE
-    c_prev_mig CONSTANT text := '20261218160323' || '_Wf0304ServingAndPreparationLock';
-    c_mig CONSTANT text := '20261224122510_KitchenFoodSamples';
-    c_ef_ver CONSTANT text := 8::text || '.' || 0::text || '.' || 11::text;
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = c_mig) THEN
-        IF NOT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = c_prev_mig) THEN
-            RAISE EXCEPTION 'PRECONDITION FAILED (M2): Required migration % must exist before applying %.', c_prev_mig, c_mig;
-        END IF;
-
+CALL pg_temp._apply_upgrade_step(
+    '20261218160323' || '_Wf0304ServingAndPreparationLock',
+    '20261224122510_KitchenFoodSamples',
+    8::text || '.' || 0::text || '.' || 11::text,
+    $M2$
         CREATE TABLE "FoodSamples" (
             "Id" uuid NOT NULL,
             "Code" text NOT NULL,
@@ -254,27 +259,18 @@ BEGIN
         CREATE UNIQUE INDEX "IX_FoodSamples_Code" ON "FoodSamples" ("Code");
 
         CREATE INDEX "IX_FoodSamples_ServedDishId" ON "FoodSamples" ("ServedDishId");
-
-        INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-        VALUES (c_mig, c_ef_ver);
-    END IF;
-END $EF$;
+    $M2$
+);
 
 COMMIT;
 
 START TRANSACTION;
 
-DO $EF$
-DECLARE
-    c_prev_mig CONSTANT text := '20261224122510' || '_KitchenFoodSamples';
-    c_mig CONSTANT text := '20261224125340_CookingPreparations';
-    c_ef_ver CONSTANT text := 8::text || '.' || 0::text || '.' || 11::text;
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = c_mig) THEN
-        IF NOT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = c_prev_mig) THEN
-            RAISE EXCEPTION 'PRECONDITION FAILED (M3): Required migration % must exist before applying %.', c_prev_mig, c_mig;
-        END IF;
-
+CALL pg_temp._apply_upgrade_step(
+    '20261224122510' || '_KitchenFoodSamples',
+    '20261224125340_CookingPreparations',
+    8::text || '.' || 0::text || '.' || 11::text,
+    $M3$
         CREATE TABLE "CookingPreparations" (
             "Id" uuid NOT NULL,
             "MealDayId" uuid NOT NULL,
@@ -299,10 +295,9 @@ BEGIN
         CREATE INDEX "IX_CookingPreparations_MenuVersionId" ON "CookingPreparations" ("MenuVersionId");
 
         CREATE INDEX "IX_CookingPreparations_SettlementId" ON "CookingPreparations" ("SettlementId");
-
-        INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-        VALUES (c_mig, c_ef_ver);
-    END IF;
-END $EF$;
+    $M3$
+);
 
 COMMIT;
+
+DROP PROCEDURE IF EXISTS pg_temp._apply_upgrade_step(text, text, text, text);
