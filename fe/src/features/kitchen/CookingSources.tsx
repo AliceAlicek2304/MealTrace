@@ -4,7 +4,26 @@ import { QueryState } from '../../components/QueryState'
 import { apiErrorMessage } from '../../lib/api'
 import { schoolDateTime } from '../../lib/schoolTime'
 import { operationsApi } from './operationsApi'
-import { cookingPreparation, type KitchenDiff } from './kitchenApi'
+import { cookingPreparation, servingCounts, type KitchenDiff } from './kitchenApi'
+
+function ServingSummary({ mealDayId, room }: Readonly<{
+  mealDayId: string
+  room: KitchenDiff['classDiffs'][number]
+}>) {
+  const counts = useQuery({
+    queryKey: ['serving-counts', mealDayId, room.classId],
+    queryFn: ({ signal }) => servingCounts(mealDayId, room.classId, signal),
+    retry: false,
+  })
+  const serving = counts.data
+  return <QueryState loading={counts.isPending} loadingMessage="Đang tải số suất…"
+    error={counts.isError} errorMessage={apiErrorMessage(counts.error)} onRetry={() => void counts.refetch()}>
+    {serving && <article className="entry">
+      <strong>Chốt {room.appliedCount} · Nấu {serving.cookedPortions ?? '—'} · Thực phục vụ {serving.mealServedPortions ?? '—'} suất</strong>
+      {serving.varianceReason && <p>Lý do chênh lệch · {serving.varianceReason}</p>}
+    </article>}
+  </QueryState>
+}
 
 // The preparation endpoint only resolves the actual recipe. Match planned names
 // by the saved menu version, including when a newer menu has since been published.
@@ -23,7 +42,8 @@ export function CookingSources({ mealDayId, date, rooms }: Readonly<{
   rooms: KitchenDiff['classDiffs']
 }>) {
   const [selected, setSelected] = useState('')
-  const classId = rooms.some(room => room.classId === selected) ? selected : ''
+  const room = rooms.find(item => item.classId === selected)
+  const classId = room?.classId ?? ''
   const query = useQuery({
     queryKey: ['cooking-sources', mealDayId, classId],
     queryFn: () => cookingPreparation(mealDayId, classId),
@@ -37,15 +57,16 @@ export function CookingSources({ mealDayId, date, rooms }: Readonly<{
     queryFn: ({ signal }) => plannedNames(mealDayId, date, versionId, signal),
     retry: false,
   })
-  return <section className="entry">
+  return <section className="entry workflow-form">
     <label className="field">
       <span>Nguồn nguyên liệu khi chế biến</span>
       <select value={classId} onChange={event => setSelected(event.target.value)}>
-        <option value="">Chọn lớp để xem nguồn</option>
+        <option value="">Chọn lớp để xem suất và nguồn</option>
         {rooms.map(room => <option key={room.classId} value={room.classId}>{room.className}</option>)}
       </select>
     </label>
     {classId && <>
+      {room?.hasServing && <ServingSummary mealDayId={mealDayId} room={room} />}
       <button type="button" className="button secondary" disabled={query.isFetching}
         onClick={() => void query.refetch()}>Tải lại nguồn</button>
       <QueryState loadingMessage="Đang tải nguồn…" loading={query.isPending} error={query.isError}

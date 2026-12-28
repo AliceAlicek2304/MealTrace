@@ -156,6 +156,27 @@ it('admin can inspect current portions and history without acknowledgement contr
   expect(post).not.toHaveBeenCalled()
 })
 
+it.each([19, 0, 21])('shows the selected class variance for %i served portions, including zero', async served => {
+  const get = vi.spyOn(api, 'get').mockImplementation(async url => {
+    if (url.endsWith('/search')) return { data: { items: [day], total: 1 } }
+    if (url.endsWith('/diff')) return { data: { ...detail, isAcknowledged: true, isPreparationLocked: true,
+      classDiffs: [{ ...detail.classDiffs[0], hasServing: true, appliedCount: 20 }] } }
+    if (url.endsWith('/lookup')) return { data: { id: 'serving-1' } }
+    if (url.endsWith('/servings/serving-1')) return { data: { cookedPortions: 20, mealServedPortions: served, varianceReason: 'Thay đổi sĩ số' } }
+    if (url.endsWith('/preparation')) return { status: 404 }
+    return { data: [] }
+  })
+  mount(false)
+  fireEvent.click(await screen.findByText('Xem đối chiếu'))
+  const select = await screen.findByLabelText('Nguồn nguyên liệu khi chế biến')
+  expect(get.mock.calls.some(([url]) => url.endsWith('/lookup'))).toBe(false)
+  fireEvent.change(select, { target: { value: 'class-1' } })
+  expect(await screen.findByText(`Chốt 20 · Nấu 20 · Thực phục vụ ${served} suất`)).toBeTruthy()
+  expect(screen.getByText('Lý do chênh lệch · Thay đổi sĩ số')).toBeTruthy()
+  fireEvent.change(select, { target: { value: '' } })
+  expect(screen.queryByText(/Thực phục vụ/)).toBeNull()
+})
+
 it('loads the chosen class on demand and shows the actual supplier, lot and gap', async () => {
   const get = vi.spyOn(api, 'get').mockImplementation(async url => {
     if (url.endsWith('/search')) return { data: { items: [day], total: 1 } }

@@ -53,3 +53,16 @@ export async function cookingPreparation(mealDayId: string, classId: string) {
   })
   return response.status === 404 ? null : response.data
 }
+
+type ServingCounts = {
+  cookedPortions: number | null
+  mealServedPortions: number | null
+  varianceReason: string | null
+}
+
+export async function servingCounts(mealDayId: string, classId: string, signal: AbortSignal) {
+  const { data } = await api.get<{ id: string }>('/kitchen/servings/lookup', {
+    params: { mealDayId, classId }, signal,
+  })
+  return (await api.get<ServingCounts>(`/kitchen/servings/${data.id}`, { signal })).data
+}
