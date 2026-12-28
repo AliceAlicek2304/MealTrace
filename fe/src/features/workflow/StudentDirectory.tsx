@@ -34,9 +34,9 @@ function editorProfile(editor: Editor) {
   return { label: 'Họ tên trẻ', maxLength: 150, help: `Mã cố định: ${editor.student.studentCode}` }
 }
 
-export function StudentDirectory({ onLink, view, onCreate, onImport, onImportHistory, onViewStudents, initialClassId, isAdmin = true }: Readonly<{
+export function StudentDirectory({ onLink, view, onCreate, onImport, onImportHistory, onViewStudents, initialClassId, isAdmin = true, createDisabled = false, createMessage, onRetryCreateSetup }: Readonly<{
   onLink: (student: { id: string; fullName: string }) => void; view: 'classes' | 'students'; onCreate: () => void; onImport?: () => void; onImportHistory?: () => void;
-  onViewStudents: (classId: string) => void; initialClassId: string; isAdmin?: boolean
+  onViewStudents: (classId: string) => void; initialClassId: string; isAdmin?: boolean; createDisabled?: boolean; createMessage?: string; onRetryCreateSetup?: () => void
 }>) {
   const cache = useQueryClient()
   const [classSearch, setClassSearch] = useState('')
@@ -86,7 +86,7 @@ export function StudentDirectory({ onLink, view, onCreate, onImport, onImportHis
   }
   const profile = editor && editorProfile(editor)
   return <>
-    {view === 'classes' && <section className="panel workflow-lists"><div className="panel-head"><h2>Danh sách lớp</h2><button type="button" className="button primary" onClick={onCreate}>Tạo lớp</button></div>
+    {view === 'classes' && <section className="panel workflow-lists"><div className="panel-head"><h2>Danh sách lớp</h2><div className="class-create-controls"><button type="button" className="button primary" disabled={createDisabled} onClick={onCreate}>Tạo lớp</button>{createMessage && <span className="form-help" role="status">{createMessage}</span>}{createMessage && onRetryCreateSetup && <button type="button" className="button secondary" onClick={onRetryCreateSetup}>Tải lại năm học</button>}</div></div>
       <FilterPanel activeCount={[classSearchTerm].filter(Boolean).length}><div className="list-toolbar"><label className="field">Tìm lớp<input placeholder="Tên lớp hoặc niên khóa" value={classSearch} onChange={e => { setClassSearch(e.target.value); setClassPage(1) }} /></label></div></FilterPanel>
       <SearchFeedback waiting={classSearchWaiting} fetching={classes.isFetching} />
       <QueryState loading={classes.isPending} error={classes.isError} loadingMessage="Đang tải…" errorMessage={apiErrorMessage(classes.error)} onRetry={() => void classes.refetch()}>

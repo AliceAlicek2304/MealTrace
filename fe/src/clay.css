@@ -43,6 +43,8 @@ h1 { color: #28374e; }
 .stats > div, .panel { background: #fffefa; border: 2px solid #f1e8dc; border-radius: 20px; box-shadow: 0 6px 0 #eae1d4, 0 15px 22px #74604b0c; }
 .panel h2 { color: #354058; }
 .panel-head { border-color: #f1e9df; color: #9673cb; flex-wrap: wrap; }
+.class-create-controls { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.class-create-controls .form-help { max-width: 320px; }
 .button { max-width: 100%; white-space: nowrap; flex-shrink: 0; text-align: center; border-radius: 12px; font-weight: 900; transition: transform .16s ease, box-shadow .16s ease; }
 .button:hover { transform: translateY(-2px); }
 .button.primary { color: white; background: #ad4231; border-color: #a33b2b; box-shadow: 0 4px 0 #853427; }

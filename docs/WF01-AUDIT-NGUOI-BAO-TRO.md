@@ -29,9 +29,39 @@
 
 ## Web trong thay đổi hiện tại
 
-- Khi tạo lớp, ưu tiên niên khóa đang diễn ra hoặc niên khóa sắp tới gần nhất đã có ngày.
+- Khi tạo lớp, mặc định niên khóa đang diễn ra; nếu chưa có thì chọn niên khóa sắp tới gần nhất có ngày cấu hình. Nếu có mốc năm học chồng lấn, chọn mốc đang diễn ra có ngày bắt đầu mới nhất.
+- Không cho mở thao tác tạo lớp khi năm học đang tải, lỗi hoặc chưa có niên khóa còn hiệu lực/sắp tới; có trạng thái và nút tải lại. Danh sách chọn trong form chỉ gồm niên khóa đã cấu hình và chưa kết thúc.
 - Làm rõ SĐT trong Excel chỉ để đối chiếu và chưa được lưu.
-- Đối chiếu PR #40 với main cho thấy giao diện thông báo đăng ký, sidebar và lịch đã có trong source hiện tại. Chưa xác nhận bằng trình duyệt thật. Các thay đổi UI chung cần tách nhánh riêng nếu phát hiện lỗi còn tái hiện được.
+- Đối chiếu các khu vực PR #40 với source hiện tại: `DateInput`/calendar, thông báo đăng ký, sidebar cố định và điều hướng đều đã có trong source. Các màn có `QueryState` loading/error/retry, trạng thái rỗng và validation phía form; bảng dùng `ResponsiveTable` và CSS breakpoint cho màn nhỏ. Chưa thấy lỗi cần thêm vào trong phạm vi này qua review code. Chưa xác nhận bằng trình duyệt thật; không coi đây là kiểm thử responsive thực tế.
+
+## Rà soát năm học, lớp và trẻ
+
+- Năm học: form cấu hình chặn niên khóa trước năm hiện tại và chặn ngày bắt đầu/kết thúc trong quá khứ; ngày kết thúc không thể trước ngày bắt đầu. Năm học mặc định cho tạo lớp dùng ngày Việt Nam (Asia/Ho_Chi_Minh), chọn năm đang diễn ra hoặc năm tới gần nhất đã cấu hình. Cần cấu hình mốc năm thực tế của trường; code không thể tự suy ra lịch riêng.
+- Lọc lớp: danh sách lớp có tìm theo tên hoặc chuỗi niên khóa, phân trang. API hiện nhận `search`, chưa có filter `schoolYear` riêng.
+- Lọc trẻ: danh sách lấy lớp hiện tại theo ngày hôm nay, có lọc lớp, trạng thái hôm nay, tên/mã và trạng thái liên kết phụ huynh. Không có lựa chọn niên khóa/lịch sử trong API tìm trẻ; lịch sử ghi danh có API riêng theo từng trẻ. Chọn lớp hiện tại không thay thế được tra cứu toàn bộ trẻ từng học trong một niên khóa.
+- Chuyển lớp/ngừng học/ghi danh lại: lưu lịch sử có ngày hiệu lực và lý do; đổi lớp đóng khoảng cũ và mở khoảng mới. Backend áp dụng ngày sớm nhất theo mốc 07:30, chặn ngày sai/chồng lấn, dùng revision chống ghi đè đồng thời. UI ghi rõ quy tắc và yêu cầu lý do.
+- Ảnh hưởng lịch sử: test `EnrollmentTests.FutureTransferWithdrawalAndReEnrollmentRespectDatesAndKeepGuardians` chứng minh roster suất ăn hiện tại vẫn thuộc lớp cũ trước ngày hiệu lực, suất ăn tương lai đi theo lớp mới và lịch sử ghi danh được giữ. Chưa có bằng chứng demo live chứng minh từng bản ghi điểm danh/báo cáo tháng sau chuyển lớp; cần kiểm tra ở API thật trước khi kết luận.
+- Tạo trẻ thủ công: có thể tạo và ghi danh khi chưa có SĐT/phụ huynh; mã trẻ trùng bị từ chối. API dùng ngày bắt đầu hợp lệ theo quy tắc năm học/thời điểm; FE mặc định hôm nay.
+- Import Excel: chọn niên khóa trước, lớp thuộc niên khóa đó sau; ngày bắt đầu mặc định ngày bắt đầu niên khóa hoặc hôm nay nếu năm đã bắt đầu. Preview cho thấy lỗi/trùng; nhập chỉ chạy khi toàn bộ dòng hợp lệ. Trùng họ tên trong file hoặc cùng lớp bị cảnh báo chặn, nhưng có thể chặn nhầm hai trẻ khác nhau cùng tên và cần trường xem xét thủ công. SĐT phụ huynh trong file chỉ preview, không được lưu.
+
+### Gap cần chốt với Bảo / backend owner
+
+1. Muốn lọc lớp theo năm học một cách rõ ràng, cần thêm filter `schoolYear` hoặc API tương đương; hiện Web phải tìm bằng chuỗi tên/niên khóa.
+2. Muốn lọc danh sách trẻ theo niên khóa quá khứ, cần contract tra cứu lịch sử enrollment theo niên khóa, phân trang và quyền tương ứng. API hiện chỉ trả vị trí lớp hiện tại theo ngày hôm nay; FE không nên tự ghép nhiều trang/lớp để giả lập kết quả lịch sử.
+3. Muốn lưu người liên hệ chưa có tài khoản hoặc SĐT từ Excel, cần contract danh bạ người bảo trợ và import được duyệt. Không tự sửa schema/API trong nhánh này.
+
+## Trạng thái các ca demo và kiểm thử
+
+| Ca cần demo | Bằng chứng source/test | Trạng thái bàn giao |
+|---|---|---|
+| Tạo trẻ chưa có tài khoản phụ huynh | UI tạo trẻ không yêu cầu SĐT; test ClassesPage hiện có | Có thể demo local; chưa chạy API thật |
+| Phụ huynh gửi yêu cầu và nhà trường duyệt | `ParentLinkTests.VerifiedSignupCanRequestClassLinkAndUseSameSessionAfterSchoolApproval` | Có test tự động; chưa demo API thật |
+| Từ chối yêu cầu / thu hồi liên kết | test các quyết định và lifecycle trong `ParentLinkTests` | Có test tự động; chưa demo API thật |
+| Phụ huynh không xem được trẻ khác | test quyền sở hữu/yêu cầu trong `ParentLinkTests` và `ScopedStudentSearchTests` | Có test tự động; chưa demo API thật |
+| Import có/không có SĐT phụ huynh | `StudentImportTests`; FE nêu rõ SĐT không lưu | Có test import; chưa quay demo API thật |
+| Chuyển lớp, năm học và lịch sử suất ăn | `EnrollmentTests.FutureTransferWithdrawalAndReEnrollmentRespectDatesAndKeepGuardians`; test UI mặc định năm học được thêm ở nhánh này | Có test tự động; chưa demo API thật. Điểm danh/báo cáo sau chuyển lớp cần xác minh thêm |
+
+Không đánh dấu các ca là PASS live cho tới khi chạy với tài khoản test và API nhóm, không thay đổi dữ liệu DB dùng chung.
 
 ## Kịch bản demo 3–5 phút
 

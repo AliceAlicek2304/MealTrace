@@ -44,6 +44,7 @@ export function ClassesPage({ isAdmin = true }: Readonly<{ isAdmin?: boolean }>)
   const [gender, setGender] = useState('')
   const [studentCode, setStudentCode] = useState('')
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())
+  const defaultSchoolYear = preferredSchoolYear(years.data ?? [], today)
   const [startDate, setStartDate] = useState(today)
   const [selectedStudentName, setSelectedStudentName] = useState('')
   const [classId, setClassId] = useState('')
@@ -75,7 +76,12 @@ export function ClassesPage({ isAdmin = true }: Readonly<{ isAdmin?: boolean }>)
     onError: error => toast.error(apiErrorMessage(error), { toasterId: 'edit-modal' }) })
 
   function openCreate() {
-    if (isAdmin && tab === 'classes') setSchoolYear(preferredSchoolYear(years.data ?? [], today))
+    if (isAdmin && tab === 'classes') {
+      if (years.isPending) return
+      if (years.isError) { void years.refetch(); return }
+      if (!defaultSchoolYear) { setTab('years'); toast.error('Cần cấu hình ngày bắt đầu và kết thúc cho niên khóa trước khi tạo lớp.'); return }
+      setSchoolYear(defaultSchoolYear)
+    }
     setCreating(isAdmin && tab === 'classes' ? 'class' : 'student')
     setName(''); setStudentName(''); setStudentCode(''); setBirth(''); setGender(''); setStartDate(today)
   }
@@ -96,10 +102,13 @@ export function ClassesPage({ isAdmin = true }: Readonly<{ isAdmin?: boolean }>)
     </div>}
     {importing && isAdmin && <Modal title="Nhập trẻ từ Excel" busy={importBusy} onClose={() => setImporting(false)}><StudentImportForm initialClassId={classId} onDone={() => setImporting(false)} onBusy={setImportBusy} /></Modal>}
     {importHistory && isAdmin && <Modal wide title="Lịch sử nhập trẻ" onClose={() => setImportHistory(false)}><StudentImportHistory /></Modal>}
-    {isAdmin && tab === 'years' ? <AcademicYears /> : <StudentDirectory onImportHistory={() => setImportHistory(true)} onImport={() => setImporting(true)} isAdmin={isAdmin} view={isAdmin ? tab as 'classes' | 'students' : 'students'} onCreate={openCreate} onViewStudents={id => { setClassId(id); setTab('students') }} initialClassId={classId} onLink={openParent} />}
+    {isAdmin && tab === 'years' ? <AcademicYears /> : <StudentDirectory onImportHistory={() => setImportHistory(true)} onImport={() => setImporting(true)} isAdmin={isAdmin} view={isAdmin ? tab as 'classes' | 'students' : 'students'} onCreate={openCreate} onViewStudents={id => { setClassId(id); setTab('students') }} initialClassId={classId} onLink={openParent}
+      createDisabled={isAdmin && tab === 'classes' && (years.isPending || years.isError || !defaultSchoolYear)}
+      createMessage={isAdmin && tab === 'classes' ? (years.isPending ? 'Đang tải danh sách năm học…' : years.isError ? 'Không tải được danh sách năm học.' : !defaultSchoolYear ? 'Chưa có niên khóa còn hiệu lực hoặc sắp tới được cấu hình.' : undefined) : undefined}
+      onRetryCreateSetup={years.isError ? () => { void years.refetch() } : undefined} />}
     {creating === 'class' && <Modal title="Tạo lớp" busy={addClass.isPending} onClose={() => setCreating(null)}><form className="workflow-form" onSubmit={submitClass}>
         <label className="field">Tên lớp<input required maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>
-        <SchoolYearPicker value={schoolYear} onChange={setSchoolYear} />
+        <SchoolYearPicker configuredOnly excludeEnded value={schoolYear} onChange={setSchoolYear} />
         <button type="submit" className="button primary" disabled={addClass.isPending}>Lưu lớp</button>
       </form></Modal>}
     {creating === 'student' && <Modal title="Thêm trẻ" busy={addStudent.isPending} onClose={() => setCreating(null)}><form className="workflow-form" onSubmit={submitStudent}>

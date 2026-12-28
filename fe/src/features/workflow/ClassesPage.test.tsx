@@ -13,6 +13,36 @@ beforeEach(() => {
 afterEach(() => { cleanup(); cache.clear(); vi.restoreAllMocks() })
 
 describe('Teacher registration and notifications', () => {
+  it('preselects the active school year and blocks class creation while years are unavailable', async () => {
+    const currentYear = Number(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date()).slice(0, 4))
+    const currentYearCode = `${currentYear}-${currentYear + 1}`
+    let resolveYears: ((value: { data: { code: string; startDate: string | null; endDate: string | null }[] }) => void) | undefined
+    const get = vi.spyOn(api, 'get').mockImplementation(url => {
+      if (url === '/admin/academic-years') return new Promise(resolve => { resolveYears = resolve })
+      if (url === '/notifications/settings') return Promise.resolve({ data: { enabled: false } })
+      if (url === '/admin/classes') return Promise.resolve({ data: { items: [], total: 0 } })
+      return Promise.resolve({ data: { items: [], total: 0 } })
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
+    cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={cache}><ClassesPage /></QueryClientProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Lớp' }))
+    const createButton = screen.getByRole('button', { name: 'Tạo lớp' })
+    expect((createButton as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText('Đang tải danh sách năm học…')).toBeTruthy()
+    await waitFor(() => expect(resolveYears).toBeDefined())
+    resolveYears!({ data: [
+      { code: currentYearCode, startDate: `${currentYear}-01-01`, endDate: `${currentYear + 1}-12-31` },
+    ] })
+    await waitFor(() => expect((createButton as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(createButton)
+    expect((await screen.findByLabelText('Niên khóa') as HTMLSelectElement).value).toBe(currentYearCode)
+    fireEvent.change(screen.getByLabelText('Tên lớp'), { target: { value: 'Lớp A' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu lớp' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/classes', { name: 'Lớp A', schoolYear: currentYearCode }))
+    expect(get).toHaveBeenCalledWith('/admin/academic-years')
+  })
+
   it('saves a child without parent contact and allows linking later', async () => {
     vi.spyOn(api, 'get').mockImplementation(async url => ({ data: url === '/notifications/settings'
       ? { enabled: true, channel: 'WhatsApp', templateOnly: false }
