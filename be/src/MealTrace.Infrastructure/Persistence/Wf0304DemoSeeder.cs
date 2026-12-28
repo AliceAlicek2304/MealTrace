@@ -1,7 +1,10 @@
 using System.Buffers.Binary;
+using System.Globalization;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using MealTrace.Application.Abstractions;
 using MealTrace.Application.Abstractions.Kitchen;
 using MealTrace.Application.Abstractions.Repositories;
@@ -179,16 +182,88 @@ public static class Wf0304DemoSeeder
         }
     }
 
-    public static Task SeedAsync(IServiceProvider services, CancellationToken ct = default) =>
-        SeedInternalAsync(services, requireDemoOrLocalDatabase: true, applyMigrations: true, emitSummary: true, ct);
+    internal sealed record DemoPhotoSlotStatus(
+        string SlotKey,
+        string Source,
+        string? FilePath,
+        string ContentType,
+        string ServedSha256,
+        bool IsFallback1x1);
 
-    internal static Task SeedForIntegrationTestAsync(
+    internal sealed record DemoPhotosSeedReport(
+        string? ConfiguredDirectory,
+        bool DirectoryExists,
+        bool PresentationReady,
+        bool UsedExistingFallbackInDb,
+        IReadOnlyList<DemoPhotoSlotStatus> Slots,
+        IReadOnlyList<string> MissingSlots);
+
+    internal sealed record DemoSeedResult(
+        string SchoolYear,
+        DateOnly Today,
+        Guid Mam1Id,
+        Guid Choi1Id,
+        Guid La1Id,
+        Guid TodayBreakfastId,
+        Guid TodayLunchId,
+        Guid TodaySnackId,
+        IReadOnlyList<string> SampleCodes,
+        Guid La1ApprovedReportId,
+        Guid La1RecomputedArtifactId,
+        Guid Choi1IncompleteDraftId,
+        DemoPhotosSeedReport Photos);
+
+    private sealed record DemoPhotoSlotSpec(
+        string SlotKey,
+        string EntityLabel,
+        string Subdirectory,
+        byte FallbackR,
+        byte FallbackG,
+        byte FallbackB);
+
+    private sealed record ResolvedDemoPhotoInput(
+        DemoPhotoSlotSpec Spec,
+        SanitizedPhotoMedia Media,
+        bool FromConfiguredFile,
+        string? ResolvedFilePath);
+
+    private static readonly DemoPhotoSlotSpec[] PhotoSlotSpecs =
+    [
+        new("sample-active", "FoodSamplePhoto DEMO0001 (active, Lá 1)", "food-samples", 0x22, 0x8B, 0x22),
+        new("sample-disposed", "FoodSamplePhoto DEMO0002 (disposed, Mầm 1)", "food-samples", 0xDC, 0x50, 0x20),
+        new("serving-tray", "ServingPhoto APPROVED (khay mẫu Lá 1)", "serving-photos", 0x1E, 0x64, 0xC8),
+    ];
+
+    private static readonly Lazy<HashSet<string>> FallbackServedHashes = new(() =>
+    {
+        var hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var spec in PhotoSlotSpecs)
+        {
+            var sanitized = PhotoMediaSanitizer.SanitizeAndValidate(
+                BuildMinimalValidPng(spec.FallbackR, spec.FallbackG, spec.FallbackB),
+                "image/png");
+            hashes.Add(sanitized.ServedSha256);
+        }
+        return hashes;
+    });
+
+    public static async Task SeedAsync(IServiceProvider services, CancellationToken ct = default) =>
+        _ = await SeedInternalAsync(services, requireDemoOrLocalDatabase: true, applyMigrations: true, emitSummary: true, ct);
+
+    internal static async Task SeedForIntegrationTestAsync(
         IServiceProvider services,
         bool applyMigrations = false,
         CancellationToken ct = default) =>
-        SeedInternalAsync(services, requireDemoOrLocalDatabase: false, applyMigrations: applyMigrations, emitSummary: false, ct);
+        _ = await SeedInternalAsync(services, requireDemoOrLocalDatabase: false, applyMigrations: applyMigrations, emitSummary: false, ct);
 
-    private static async Task SeedInternalAsync(
+    internal static Task<DemoSeedResult> SeedForIntegrationTestWithResultAsync(
+        IServiceProvider services,
+        bool applyMigrations = false,
+        bool emitSummary = false,
+        CancellationToken ct = default) =>
+        SeedInternalAsync(services, requireDemoOrLocalDatabase: false, applyMigrations: applyMigrations, emitSummary: emitSummary, ct);
+
+    private static async Task<DemoSeedResult> SeedInternalAsync(
         IServiceProvider services,
         bool requireDemoOrLocalDatabase,
         bool applyMigrations,
@@ -225,6 +300,10 @@ public static class Wf0304DemoSeeder
         var yesterday = today.AddDays(-1);
         var monthStart = today.AddDays(-30);
         var choiDraftStart = today.AddDays(-7);
+        var demoPhotosDir = configuration["Seed:DemoPhotosDir"]?.Trim();
+
+        await EnsureSameDayOrFreshDemoAsync(db, today, ct);
+        var resolvedPhotoBundle = ResolveDemoPhotoInputs(demoPhotosDir);
 
         var accounts = await EnsureAccountsAsync(db, users, roles, demoPassword, today, ct);
         var admin = accounts["admin.wf0304@demo.mealtrace.local"];
@@ -254,9 +333,9 @@ public static class Wf0304DemoSeeder
         var masterData = await EnsureKitchenMasterDataV1Async(db, yearStartUtc, today, admin.Id, kitchen.Id, ct);
         await db.SaveChangesAsync(ct);
 
-        await EnsureHistoricalMonthAsync(
+        var photoReport = await EnsureHistoricalMonthAsync(
             db, mealDecisions, nutrition, photoStorage, masterData, mam1, choi1, la1, students,
-            monthStart, yesterday, today, admin, kitchen, ct);
+            monthStart, yesterday, today, admin, kitchen, demoPhotosDir, resolvedPhotoBundle, ct);
         await db.SaveChangesAsync(ct);
 
         db.ChangeTracker.Clear();
@@ -284,33 +363,71 @@ public static class Wf0304DemoSeeder
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
 
+        string[] sampleCodes =
+        [
+            $"MT-{yesterday:yyMMdd}-DEMO0001",
+            $"MT-{yesterday:yyMMdd}-DEMO0002"
+        ];
+
+        var result = new DemoSeedResult(
+            DemoSchoolYear,
+            today,
+            mam1.Id,
+            choi1.Id,
+            la1.Id,
+            todayAndFutureDays.TodayBreakfast.Id,
+            todayAndFutureDays.TodayLunch.Id,
+            todayAndFutureDays.TodaySnack.Id,
+            sampleCodes,
+            reportResult.La1ApprovedReportId,
+            reportResult.La1RecomputedArtifactId,
+            reportResult.Choi1IncompleteDraftId,
+            photoReport);
+
         if (emitSummary)
         {
+            EmitDemoPhotoNoticeIfNotReady(photoReport);
+
             var summary = new
             {
-                schoolYear = DemoSchoolYear,
-                today = today.ToString("yyyy-MM-dd"),
-                classes = new { mam1Id = mam1.Id, choi1Id = choi1.Id, la1Id = la1.Id },
+                schoolYear = result.SchoolYear,
+                today = result.Today.ToString("yyyy-MM-dd"),
+                classes = new { mam1Id = result.Mam1Id, choi1Id = result.Choi1Id, la1Id = result.La1Id },
                 todayMealDays = new
                 {
-                    breakfastId = todayAndFutureDays.TodayBreakfast.Id,
-                    lunchId = todayAndFutureDays.TodayLunch.Id,
-                    snackId = todayAndFutureDays.TodaySnack.Id
+                    breakfastId = result.TodayBreakfastId,
+                    lunchId = result.TodayLunchId,
+                    snackId = result.TodaySnackId
                 },
-                sampleCodes = new[]
-                {
-                    $"MT-{yesterday:yyMMdd}-DEMO0001",
-                    $"MT-{yesterday:yyMMdd}-DEMO0002"
-                },
+                sampleCodes = result.SampleCodes,
                 reports = new
                 {
-                    la1ApprovedReportId = reportResult.La1ApprovedReportId,
-                    la1RecomputedArtifactId = reportResult.La1RecomputedArtifactId,
-                    choi1IncompleteDraftId = reportResult.Choi1IncompleteDraftId
+                    la1ApprovedReportId = result.La1ApprovedReportId,
+                    la1RecomputedArtifactId = result.La1RecomputedArtifactId,
+                    choi1IncompleteDraftId = result.Choi1IncompleteDraftId
+                },
+                photos = new
+                {
+                    presentationReady = photoReport.PresentationReady,
+                    directory = photoReport.ConfiguredDirectory,
+                    directoryExists = photoReport.DirectoryExists,
+                    usedExistingFallbackInDb = photoReport.UsedExistingFallbackInDb,
+                    missingSlots = photoReport.MissingSlots,
+                    slots = photoReport.Slots.Select(s => new
+                    {
+                        slot = s.SlotKey,
+                        source = s.Source,
+                        contentType = s.ContentType,
+                        servedSha256 = s.ServedSha256,
+                        isFallback1x1 = s.IsFallback1x1,
+                        filePath = s.FilePath
+                    })
                 }
             };
             Console.WriteLine($"WF0304_DEMO_SUMMARY={JsonSerializer.Serialize(summary, MenuSnapshotJsonOptions)}");
         }
+
+        return result;
     }
 
     private static DateTimeOffset VnAt(DateOnly date, int hour, int minute) =>
@@ -1032,7 +1149,7 @@ public static class Wf0304DemoSeeder
         return version;
     }
 
-    private static async Task EnsureHistoricalMonthAsync(
+    private static async Task<DemoPhotosSeedReport> EnsureHistoricalMonthAsync(
         MealTraceDbContext db,
         MealDecisionService mealDecisions,
         INutritionService nutrition,
@@ -1047,6 +1164,8 @@ public static class Wf0304DemoSeeder
         DateOnly today,
         ApplicationUser admin,
         ApplicationUser kitchen,
+        string? demoPhotosDir,
+        (bool DirectoryExists, Dictionary<string, ResolvedDemoPhotoInput> Inputs) resolvedPhotoBundle,
         CancellationToken ct)
     {
         // Historical absences strictly scoped to yesterday / today-2 so Today portions stay exact.
@@ -1184,8 +1303,8 @@ public static class Wf0304DemoSeeder
         }
 
         // Seed Active & Disposed FoodSamples + Approved ServingPhoto on Yesterday Lunch
-        await EnsureYesterdaySamplesAndPhotoAsync(
-            db, photoStorage, yesterday, la1.Id, mam1.Id, admin, kitchen, ct);
+        return await EnsureYesterdaySamplesAndPhotoAsync(
+            db, photoStorage, yesterday, la1.Id, mam1.Id, admin, kitchen, demoPhotosDir, resolvedPhotoBundle, ct);
     }
 
     private static List<PreparedDishInput> BuildHistoricalDishes(
@@ -1379,7 +1498,7 @@ public static class Wf0304DemoSeeder
         ];
     }
 
-    private static async Task EnsureYesterdaySamplesAndPhotoAsync(
+    private static async Task<DemoPhotosSeedReport> EnsureYesterdaySamplesAndPhotoAsync(
         MealTraceDbContext db,
         IPhotoStorage photoStorage,
         DateOnly yesterday,
@@ -1387,6 +1506,8 @@ public static class Wf0304DemoSeeder
         Guid mam1Id,
         ApplicationUser admin,
         ApplicationUser kitchen,
+        string? demoPhotosDir,
+        (bool DirectoryExists, Dictionary<string, ResolvedDemoPhotoInput> Inputs) resolvedPhotoBundle,
         CancellationToken ct)
     {
         var yestLunch = await db.MealDays.AsNoTracking()
@@ -1408,11 +1529,21 @@ public static class Wf0304DemoSeeder
         var mam1Ver = mam1Serving.Versions.OrderByDescending(v => v.Version).First();
         var mam1Dish1 = mam1Ver.Dishes.OrderBy(d => d.Id).First();
 
-        var media = PhotoMediaSanitizer.SanitizeAndValidate(BuildMinimalValidPng(), "image/png");
+        var (dirExists, resolvedInputs) = resolvedPhotoBundle;
+        var activeInput = resolvedInputs["sample-active"];
+        var disposedInput = resolvedInputs["sample-disposed"];
+        var trayInput = resolvedInputs["serving-tray"];
+
+        var slotStatuses = new List<DemoPhotoSlotStatus>(3);
+        var usedExistingFallback = false;
 
         var activeCode = $"MT-{yesterday:yyMMdd}-DEMO0001";
-        if (!await db.FoodSamples.AsNoTracking().AnyAsync(s => s.Code == activeCode, ct))
+        var existingActive = await db.FoodSamples.AsNoTracking()
+            .Include(s => s.Photos)
+            .FirstOrDefaultAsync(s => s.Code == activeCode, ct);
+        if (existingActive is null)
         {
+            var media = activeInput.Media;
             var sampleId = Guid.NewGuid();
             var photoId = Guid.NewGuid();
             var objectKey = $"{sampleId:N}/{photoId:N}.{media.Extension}";
@@ -1448,11 +1579,37 @@ public static class Wf0304DemoSeeder
                 ObjectKey = objectKey
             });
             db.FoodSamples.Add(sample);
+            slotStatuses.Add(new DemoPhotoSlotStatus(
+                activeInput.Spec.SlotKey,
+                activeInput.FromConfiguredFile ? "file" : "fallback-1x1",
+                activeInput.ResolvedFilePath,
+                media.ContentType,
+                media.ServedSha256,
+                !activeInput.FromConfiguredFile));
+        }
+        else
+        {
+            var photo = existingActive.Photos.OrderByDescending(p => p.ReceivedAt).FirstOrDefault();
+            var servedHash = photo?.ServedHash ?? string.Empty;
+            var isFallback = string.IsNullOrEmpty(servedHash) || FallbackServedHashes.Value.Contains(servedHash);
+            if (isFallback)
+                usedExistingFallback = true;
+            slotStatuses.Add(new DemoPhotoSlotStatus(
+                activeInput.Spec.SlotKey,
+                isFallback ? "existing-fallback-1x1" : "existing-file",
+                isFallback ? activeInput.ResolvedFilePath : activeInput.ResolvedFilePath ?? photo?.ObjectKey,
+                photo?.ContentType ?? "image/png",
+                servedHash,
+                isFallback));
         }
 
         var disposedCode = $"MT-{yesterday:yyMMdd}-DEMO0002";
-        if (!await db.FoodSamples.AsNoTracking().AnyAsync(s => s.Code == disposedCode, ct))
+        var existingDisposed = await db.FoodSamples.AsNoTracking()
+            .Include(s => s.Photos)
+            .FirstOrDefaultAsync(s => s.Code == disposedCode, ct);
+        if (existingDisposed is null)
         {
+            var media = disposedInput.Media;
             var sampleId = Guid.NewGuid();
             var photoId = Guid.NewGuid();
             var objectKey = $"{sampleId:N}/{photoId:N}.{media.Extension}";
@@ -1492,10 +1649,36 @@ public static class Wf0304DemoSeeder
                 ObjectKey = objectKey
             });
             db.FoodSamples.Add(sample);
+            slotStatuses.Add(new DemoPhotoSlotStatus(
+                disposedInput.Spec.SlotKey,
+                disposedInput.FromConfiguredFile ? "file" : "fallback-1x1",
+                disposedInput.ResolvedFilePath,
+                media.ContentType,
+                media.ServedSha256,
+                !disposedInput.FromConfiguredFile));
+        }
+        else
+        {
+            var photo = existingDisposed.Photos.OrderByDescending(p => p.ReceivedAt).FirstOrDefault();
+            var servedHash = photo?.ServedHash ?? string.Empty;
+            var isFallback = string.IsNullOrEmpty(servedHash) || FallbackServedHashes.Value.Contains(servedHash);
+            if (isFallback)
+                usedExistingFallback = true;
+            slotStatuses.Add(new DemoPhotoSlotStatus(
+                disposedInput.Spec.SlotKey,
+                isFallback ? "existing-fallback-1x1" : "existing-file",
+                isFallback ? disposedInput.ResolvedFilePath : disposedInput.ResolvedFilePath ?? photo?.ObjectKey,
+                photo?.ContentType ?? "image/png",
+                servedHash,
+                isFallback));
         }
 
-        if (!await db.ServingPhotos.AsNoTracking().AnyAsync(p => p.ServingId == la1Serving.Id, ct))
+        var existingServingPhoto = await db.ServingPhotos.AsNoTracking()
+            .OrderByDescending(p => p.ReceivedAt)
+            .FirstOrDefaultAsync(p => p.ServingId == la1Serving.Id, ct);
+        if (existingServingPhoto is null)
         {
+            var media = trayInput.Media;
             var photoId = Guid.NewGuid();
             var objectKey = $"{la1Serving.Id:N}/{photoId:N}.{media.Extension}";
             await photoStorage.WriteAtomicVerifiedAsync(objectKey, media.ServedBytes, media.ServedSha256, ct);
@@ -1538,7 +1721,44 @@ public static class Wf0304DemoSeeder
                 ReviewedAt = reviewTime
             });
             db.ServingPhotos.Add(servingPhoto);
+            slotStatuses.Add(new DemoPhotoSlotStatus(
+                trayInput.Spec.SlotKey,
+                trayInput.FromConfiguredFile ? "file" : "fallback-1x1",
+                trayInput.ResolvedFilePath,
+                media.ContentType,
+                media.ServedSha256,
+                !trayInput.FromConfiguredFile));
         }
+        else
+        {
+            var servedHash = existingServingPhoto.ServedSha256;
+            var isFallback = string.IsNullOrEmpty(servedHash) || FallbackServedHashes.Value.Contains(servedHash);
+            if (isFallback)
+                usedExistingFallback = true;
+            slotStatuses.Add(new DemoPhotoSlotStatus(
+                trayInput.Spec.SlotKey,
+                isFallback ? "existing-fallback-1x1" : "existing-file",
+                isFallback ? trayInput.ResolvedFilePath : trayInput.ResolvedFilePath ?? existingServingPhoto.ObjectKey,
+                existingServingPhoto.ContentType,
+                servedHash,
+                isFallback));
+        }
+
+        var missingSlots = slotStatuses
+            .Where(s => s.IsFallback1x1)
+            .Select(s => s.SlotKey)
+            .ToArray();
+
+        var hasConfiguredDir = !string.IsNullOrWhiteSpace(demoPhotosDir);
+        var presentationReady = missingSlots.Length == 0 && (!hasConfiguredDir || dirExists);
+
+        return new DemoPhotosSeedReport(
+            demoPhotosDir,
+            dirExists,
+            presentationReady,
+            usedExistingFallback,
+            slotStatuses,
+            missingSlots);
     }
 
     private sealed record SeededReportsSummary(
@@ -2830,12 +3050,222 @@ public static class Wf0304DemoSeeder
         }
     }
 
-    private static byte[] BuildMinimalValidPng()
+    private static async Task EnsureSameDayOrFreshDemoAsync(
+        MealTraceDbContext db,
+        DateOnly today,
+        CancellationToken ct)
+    {
+        var anchorDates = new List<DateOnly>();
+
+        var demoYearExists = await db.AcademicYears.AsNoTracking()
+            .AnyAsync(y => y.Code == DemoSchoolYear, ct);
+
+        if (demoYearExists)
+        {
+            var minBreakfastDate = await db.MealDays.AsNoTracking()
+                .Where(d => d.SchoolYear == DemoSchoolYear && d.MealType == "Breakfast")
+                .OrderBy(d => d.Date)
+                .Select(d => (DateOnly?)d.Date)
+                .FirstOrDefaultAsync(ct);
+            if (minBreakfastDate.HasValue)
+                anchorDates.Add(minBreakfastDate.Value.AddDays(1));
+        }
+
+        var prevScopeThrough = await db.MonthlyReportInspectorScopes.AsNoTracking()
+            .Join(
+                db.Users.AsNoTracking().Where(u => u.Email == InspectorEmail),
+                s => s.UserId,
+                u => u.Id,
+                (s, _) => (DateOnly?)s.ThroughDate)
+            .OrderByDescending(d => d)
+            .FirstOrDefaultAsync(ct);
+        if (prevScopeThrough.HasValue)
+            anchorDates.Add(prevScopeThrough.Value.AddDays(1));
+
+        var sampleCodes = await db.FoodSamples.AsNoTracking()
+            .Where(s => s.Code.StartsWith("MT-") && s.Code.EndsWith("-DEMO0001"))
+            .Select(s => s.Code)
+            .ToListAsync(ct);
+
+        foreach (var code in sampleCodes)
+        {
+            var match = Regex.Match(code, @"^MT-(\d{6})-DEMO0001$");
+            if (match.Success &&
+                DateOnly.TryParseExact(
+                    match.Groups[1].Value,
+                    "yyMMdd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var sampleYesterday))
+            {
+                anchorDates.Add(sampleYesterday.AddDays(1));
+            }
+        }
+
+        var mismatched = anchorDates.FirstOrDefault(d => d != today);
+        if (mismatched != default)
+        {
+            throw new InvalidOperationException(
+                $"Cơ sở dữ liệu demo hiện đang gắn với ngày anchor {mismatched:yyyy-MM-dd} (UTC+7), " +
+                $"khác với ngày hiện tại {today:yyyy-MM-dd}. Không thể seed nối sang ngày mới khi chưa reset " +
+                "vì sẽ phát sinh báo cáo MonthlyReport chồng lấn, nhân đôi mã mẫu lưu DEMO và làm sai trạng thái sạch " +
+                "của các phiên hôm nay. Vui lòng chạy lại với -Reset (.\\be\\scripts\\wf0304-demo\\run-demo-seed.ps1 -Reset).");
+        }
+    }
+
+    private static (bool DirectoryExists, Dictionary<string, ResolvedDemoPhotoInput> Inputs) ResolveDemoPhotoInputs(
+        string? demoPhotosDir)
+    {
+        var hasDir = !string.IsNullOrWhiteSpace(demoPhotosDir);
+        var dirExists = hasDir && Directory.Exists(demoPhotosDir);
+
+        var result = new Dictionary<string, ResolvedDemoPhotoInput>(StringComparer.Ordinal);
+        var seenOriginalHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var seenServedHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var spec in PhotoSlotSpecs)
+        {
+            var candidatePath = dirExists ? FindUniqueSlotPhotoPath(demoPhotosDir!, spec) : null;
+            if (candidatePath is not null)
+            {
+                var fileBytes = File.ReadAllBytes(candidatePath);
+                var contentType = GetPhotoContentType(candidatePath);
+                SanitizedPhotoMedia media;
+                try
+                {
+                    media = PhotoMediaSanitizer.SanitizeAndValidate(fileBytes, contentType);
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException(
+                        $"Ảnh demo cho slot '{spec.SlotKey}' tại '{candidatePath}' không hợp lệ: {ex.Message}",
+                        ex);
+                }
+
+                if (seenOriginalHashes.TryGetValue(media.OriginalSha256, out var duplicateOriginalSlot))
+                {
+                    throw new InvalidOperationException(
+                        $"Ảnh demo cho slot '{spec.SlotKey}' bị trùng nội dung với slot '{duplicateOriginalSlot}' " +
+                        $"(Original SHA-256 = {media.OriginalSha256}). Mỗi vai trò ảnh bắt buộc là ảnh riêng biệt.");
+                }
+
+                if (seenServedHashes.TryGetValue(media.ServedSha256, out var duplicateServedSlot))
+                {
+                    throw new InvalidOperationException(
+                        $"Ảnh demo cho slot '{spec.SlotKey}' sau khi làm sạch EXIF bị trùng nội dung với slot '{duplicateServedSlot}' " +
+                        $"(Served SHA-256 = {media.ServedSha256}). Mỗi vai trò ảnh bắt buộc là ảnh riêng biệt.");
+                }
+
+                seenOriginalHashes[media.OriginalSha256] = spec.SlotKey;
+                seenServedHashes[media.ServedSha256] = spec.SlotKey;
+
+                result[spec.SlotKey] = new ResolvedDemoPhotoInput(spec, media, FromConfiguredFile: true, candidatePath);
+            }
+            else
+            {
+                var fallbackBytes = BuildMinimalValidPng(spec.FallbackR, spec.FallbackG, spec.FallbackB);
+                var fallbackMedia = PhotoMediaSanitizer.SanitizeAndValidate(fallbackBytes, "image/png");
+                result[spec.SlotKey] = new ResolvedDemoPhotoInput(spec, fallbackMedia, FromConfiguredFile: false, null);
+            }
+        }
+
+        return (dirExists, result);
+    }
+
+    private static string? FindUniqueSlotPhotoPath(string demoPhotosDir, DemoPhotoSlotSpec spec)
+    {
+        var searchDirectories = new[]
+        {
+            Path.Combine(demoPhotosDir, spec.Subdirectory),
+            demoPhotosDir
+        };
+
+        var matches = new List<string>();
+        foreach (var dir in searchDirectories)
+        {
+            if (!Directory.Exists(dir))
+                continue;
+
+            foreach (var file in Directory.GetFiles(dir))
+            {
+                var ext = Path.GetExtension(file);
+                if (!IsSupportedPhotoExtension(ext))
+                    continue;
+
+                var stem = Path.GetFileNameWithoutExtension(file);
+                if (string.Equals(stem, spec.SlotKey, StringComparison.OrdinalIgnoreCase))
+                    matches.Add(Path.GetFullPath(file));
+            }
+        }
+
+        var distinctMatches = matches.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (distinctMatches.Count > 1)
+        {
+            throw new InvalidOperationException(
+                $"Phát hiện {distinctMatches.Count} file cho cùng slot '{spec.SlotKey}' trong '{demoPhotosDir}': " +
+                $"{string.Join(", ", distinctMatches)}. Vui lòng chỉ giữ 1 file (.png/.jpg/.jpeg) cho mỗi slot.");
+        }
+
+        return distinctMatches.Count == 1 ? distinctMatches[0] : null;
+    }
+
+    private static bool IsSupportedPhotoExtension(string? ext) =>
+        string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase);
+
+    private static string GetPhotoContentType(string filePath)
+    {
+        var ext = Path.GetExtension(filePath);
+        return string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
+    }
+
+    private static void EmitDemoPhotoNoticeIfNotReady(DemoPhotosSeedReport photoReport)
+    {
+        if (photoReport.PresentationReady)
+            return;
+
+        Console.WriteLine("[CANH BAO ANH DEMO] Ảnh minh chứng hiện CHƯA đạt chuẩn trình diễn hội đồng (đang dùng/giữ placeholder PNG 1x1 tối giản).");
+        if (string.IsNullOrWhiteSpace(photoReport.ConfiguredDirectory))
+        {
+            Console.WriteLine("[CANH BAO ANH DEMO] Chưa cấu hình Seed:DemoPhotosDir (hoặc -DemoPhotosDir).");
+        }
+        else if (!photoReport.DirectoryExists)
+        {
+            Console.WriteLine($"[CANH BAO ANH DEMO] Thư mục Seed:DemoPhotosDir không tồn tại: {photoReport.ConfiguredDirectory}");
+        }
+
+        if (photoReport.MissingSlots.Count > 0)
+        {
+            Console.WriteLine($"[CANH BAO ANH DEMO] Các slot đang dùng fallback 1x1: {string.Join(", ", photoReport.MissingSlots)}");
+        }
+
+        if (photoReport.UsedExistingFallbackInDb)
+        {
+            Console.WriteLine("[CANH BAO ANH DEMO] DB hiện đang giữ ảnh fallback 1x1 từ lần seed trước. Để nạp ảnh thật thay thế, hãy chạy lại với -Reset -DemoPhotosDir <thư-mục-ảnh>.");
+        }
+
+        Console.WriteLine("[CANH BAO ANH DEMO] Ảnh fallback 1x1 chỉ dùng để vượt qua kiểm tra kỹ thuật MIME/SHA-256 khi thiếu file, KHÔNG dùng trình diễn.");
+        Console.WriteLine("[CANH BAO ANH DEMO] Đặt 3 ảnh thật khác nhau (.png/.jpg/.jpeg) theo tên: food-samples/sample-active.*, food-samples/sample-disposed.*, serving-photos/serving-tray.*");
+    }
+
+    private static byte[] BuildMinimalValidPng(byte red, byte green, byte blue)
     {
         using var ms = new MemoryStream();
         ms.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
         WritePngChunk(ms, "IHDR"u8, [0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00]);
-        WritePngChunk(ms, "IDAT"u8, [0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01]);
+
+        byte[] compressedIdat;
+        using (var idatStream = new MemoryStream())
+        {
+            using (var zlib = new ZLibStream(idatStream, CompressionLevel.Optimal, leaveOpen: true))
+            {
+                zlib.Write([0x00, red, green, blue]);
+            }
+            compressedIdat = idatStream.ToArray();
+        }
+
+        WritePngChunk(ms, "IDAT"u8, compressedIdat);
         WritePngChunk(ms, "IEND"u8, []);
         return ms.ToArray();
 

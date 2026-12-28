@@ -1,7 +1,10 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using MealTrace.Application.Dtos.Kitchen;
 using MealTrace.Application.Features.Kitchen;
@@ -833,5 +836,351 @@ public sealed class Wf0304DemoSeederTests
         var hm203Lunch = lunchDecisions.GetProperty("items").EnumerateArray()
             .Single(x => x.GetProperty("studentCode").GetString() == "HM-203");
         Assert.Equal(expectedTomorrowLunchWillEatAfterCancel, hm203Lunch.GetProperty("willEat").GetBoolean());
+    }
+
+    [PostgresFact]
+    public async Task Seed_LoadsConfiguredRealPhotosPerSlot_PreservesExifStrippedSha256_AndServesViaApi()
+    {
+        var tempPhotosDir = Path.Combine(Path.GetTempPath(), $"mealtrace-demo-photos-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(tempPhotosDir, "food-samples"));
+        Directory.CreateDirectory(Path.Combine(tempPhotosDir, "serving-photos"));
+
+        try
+        {
+            var activePngBytes = BuildMultiPixelPng(4, 4, 0x33, 0xAA, 0x55);
+            var disposedJpegBytes = PhotoEvidenceTests.BuildTestJpeg(includeApp1Exif: true, includeCom: true);
+            var trayPngBytes = BuildMultiPixelPng(6, 6, 0x20, 0x60, 0xD0);
+
+            await File.WriteAllBytesAsync(Path.Combine(tempPhotosDir, "food-samples", "sample-active.png"), activePngBytes);
+            await File.WriteAllBytesAsync(Path.Combine(tempPhotosDir, "food-samples", "sample-disposed.jpg"), disposedJpegBytes);
+            await File.WriteAllBytesAsync(Path.Combine(tempPhotosDir, "serving-photos", "serving-tray.png"), trayPngBytes);
+
+            using var factory = new AuthTestFactory(postgres: true);
+            var demoPassword = $"Aa1!{Guid.NewGuid():N}";
+            var config = factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+            config["Seed:DemoPassword"] = demoPassword;
+            config["Seed:DemoPhotosDir"] = tempPhotosDir;
+
+            using var client = factory.CreateClient();
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+                await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
+            }
+
+            var result = await Wf0304DemoSeeder.SeedForIntegrationTestWithResultAsync(factory.Services);
+            Assert.True(result.Photos.DirectoryExists);
+            Assert.True(result.Photos.PresentationReady);
+            Assert.False(result.Photos.UsedExistingFallbackInDb);
+            Assert.Empty(result.Photos.MissingSlots);
+            Assert.Equal(3, result.Photos.Slots.Count);
+            Assert.All(result.Photos.Slots, slot =>
+            {
+                Assert.Equal("file", slot.Source);
+                Assert.False(slot.IsFallback1x1);
+            });
+
+            var activeSlot = result.Photos.Slots.Single(s => s.SlotKey == "sample-active");
+            var disposedSlot = result.Photos.Slots.Single(s => s.SlotKey == "sample-disposed");
+            var traySlot = result.Photos.Slots.Single(s => s.SlotKey == "serving-tray");
+            Assert.Equal(3, new[] { activeSlot.ServedSha256, disposedSlot.ServedSha256, traySlot.ServedSha256 }.Distinct().Count());
+            Assert.Equal("image/png", activeSlot.ContentType);
+            Assert.Equal("image/jpeg", disposedSlot.ContentType);
+            Assert.Equal("image/png", traySlot.ContentType);
+
+            Guid activeSampleId;
+            Guid activePhotoId;
+            Guid disposedSampleId;
+            Guid disposedPhotoId;
+            Guid sc201Id;
+            Guid trayServingPhotoId;
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+                var activeSample = await db.FoodSamples.AsNoTracking().Include(s => s.Photos)
+                    .SingleAsync(s => s.Code == result.SampleCodes[0]);
+                activeSampleId = activeSample.Id;
+                var activePhoto = Assert.Single(activeSample.Photos);
+                activePhotoId = activePhoto.Id;
+                Assert.Equal(activeSlot.ServedSha256, activePhoto.ServedHash);
+                Assert.Equal("image/png", activePhoto.ContentType);
+
+                var disposedSample = await db.FoodSamples.AsNoTracking().Include(s => s.Photos)
+                    .SingleAsync(s => s.Code == result.SampleCodes[1]);
+                disposedSampleId = disposedSample.Id;
+                var disposedPhoto = Assert.Single(disposedSample.Photos);
+                disposedPhotoId = disposedPhoto.Id;
+                Assert.Equal(disposedSlot.ServedSha256, disposedPhoto.ServedHash);
+                Assert.Equal("image/jpeg", disposedPhoto.ContentType);
+                Assert.NotEqual(disposedPhoto.OriginalHash, disposedPhoto.ServedHash);
+
+                sc201Id = (await db.Students.AsNoTracking().SingleAsync(s => s.StudentCode == "SC-201")).Id;
+                var trayPhoto = await db.ServingPhotos.AsNoTracking()
+                    .OrderByDescending(p => p.ReceivedAt)
+                    .FirstAsync(p => p.ServedSha256 == traySlot.ServedSha256);
+                trayServingPhotoId = trayPhoto.Id;
+                Assert.Equal("APPROVED", trayPhoto.ReviewState);
+                Assert.True(trayPhoto.OriginalSizeBytes > activePngBytes.Length); // 6x6 > 4x4 non-1x1 real image
+            }
+
+            await Authorize(client, "bep.wf0304@demo.mealtrace.local", demoPassword);
+            var activeRes = await client.GetAsync($"/api/kitchen/food-samples/{activeSampleId}/photos/{activePhotoId}/content");
+            Assert.Equal(HttpStatusCode.OK, activeRes.StatusCode);
+            Assert.Equal("image/png", activeRes.Content.Headers.ContentType?.MediaType);
+            var activeServed = await activeRes.Content.ReadAsByteArrayAsync();
+            Assert.Equal(activeSlot.ServedSha256, Convert.ToHexString(SHA256.HashData(activeServed)).ToLowerInvariant());
+
+            var disposedRes = await client.GetAsync($"/api/kitchen/food-samples/{disposedSampleId}/photos/{disposedPhotoId}/content");
+            Assert.Equal(HttpStatusCode.OK, disposedRes.StatusCode);
+            Assert.Equal("image/jpeg", disposedRes.Content.Headers.ContentType?.MediaType);
+            var disposedServed = await disposedRes.Content.ReadAsByteArrayAsync();
+            Assert.Equal(disposedSlot.ServedSha256, Convert.ToHexString(SHA256.HashData(disposedServed)).ToLowerInvariant());
+            Assert.True(disposedServed.AsSpan().IndexOf(Encoding.ASCII.GetBytes("GPS_LAT")) < 0);
+
+            await Authorize(client, "ph.khang@demo.mealtrace.local", demoPassword);
+            var parentListRes = await client.GetFromJsonAsync<JsonElement>($"/api/parent/students/{sc201Id}/photos");
+            Assert.Contains(
+                parentListRes.GetProperty("items").EnumerateArray(),
+                item => item.GetProperty("id").GetGuid() == trayServingPhotoId);
+
+            var trayRes = await client.GetAsync($"/api/parent/students/{sc201Id}/photos/{trayServingPhotoId}/content");
+            Assert.Equal(HttpStatusCode.OK, trayRes.StatusCode);
+            Assert.Equal("image/png", trayRes.Content.Headers.ContentType?.MediaType);
+            var trayServed = await trayRes.Content.ReadAsByteArrayAsync();
+            Assert.Equal(traySlot.ServedSha256, Convert.ToHexString(SHA256.HashData(trayServed)).ToLowerInvariant());
+        }
+        finally
+        {
+            if (Directory.Exists(tempPhotosDir))
+                Directory.Delete(tempPhotosDir, recursive: true);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Seed_PartialOrMissingDemoPhotosDir_UsesDistinctSlotFallbacks_AndFlagsNotPresentationReady()
+    {
+        var tempPhotosDir = Path.Combine(Path.GetTempPath(), $"mealtrace-partial-photos-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempPhotosDir);
+
+        try
+        {
+            await File.WriteAllBytesAsync(
+                Path.Combine(tempPhotosDir, "sample-active.png"),
+                BuildMultiPixelPng(3, 3, 0x44, 0x99, 0x22));
+
+            using var factory = new AuthTestFactory(postgres: true);
+            var demoPassword = $"Aa1!{Guid.NewGuid():N}";
+            var config = factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+            config["Seed:DemoPassword"] = demoPassword;
+            config["Seed:DemoPhotosDir"] = tempPhotosDir;
+
+            using var client = factory.CreateClient();
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+                await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
+            }
+
+            var run1 = await Wf0304DemoSeeder.SeedForIntegrationTestWithResultAsync(factory.Services);
+            Assert.True(run1.Photos.DirectoryExists);
+            Assert.False(run1.Photos.PresentationReady);
+            Assert.Equal(["sample-disposed", "serving-tray"], run1.Photos.MissingSlots.OrderBy(x => x).ToArray());
+
+            var activeSlot = run1.Photos.Slots.Single(s => s.SlotKey == "sample-active");
+            var disposedSlot = run1.Photos.Slots.Single(s => s.SlotKey == "sample-disposed");
+            var traySlot = run1.Photos.Slots.Single(s => s.SlotKey == "serving-tray");
+            Assert.Equal("file", activeSlot.Source);
+            Assert.False(activeSlot.IsFallback1x1);
+            Assert.Equal("fallback-1x1", disposedSlot.Source);
+            Assert.Equal("fallback-1x1", traySlot.Source);
+            Assert.Equal(3, new[] { activeSlot.ServedSha256, disposedSlot.ServedSha256, traySlot.ServedSha256 }.Distinct().Count());
+
+            // Same-day repeat run without changing DB must keep reporting not presentation-ready due to persisted 1x1 fallback
+            config["Seed:DemoPhotosDir"] = Path.Combine(tempPhotosDir, "does-not-exist");
+            var run2 = await Wf0304DemoSeeder.SeedForIntegrationTestWithResultAsync(factory.Services);
+            Assert.False(run2.Photos.DirectoryExists);
+            Assert.False(run2.Photos.PresentationReady);
+            Assert.True(run2.Photos.UsedExistingFallbackInDb);
+            Assert.Equal(["sample-disposed", "serving-tray"], run2.Photos.MissingSlots.OrderBy(x => x).ToArray());
+        }
+        finally
+        {
+            if (Directory.Exists(tempPhotosDir))
+                Directory.Delete(tempPhotosDir, recursive: true);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Seed_RejectsDuplicateOrCorruptConfiguredDemoPhotos()
+    {
+        var tempPhotosDir = Path.Combine(Path.GetTempPath(), $"mealtrace-invalid-photos-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempPhotosDir);
+
+        try
+        {
+            var duplicatePng = BuildMultiPixelPng(2, 2, 0x10, 0x20, 0x30);
+            await File.WriteAllBytesAsync(Path.Combine(tempPhotosDir, "sample-active.png"), duplicatePng);
+            await File.WriteAllBytesAsync(Path.Combine(tempPhotosDir, "serving-tray.png"), duplicatePng);
+
+            using var factory = new AuthTestFactory(postgres: true);
+            var config = factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+            config["Seed:DemoPassword"] = $"Aa1!{Guid.NewGuid():N}";
+            config["Seed:DemoPhotosDir"] = tempPhotosDir;
+
+            using var client = factory.CreateClient();
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+                await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
+            }
+
+            var dupEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Wf0304DemoSeeder.SeedForIntegrationTestWithResultAsync(factory.Services));
+            Assert.Contains("trùng nội dung", dupEx.Message, StringComparison.OrdinalIgnoreCase);
+
+            // Replace duplicate with corrupt JPEG payload
+            File.Delete(Path.Combine(tempPhotosDir, "serving-tray.png"));
+            await File.WriteAllBytesAsync(Path.Combine(tempPhotosDir, "sample-disposed.jpg"), [0x01, 0x02, 0x03, 0x04]);
+
+            var corruptEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Wf0304DemoSeeder.SeedForIntegrationTestWithResultAsync(factory.Services));
+            Assert.Contains("sample-disposed", corruptEx.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(tempPhotosDir))
+                Directory.Delete(tempPhotosDir, recursive: true);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Seed_CrossDayReseed_RequiresReset_WhileSameDayIsIdempotent()
+    {
+        var dayD = SchoolTime.Today(DateTimeOffset.UtcNow);
+        var dayDPlus1 = dayD.AddDays(1);
+        var clock = new MutableClock(VnAt(dayD, 10, 0));
+
+        using (var factory = new AuthTestFactory(postgres: true, clock: clock))
+        {
+            factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["Seed:DemoPassword"] =
+                $"Aa1!{Guid.NewGuid():N}";
+            using var client = factory.CreateClient();
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+                await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
+            }
+
+            // Day D initial + same-day repeat -> succeeds
+            await Wf0304DemoSeeder.SeedForIntegrationTestAsync(factory.Services);
+            clock.Current = VnAt(dayD, 14, 0);
+            await Wf0304DemoSeeder.SeedForIntegrationTestAsync(factory.Services);
+
+            // Advance to Day D+1 without reset -> must block cleanly
+            clock.Current = VnAt(dayDPlus1, 10, 0);
+            var crossDayEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Wf0304DemoSeeder.SeedForIntegrationTestAsync(factory.Services));
+            Assert.Contains("-Reset", crossDayEx.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(dayD.ToString("yyyy-MM-dd"), crossDayEx.Message);
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+                Assert.Equal(2, await db.MonthlyReports.AsNoTracking().CountAsync());
+                Assert.Equal(2, await db.FoodSamples.AsNoTracking().CountAsync());
+            }
+        }
+
+        // Clean DB at Day D+1 passes without error
+        using var resetFactory = new AuthTestFactory(postgres: true, clock: new FixedClock(VnAt(dayDPlus1, 10, 0)));
+        resetFactory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["Seed:DemoPassword"] =
+            $"Aa1!{Guid.NewGuid():N}";
+        using var resetClient = resetFactory.CreateClient();
+        using (var scope = resetFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
+        }
+
+        var nextDayResult = await Wf0304DemoSeeder.SeedForIntegrationTestWithResultAsync(resetFactory.Services);
+        Assert.Equal(dayDPlus1, nextDayResult.Today);
+        Assert.Contains($"MT-{dayD:yyMMdd}-DEMO0001", nextDayResult.SampleCodes);
+    }
+
+    private sealed class MutableClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Current { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Current;
+    }
+
+    private static byte[] BuildMultiPixelPng(int width, int height, byte red, byte green, byte blue)
+    {
+        using var ms = new MemoryStream();
+        ms.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(0, 4), width);
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4, 4), height);
+        ihdr[8] = 8; // bit depth
+        ihdr[9] = 2; // RGB
+        WriteChunk(ms, "IHDR"u8, ihdr);
+
+        var rowSize = 1 + (width * 3);
+        var rawScanlines = new byte[height * rowSize];
+        for (var y = 0; y < height; y++)
+        {
+            var rowOffset = y * rowSize;
+            rawScanlines[rowOffset] = 0x00;
+            for (var x = 0; x < width; x++)
+            {
+                var px = rowOffset + 1 + (x * 3);
+                rawScanlines[px] = (byte)(red ^ x);
+                rawScanlines[px + 1] = (byte)(green ^ y);
+                rawScanlines[px + 2] = blue;
+            }
+        }
+
+        byte[] compressedIdat;
+        using (var idatStream = new MemoryStream())
+        {
+            using (var zlib = new ZLibStream(idatStream, CompressionLevel.Optimal, leaveOpen: true))
+            {
+                zlib.Write(rawScanlines);
+            }
+            compressedIdat = idatStream.ToArray();
+        }
+
+        WriteChunk(ms, "IDAT"u8, compressedIdat);
+        WriteChunk(ms, "IEND"u8, []);
+        return ms.ToArray();
+
+        static void WriteChunk(MemoryStream stream, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
+        {
+            Span<byte> len = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32BigEndian(len, (uint)data.Length);
+            stream.Write(len);
+
+            var body = new byte[4 + data.Length];
+            type.CopyTo(body);
+            data.CopyTo(body.AsSpan(4));
+            stream.Write(body);
+
+            Span<byte> crcBytes = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32BigEndian(crcBytes, Crc32(body));
+            stream.Write(crcBytes);
+        }
+
+        static uint Crc32(ReadOnlySpan<byte> data)
+        {
+            var crc = 0xFFFFFFFFu;
+            foreach (var b in data)
+            {
+                crc ^= b;
+                for (var i = 0; i < 8; i++)
+                    crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+            }
+            return crc ^ 0xFFFFFFFFu;
+        }
     }
 }

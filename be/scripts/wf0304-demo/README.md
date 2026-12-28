@@ -35,6 +35,28 @@ $secret.Dispose()
 ```
 *(Nếu `psql` không nằm trong `PATH` hoặc thư mục cài đặt chuẩn, truyền thêm `-PostgresBin "<duong-dan-thu-muc-bin-postgres>"`.)*
 
+### Cách 3: Nạp ảnh minh chứng thật từ thư mục local (`-DemoPhotosDir` / `Seed:DemoPhotosDir`)
+
+Seeder hỗ trợ cấu hình thư mục ảnh thật qua `Seed:DemoPhotosDir` (env `Seed__DemoPhotosDir` hoặc tham số `-DemoPhotosDir` của `run-demo-seed.ps1`) với **3 slot ảnh riêng biệt** (định dạng `.png`, `.jpg` hoặc `.jpeg`, được kiểm định qua `PhotoMediaSanitizer`):
+
+| Slot | Đường dẫn tìm kiếm trong `DemoPhotosDir` | Gắn vào bản ghi |
+|---|---|---|
+| `sample-active` | `food-samples/sample-active.{png\|jpg\|jpeg}` hoặc `sample-active.*` | `FoodSamplePhoto` của mẫu lưu active `MT-{yyMMdd}-DEMO0001` (`Lá 1`) |
+| `sample-disposed` | `food-samples/sample-disposed.{png\|jpg\|jpeg}` hoặc `sample-disposed.*` | `FoodSamplePhoto` của mẫu lưu đã hủy `MT-{yyMMdd}-DEMO0002` (`Mầm 1`) |
+| `serving-tray` | `serving-photos/serving-tray.{png\|jpg\|jpeg}` hoặc `serving-tray.*` | `ServingPhoto` trạng thái `APPROVED` của khay mẫu chia suất (`Lá 1` hôm qua) |
+
+```powershell
+.\be\scripts\wf0304-demo\run-demo-seed.ps1 -Reset -DemoPhotosDir "D:\MealTraceDemoPhotos"
+```
+
+- **Chống trùng/thế vai trò ảnh:** Nếu các file ảnh cấp cho 2 slot khác nhau có cùng SHA-256 (trước hoặc sau khi gỡ EXIF), hoặc ảnh hỏng định dạng, seeder sẽ từ chối ngay với thông báo lỗi rõ ràng. Tuyệt đối không lấy ảnh khay thức ăn thế cho hộp lưu mẫu hoặc ngược lại.
+- **Cơ chế fallback 1×1 khi thiếu ảnh:** Nếu không truyền `DemoPhotosDir` hoặc thiếu slot nào, slot thiếu sẽ dùng ảnh PNG `1×1` tối giản theo màu riêng để API hoạt động và vượt qua kiểm tra kỹ thuật MIME/SHA-256. Tuy nhiên CLI và `WF0304_DEMO_SUMMARY` (`photos.presentationReady = false`) sẽ **in cảnh báo `[CANH BAO ANH DEMO]`** nhắc rằng ảnh `1×1` **không dùng trình diễn hội đồng**, kể cả khi chạy lại mà DB vẫn đang giữ ảnh fallback `1×1` từ lần seed trước (cần chạy `-Reset -DemoPhotosDir <thư-mục>` để nạp ảnh thật thay thế).
+
+### Quy tắc chạy lại theo ngày (`Same-Day Idempotent` vs `Cross-Day -Reset`)
+
+- **Chạy lại trong CÙNG ngày UTC+7 (`Day D → Day D`):** An toàn và **idempotent 100%** — seeder giữ nguyên dữ liệu đã tạo, không nhân bản dòng, không ghi đè mật khẩu hay dữ liệu đang chạy.
+- **Chạy lại khi ĐÃ SANG NGÀY MỚI UTC+7 (`Day D → Day D+1`):** Nếu DB hiện tại đang gắn với dữ liệu demo của một ngày anchor `today` trước đó, seeder sẽ **chặn ngay trước khi ghi DB** và yêu cầu chạy kèm **`-Reset`**. Lý do: seed nối sang ngày mới mà không reset sẽ làm phát sinh `MonthlyReport` chồng lấn (không còn diff `v1 -> v2`), nhân đôi các mã mẫu lưu `MT-{yyMMdd}-DEMO0001/0002`, và làm mất trạng thái sạch của các phiên ăn hôm nay.
+
 > [!WARNING]
 > **Lưu ý khi dùng `-Reset`:**
 > - Cờ `-Reset` thực hiện **`DROP DATABASE IF EXISTS`** (ngắt mọi kết nối hiện tại) rồi tạo mới hoàn toàn CSDL mục tiêu — **mọi dữ liệu cũ trong DB đó sẽ bị xóa sạch**.

@@ -15,6 +15,7 @@ param(
     [string]$Username = 'postgres',
     [string]$Password = '',
     [string]$DemoPassword = $env:Seed__DemoPassword,
+    [string]$DemoPhotosDir = $env:Seed__DemoPhotosDir,
     [string]$PostgresBin = '',
     [switch]$Reset,
     [string]$ConfirmResetDatabase = ''
@@ -79,7 +80,7 @@ if ($Reset -and ($normalizedDatabase -cne $DefaultDemoDatabase)) {
     }
 }
 
-function Write-DemoTimeWindowNotice {
+function Show-DemoTimeWindowNotice {
     $vnNow = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(7))
     $vnText = $vnNow.ToString('yyyy-MM-dd HH:mm:ss')
     if ($vnNow.Hour -lt 8) {
@@ -93,64 +94,83 @@ function Write-DemoTimeWindowNotice {
     }
 }
 
-function Resolve-PsqlPath {
-    param([string]$ExplicitBin)
+function Find-PsqlInBinDirectory {
+    param([string]$BinDirectory)
 
-    $candidates = New-Object System.Collections.Generic.List[string]
-    if (-not [string]::IsNullOrWhiteSpace($ExplicitBin)) {
-        $candidates.Add((Join-Path $ExplicitBin 'psql.exe'))
-        $candidates.Add((Join-Path $ExplicitBin 'psql'))
-    }
-    elseif (-not [string]::IsNullOrWhiteSpace($env:PG_BIN)) {
-        $candidates.Add((Join-Path $env:PG_BIN 'psql.exe'))
-        $candidates.Add((Join-Path $env:PG_BIN 'psql'))
+    if ([string]::IsNullOrWhiteSpace($BinDirectory)) {
+        return $null
     }
 
-    foreach ($candidate in $candidates) {
+    foreach ($exeName in @('psql.exe', 'psql')) {
+        $candidate = Join-Path $BinDirectory $exeName
         if (Test-Path -LiteralPath $candidate) {
             return (Resolve-Path -LiteralPath $candidate).Path
         }
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($ExplicitBin)) {
-        throw "Khong tim thay psql trong PostgresBin '$ExplicitBin'."
-    }
+    return $null
+}
 
-    $cmd = Get-Command psql -CommandType Application -ErrorAction SilentlyContinue
-    if ($null -ne $cmd) {
-        return $cmd.Source
-    }
-
+function Find-PsqlInProgramFiles {
     foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
         if ([string]::IsNullOrWhiteSpace($root)) { continue }
         $pgRoot = Join-Path $root 'PostgreSQL'
-        if (Test-Path -LiteralPath $pgRoot) {
-            $found = Get-ChildItem -LiteralPath $pgRoot -Directory -ErrorAction SilentlyContinue |
-                Sort-Object Name -Descending |
-                ForEach-Object { Join-Path $_.FullName 'bin\psql.exe' } |
-                Where-Object { Test-Path -LiteralPath $_ } |
-                Select-Object -First 1
-            if ($found) { return $found }
+        if (-not (Test-Path -LiteralPath $pgRoot)) { continue }
+
+        $found = Get-ChildItem -LiteralPath $pgRoot -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName 'bin\psql.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ } |
+            Select-Object -First 1
+        if ($found) {
+            return $found
         }
     }
 
+    return $null
+}
+
+function Find-PsqlFromWindowsService {
     try {
         $pgServices = Get-CimInstance Win32_Service -Filter "Name LIKE 'postgresql%'" -ErrorAction SilentlyContinue
         foreach ($svc in $pgServices) {
-            if ($svc.PathName -match '"?([^"]+\\pg_ctl\.exe)"?') {
-                $binDir = Split-Path -Parent $Matches[1]
-                $psqlCandidate = Join-Path $binDir 'psql.exe'
-                if (Test-Path -LiteralPath $psqlCandidate) {
-                    return $psqlCandidate
-                }
+            if ($svc.PathName -notmatch '"?([^"]+\\pg_ctl\.exe)"?') { continue }
+
+            $binDir = Split-Path -Parent $Matches[1]
+            $resolved = Find-PsqlInBinDirectory -BinDirectory $binDir
+            if ($resolved) {
+                return $resolved
             }
         }
     }
     catch {
-        # Ignore CIM query failures on restricted shells or non-Windows hosts
+        Write-Verbose "Bo qua loi truy van dich vu Win32_Service khi tim psql: $($_.Exception.Message)"
     }
 
     return $null
+}
+
+function Resolve-PsqlPath {
+    param([string]$ExplicitBin)
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitBin)) {
+        $explicitResolved = Find-PsqlInBinDirectory -BinDirectory $ExplicitBin
+        if (-not $explicitResolved) {
+            throw "Khong tim thay psql trong PostgresBin '$ExplicitBin'."
+        }
+        return $explicitResolved
+    }
+
+    $fromPgBin = Find-PsqlInBinDirectory -BinDirectory $env:PG_BIN
+    if ($fromPgBin) { return $fromPgBin }
+
+    $cmd = Get-Command psql -CommandType Application -ErrorAction SilentlyContinue
+    if ($null -ne $cmd) { return $cmd.Source }
+
+    $fromProgramFiles = Find-PsqlInProgramFiles
+    if ($fromProgramFiles) { return $fromProgramFiles }
+
+    return Find-PsqlFromWindowsService
 }
 
 function Invoke-Checked {
@@ -159,7 +179,14 @@ function Invoke-Checked {
         [Parameter(Mandatory)][string[]]$Arguments
     )
 
-    & $Program @Arguments
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Program @Arguments
+    }
+    finally {
+        $ErrorActionPreference = $previousPreference
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "$([IO.Path]::GetFileName($Program)) ket thuc voi ma loi $LASTEXITCODE."
     }
@@ -195,6 +222,7 @@ $envNames = @(
     'DOTNET_ENVIRONMENT',
     'Seed__Enabled',
     'Seed__DemoPassword',
+    'Seed__DemoPhotosDir',
     'ConnectionStrings__MealTrace',
     'Jwt__Key',
     'Jwt__Issuer',
@@ -212,6 +240,12 @@ try {
     [Environment]::SetEnvironmentVariable('DOTNET_ENVIRONMENT', 'Development', 'Process')
     [Environment]::SetEnvironmentVariable('Seed__Enabled', 'false', 'Process')
     [Environment]::SetEnvironmentVariable('Seed__DemoPassword', $DemoPassword, 'Process')
+    if (-not [string]::IsNullOrWhiteSpace($DemoPhotosDir)) {
+        [Environment]::SetEnvironmentVariable('Seed__DemoPhotosDir', $DemoPhotosDir, 'Process')
+    }
+    else {
+        [Environment]::SetEnvironmentVariable('Seed__DemoPhotosDir', $null, 'Process')
+    }
     [Environment]::SetEnvironmentVariable('ConnectionStrings__MealTrace', $connectionString, 'Process')
     [Environment]::SetEnvironmentVariable('Jwt__Key', $ephemeralJwtKey, 'Process')
     [Environment]::SetEnvironmentVariable('Jwt__Issuer', 'MealTrace.LocalDemo', 'Process')
@@ -220,7 +254,7 @@ try {
         [Environment]::SetEnvironmentVariable('PGPASSWORD', $Password, 'Process')
     }
 
-    Write-DemoTimeWindowNotice
+    Show-DemoTimeWindowNotice
 
     if ($Reset) {
         $psqlPath = Resolve-PsqlPath -ExplicitBin $PostgresBin
@@ -247,7 +281,14 @@ try {
     Invoke-Checked 'dotnet' @('ef', 'database', 'update', '--project', $infraProject, '--startup-project', $apiProject, '--configuration', 'Release', '--no-build')
 
     Write-Host '[4/4] Running full WF-01..WF-06 demo seeder (--seed-wf0304-demo)...'
-    $seedOutput = & dotnet run --project $apiCsproj --configuration Release --no-build --no-launch-profile -- --seed-wf0304-demo
+    $previousSeedPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $seedOutput = & dotnet run --project $apiCsproj --configuration Release --no-build --no-launch-profile -- --seed-wf0304-demo
+    }
+    finally {
+        $ErrorActionPreference = $previousSeedPreference
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet run ket thuc voi ma loi $LASTEXITCODE."
     }
@@ -295,10 +336,20 @@ try {
         Write-Host "  - La 1 RECOMPUTED Artifact  : $($summaryData.reports.la1RecomputedArtifactId)"
         Write-Host "  - Choi 1 DRAFT (INCOMPLETE) : $($summaryData.reports.choi1IncompleteDraftId)"
         Write-Host '  - Mam 1 (30 ngay du)        : Chua tao bao cao (san sang tao moi tu dau)'
+        if ($null -ne $summaryData.photos) {
+            Write-Host 'Evidence Photos:'
+            if ($summaryData.photos.presentationReady) {
+                Write-Host "  - Status : PRESENTATION READY (dir=$($summaryData.photos.directory))"
+            }
+            else {
+                Write-Host "  - Status : FALLBACK 1x1 (KHONG DAT CHUAN TRINH DIEN; missingSlots=$($summaryData.photos.missingSlots -join ', '))"
+                Write-Warning 'DB hien dung/giu anh fallback 1x1. De trinh dien hoi dong, dat 3 anh that (.png/.jpg/.jpeg) khac nhau (food-samples/sample-active.*, food-samples/sample-disposed.*, serving-photos/serving-tray.*) va chay lai voi -Reset -DemoPhotosDir <thu-muc>.'
+            }
+        }
     }
 
     Write-Host ''
-    Write-DemoTimeWindowNotice
+    Show-DemoTimeWindowNotice
     Write-Host 'De reset sach du lieu va demo lai tu dau, chay:'
     if ($normalizedDatabase -ceq $DefaultDemoDatabase) {
         Write-Host "  .\be\scripts\wf0304-demo\run-demo-seed.ps1 -DbHost $normalizedHost -Port $Port -Database $normalizedDatabase -Username $Username -Reset"
