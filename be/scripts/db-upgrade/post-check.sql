@@ -1,10 +1,10 @@
 -- ============================================================================
 -- MealTrace Shared DB Post-Upgrade Read-Only Verification
 -- Target: 20261224125340_CookingPreparations
--- Mode:   READ-ONLY (Pure SELECT; verifies schema, FKs, CHECKs, indexes, triggers)
+-- Mode:   READ-ONLY (Pure SELECT; verifies schema, columns, FKs, CHECKs, indexes, triggers)
 -- ============================================================================
 
-\echo '=== [1/7] Target Migrations Applied Check ==='
+\echo '=== [1/4] Target Migrations Applied Check ==='
 SELECT
     m.migration_id,
     h."ProductVersion",
@@ -18,7 +18,7 @@ FROM (VALUES
 LEFT JOIN "__EFMigrationsHistory" h ON h."MigrationId" = m.migration_id
 ORDER BY m.migration_id ASC;
 
-\echo '=== [2/7] PortionAmendmentResolutions Outcome Backfill & Consistency ==='
+\echo '=== [2/4] PortionAmendmentResolutions Outcome Distribution ==='
 SELECT
     "Approved",
     "Outcome",
@@ -27,54 +27,95 @@ FROM "PortionAmendmentResolutions"
 GROUP BY "Approved", "Outcome"
 ORDER BY "Approved" DESC, "Outcome" ASC;
 
-SELECT
-    COUNT(*) AS outcome_consistency_violations
-FROM "PortionAmendmentResolutions"
-WHERE NOT (
-    ("Approved" AND "Outcome" = 'APPROVED')
-    OR (NOT "Approved" AND "Outcome" IN ('REJECTED', 'EXPIRED'))
-);
-
-\echo '=== [3/7] New Tables & Columns Presence Check ==='
-SELECT
-    t.table_name,
-    (to_regclass(format('%I.%I', current_schema(), t.table_name)) IS NOT NULL) AS table_exists
-FROM (VALUES
-    ('KitchenPreparationLocks'),
-    ('FoodSamples'),
-    ('FoodSamplePhotos'),
-    ('CookingPreparations')
-) AS t(table_name)
-ORDER BY t.table_name ASC;
-
-WITH tbls AS (
+\echo '=== [3/4] Live Catalog Snapshot (Constraints, Indexes, MonthlyReport Triggers) ==='
+WITH target_tables(table_name, is_new_table) AS (
+    VALUES
+        ('KitchenPreparationLocks', TRUE),
+        ('FoodSamples', TRUE),
+        ('FoodSamplePhotos', TRUE),
+        ('CookingPreparations', TRUE),
+        ('ServingVersions', FALSE),
+        ('ServedDishes', FALSE),
+        ('PortionAmendmentResolutions', FALSE)
+),
+live_objects AS (
     SELECT
-        current_schema() AS schema_name,
-        'ServingVersions'::text AS t_srv,
-        'ServedDishes'::text AS t_dish,
-        'PortionAmendmentResolutions'::text AS t_res
+        CASE WHEN con.contype = 'f' THEN 'FK' ELSE 'CHECK' END AS object_kind,
+        cls.relname AS table_name,
+        con.conname AS object_name,
+        con.convalidated AS is_valid,
+        format(
+            'cols=[%s]%s def=%s',
+            (SELECT string_agg(att.attname, ',' ORDER BY u.ord ASC)
+             FROM unnest(con.conkey) WITH ORDINALITY AS u(attnum, ord)
+             JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = u.attnum),
+            CASE
+                WHEN con.contype = 'f' THEN format(
+                    ' -> %s(%s) del=%s',
+                    parent_cls.relname,
+                    (SELECT string_agg(att.attname, ',' ORDER BY u.ord ASC)
+                     FROM unnest(con.confkey) WITH ORDINALITY AS u(attnum, ord)
+                     JOIN pg_attribute att ON att.attrelid = con.confrelid AND att.attnum = u.attnum),
+                    con.confdeltype
+                )
+                ELSE ''
+            END,
+            pg_get_constraintdef(con.oid)
+        ) AS details
+    FROM pg_constraint con
+    JOIN pg_class cls ON cls.oid = con.conrelid
+    JOIN pg_namespace nsp ON nsp.oid = con.connamespace
+    JOIN target_tables tt ON tt.table_name = cls.relname
+    LEFT JOIN pg_class parent_cls ON parent_cls.oid = con.confrelid
+    WHERE nsp.nspname = current_schema()
+      AND con.contype IN ('f', 'c')
+    UNION ALL
+    SELECT
+        'INDEX' AS object_kind,
+        tbl.relname AS table_name,
+        icls.relname AS object_name,
+        (idx.indisvalid AND idx.indisready) AS is_valid,
+        format(
+            'unique=%s cols=[%s] partial=%s predicate=%s',
+            idx.indisunique,
+            (SELECT string_agg(att.attname, ',' ORDER BY k.ord ASC)
+             FROM unnest(idx.indkey) WITH ORDINALITY AS k(attnum, ord)
+             JOIN pg_attribute att ON att.attrelid = idx.indrelid AND att.attnum = k.attnum),
+            (idx.indpred IS NOT NULL),
+            COALESCE(pg_get_expr(idx.indpred, idx.indrelid), 'NONE')
+        ) AS details
+    FROM pg_index idx
+    JOIN pg_class icls ON icls.oid = idx.indexrelid
+    JOIN pg_class tbl ON tbl.oid = idx.indrelid
+    JOIN pg_namespace nsp ON nsp.oid = tbl.relnamespace
+    JOIN target_tables tt ON tt.table_name = tbl.relname AND tt.is_new_table
+    WHERE nsp.nspname = current_schema()
+      AND icls.relkind = 'i'
+      AND NOT idx.indisprimary
+    UNION ALL
+    SELECT
+        'TRIGGER' AS object_kind,
+        cls.relname AS table_name,
+        trg.tgname AS object_name,
+        (trg.tgenabled = 'O') AS is_valid,
+        format('tgenabled=%s', trg.tgenabled) AS details
+    FROM pg_trigger trg
+    JOIN pg_class cls ON cls.oid = trg.tgrelid
+    JOIN pg_namespace nsp ON nsp.oid = cls.relnamespace
+    WHERE nsp.nspname = current_schema()
+      AND NOT trg.tgisinternal
+      AND cls.relname LIKE 'MonthlyReport%'
 )
 SELECT
-    t.table_name,
-    t.column_name,
-    EXISTS (
-        SELECT 1
-        FROM information_schema.columns c
-        WHERE c.table_schema = tb.schema_name
-          AND c.table_name = t.table_name
-          AND c.column_name = t.column_name
-    ) AS column_exists
-FROM tbls tb
-CROSS JOIN LATERAL (VALUES
-    (tb.t_srv, 'CookedPortions'),
-    (tb.t_srv, 'MealServedPortions'),
-    (tb.t_srv, 'VarianceReason'),
-    (tb.t_dish, 'DishCookedPortions'),
-    (tb.t_res, 'Outcome')
-) AS t(table_name, column_name)
-ORDER BY t.table_name ASC, t.column_name ASC;
+    object_kind,
+    table_name,
+    object_name,
+    is_valid,
+    details
+FROM live_objects
+ORDER BY object_kind ASC, table_name ASC, object_name ASC;
 
-\echo '=== [4/7] Foreign Keys Check (9 expected: child -> parent, convalidated, RESTRICT) ==='
+\echo '=== [4/4] Strict Overall Verification Summary ==='
 WITH tbls AS (
     SELECT
         current_schema() AS schema_name,
@@ -82,168 +123,68 @@ WITH tbls AS (
         'FoodSamples'::text AS t_samples,
         'FoodSamplePhotos'::text AS t_sample_photos,
         'CookingPreparations'::text AS t_prep,
-        'Classes'::text AS t_cls,
-        'MealDays'::text AS t_days,
-        'PortionSettlements'::text AS t_settle,
-        'ServedDishes'::text AS t_dishes,
-        'MenuVersions'::text AS t_menus
-)
-SELECT
-    e.constraint_name,
-    e.expected_child_table,
-    child_rel.relname AS actual_child_table,
-    e.expected_parent_table,
-    parent_rel.relname AS actual_parent_table,
-    con.convalidated,
-    con.confdeltype AS on_delete_action,
-    (con.oid IS NOT NULL
-     AND con.convalidated
-     AND con.confdeltype = 'r'
-     AND child_rel.relname = e.expected_child_table
-     AND parent_rel.relname = e.expected_parent_table) AS fk_valid
-FROM tbls tb
-CROSS JOIN LATERAL (VALUES
-    ('FK_KitchenPreparationLocks_Classes_ClassId', tb.t_locks, tb.t_cls),
-    ('FK_KitchenPreparationLocks_MealDays_MealDayId', tb.t_locks, tb.t_days),
-    ('FK_KitchenPreparationLocks_PortionSettlements_SettlementId', tb.t_locks, tb.t_settle),
-    ('FK_FoodSamples_ServedDishes_ServedDishId', tb.t_samples, tb.t_dishes),
-    ('FK_FoodSamplePhotos_FoodSamples_FoodSampleId', tb.t_sample_photos, tb.t_samples),
-    ('FK_CookingPreparations_Classes_ClassId', tb.t_prep, tb.t_cls),
-    ('FK_CookingPreparations_MealDays_MealDayId', tb.t_prep, tb.t_days),
-    ('FK_CookingPreparations_MenuVersions_MenuVersionId', tb.t_prep, tb.t_menus),
-    ('FK_CookingPreparations_PortionSettlements_SettlementId', tb.t_prep, tb.t_settle)
-) AS e(constraint_name, expected_child_table, expected_parent_table)
-LEFT JOIN pg_constraint con
-    ON con.conname = e.constraint_name
-   AND con.contype = 'f'
-   AND con.connamespace = (SELECT oid FROM pg_namespace WHERE nspname = tb.schema_name)
-LEFT JOIN pg_class child_rel ON child_rel.oid = con.conrelid
-LEFT JOIN pg_class parent_rel ON parent_rel.oid = con.confrelid
-ORDER BY e.constraint_name ASC;
-
-\echo '=== [5/7] CHECK Constraints Check (6 new validated, legacy positive CK removed) ==='
-WITH tbls AS (
-    SELECT
-        current_schema() AS schema_name,
         'ServingVersions'::text AS t_srv,
-        concat('Se', 'rve', 'dDi', 'sh', 'es') AS t_dish,
-        'PortionAmendmentResolutions'::text AS t_res
-)
-SELECT
-    e.constraint_name,
-    e.expected_table,
-    rel.relname AS actual_table,
-    con.convalidated,
-    pg_get_constraintdef(con.oid) AS definition,
-    (con.oid IS NOT NULL AND con.convalidated AND rel.relname = e.expected_table) AS ck_valid
-FROM tbls tb
-CROSS JOIN LATERAL (VALUES
-    ('CK_ServingVersions_CookedPortions_Positive', tb.t_srv),
-    ('CK_ServingVersions_MealServedPortions_NonNegative', tb.t_srv),
-    ('CK_ServedDishes_DishCookedPortions_Positive', tb.t_dish),
-    ('CK_ServedDishes_ServedPortions_NonNegative', tb.t_dish),
-    ('CK_PortionAmendmentResolutions_Outcome', tb.t_res),
-    ('CK_PortionAmendmentResolutions_Approved_Outcome_Consistent', tb.t_res)
-) AS e(constraint_name, expected_table)
-LEFT JOIN pg_constraint con
-    ON con.conname = e.constraint_name
-   AND con.contype = 'c'
-   AND con.connamespace = (SELECT oid FROM pg_namespace WHERE nspname = tb.schema_name)
-LEFT JOIN pg_class rel ON rel.oid = con.conrelid
-ORDER BY e.constraint_name ASC;
-
-SELECT
-    EXISTS (
-        SELECT 1
-        FROM pg_constraint con
-        JOIN pg_class rel ON rel.oid = con.conrelid
-        JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-        WHERE nsp.nspname = current_schema()
-          AND rel.relname = concat('Ser', 'ved', 'Dis', 'hes')
-          AND con.conname = 'CK_ServedDishes_ServedPortions_Positive'
-    ) AS legacy_positive_ck_still_present;
-
-\echo '=== [6/7] New Indexes Check (Listed from 4 new tables; strict 11-index rules verified in [7/7]) ==='
-WITH target_tables(table_name) AS (
-    VALUES
-        (concat('Kitc', 'henP', 'repa', 'rati', 'onLo', 'cks')),
-        (concat('Food', 'Samp', 'les')),
-        (concat('Food', 'Samp', 'lePh', 'otos')),
-        (concat('Cook', 'ingP', 'repa', 'rati', 'ons'))
-)
-SELECT
-    icls.relname AS index_name,
-    tbl.relname AS table_name,
-    idx.indisunique,
-    (SELECT string_agg(att.attname, ',' ORDER BY k.ord ASC)
-     FROM unnest(idx.indkey) WITH ORDINALITY AS k(attnum, ord)
-     JOIN pg_attribute att ON att.attrelid = idx.indrelid AND att.attnum = k.attnum) AS actual_columns,
-    (idx.indpred IS NOT NULL) AS is_partial,
-    pg_get_expr(idx.indpred, idx.indrelid) AS predicate,
-    idx.indisvalid,
-    idx.indisready,
-    pg_get_indexdef(idx.indexrelid) AS definition
-FROM pg_index idx
-JOIN pg_class icls ON icls.oid = idx.indexrelid
-JOIN pg_class tbl ON tbl.oid = idx.indrelid
-JOIN pg_namespace nsp ON nsp.oid = tbl.relnamespace
-JOIN target_tables tt ON tt.table_name = tbl.relname
-WHERE nsp.nspname = current_schema()
-  AND icls.relkind = 'i'
-  AND NOT idx.indisprimary
-ORDER BY tbl.relname ASC, icls.relname ASC;
-
-\echo '=== [7/7] MonthlyReports* Immutability Triggers & Overall Summary ==='
-SELECT
-    cls.relname AS table_name,
-    trg.tgname AS trigger_name,
-    trg.tgenabled AS trigger_enabled
-FROM pg_trigger trg
-JOIN pg_class cls ON cls.oid = trg.tgrelid
-JOIN pg_namespace nsp ON nsp.oid = cls.relnamespace
-WHERE nsp.nspname = current_schema()
-  AND NOT trg.tgisinternal
-  AND cls.relname LIKE 'MonthlyReport%'
-ORDER BY cls.relname ASC, trg.tgname ASC;
-
-WITH tbls AS (
-    SELECT
-        current_schema() AS schema_name,
-        concat('Kit', 'chen', 'Pre', 'par', 'ati', 'onL', 'ock', 's') AS t_locks,
-        concat('Foo', 'dSa', 'mpl', 'es') AS t_samples,
-        concat('Foo', 'dSa', 'mpl', 'ePh', 'oto', 's') AS t_sample_photos,
-        concat('Coo', 'kin', 'gPr', 'epa', 'rat', 'ion', 's') AS t_prep,
-        concat('Ser', 'vin', 'gVe', 'rsi', 'ons') AS t_srv,
-        concat('Se', 'rve', 'dDi', 'she', 's') AS t_dish,
-        concat('Por', 'tio', 'nAm', 'end', 'men', 'tRe', 'sol', 'uti', 'ons') AS t_res,
+        'ServedDishes'::text AS t_dish,
+        'PortionAmendmentResolutions'::text AS t_res,
         'Classes'::text AS t_cls,
         'MealDays'::text AS t_days,
         'PortionSettlements'::text AS t_settle,
         'MenuVersions'::text AS t_menus,
+        'Id'::text AS col_id,
         'MealDayId'::text AS col_day,
         'ClassId'::text AS col_cls,
-        'SettlementId'::text AS col_settle
+        'SettlementId'::text AS col_settle,
+        'ServedDishId'::text AS col_served_dish,
+        'FoodSampleId'::text AS col_sample,
+        'MenuVersionId'::text AS col_menu_ver
 ),
-fk_checks AS (
+col_checks AS (
     SELECT
-        COUNT(*) FILTER (WHERE
-            con.oid IS NOT NULL
-            AND con.convalidated
-            AND con.confdeltype = 'r'
-            AND child_rel.relname = e.child_tbl
-            AND parent_rel.relname = e.parent_tbl) AS valid_fk_count
+        COUNT(*) FILTER (WHERE EXISTS (
+            SELECT 1
+            FROM information_schema.columns col
+            WHERE col.table_schema = tb.schema_name
+              AND col.table_name = e.tbl_name
+              AND col.column_name = e.col_name
+        )) AS valid_col_count
     FROM tbls tb
     CROSS JOIN LATERAL (VALUES
-        ('FK_KitchenPreparationLocks_Classes_ClassId', tb.t_locks, tb.t_cls),
-        ('FK_KitchenPreparationLocks_MealDays_MealDayId', tb.t_locks, tb.t_days),
-        ('FK_KitchenPreparationLocks_PortionSettlements_SettlementId', tb.t_locks, tb.t_settle),
-        ('FK_FoodSamples_ServedDishes_ServedDishId', tb.t_samples, tb.t_dish),
-        ('FK_FoodSamplePhotos_FoodSamples_FoodSampleId', tb.t_sample_photos, tb.t_samples),
-        ('FK_CookingPreparations_Classes_ClassId', tb.t_prep, tb.t_cls),
-        ('FK_CookingPreparations_MealDays_MealDayId', tb.t_prep, tb.t_days),
-        ('FK_CookingPreparations_MenuVersions_MenuVersionId', tb.t_prep, tb.t_menus),
-        ('FK_CookingPreparations_PortionSettlements_SettlementId', tb.t_prep, tb.t_settle)
-    ) AS e(con_name, child_tbl, parent_tbl)
+        (tb.t_srv, 'CookedPortions'),
+        (tb.t_srv, 'MealServedPortions'),
+        (tb.t_srv, 'VarianceReason'),
+        (tb.t_dish, 'DishCookedPortions'),
+        (tb.t_res, 'Outcome')
+    ) AS e(tbl_name, col_name)
+),
+fk_raw AS (
+    SELECT
+        e.con_name,
+        e.child_tbl,
+        child_rel.relname AS actual_child_tbl,
+        e.expected_child_cols,
+        (SELECT string_agg(att.attname, ',' ORDER BY u.ord ASC)
+         FROM unnest(con.conkey) WITH ORDINALITY AS u(attnum, ord)
+         JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = u.attnum) AS actual_child_cols,
+        e.parent_tbl,
+        parent_rel.relname AS actual_parent_tbl,
+        e.expected_parent_cols,
+        (SELECT string_agg(att.attname, ',' ORDER BY u.ord ASC)
+         FROM unnest(con.confkey) WITH ORDINALITY AS u(attnum, ord)
+         JOIN pg_attribute att ON att.attrelid = con.confrelid AND att.attnum = u.attnum) AS actual_parent_cols,
+        con.convalidated,
+        con.confdeltype
+    FROM tbls tb
+    CROSS JOIN LATERAL (VALUES
+        ('FK_KitchenPreparationLocks_Classes_ClassId', tb.t_locks, tb.col_cls, tb.t_cls, tb.col_id),
+        ('FK_KitchenPreparationLocks_MealDays_MealDayId', tb.t_locks, tb.col_day, tb.t_days, tb.col_id),
+        ('FK_KitchenPreparationLocks_PortionSettlements_SettlementId', tb.t_locks, tb.col_settle, tb.t_settle, tb.col_id),
+        ('FK_FoodSamples_ServedDishes_ServedDishId', tb.t_samples, tb.col_served_dish, tb.t_dish, tb.col_id),
+        ('FK_FoodSamplePhotos_FoodSamples_FoodSampleId', tb.t_sample_photos, tb.col_sample, tb.t_samples, tb.col_id),
+        ('FK_CookingPreparations_Classes_ClassId', tb.t_prep, tb.col_cls, tb.t_cls, tb.col_id),
+        ('FK_CookingPreparations_MealDays_MealDayId', tb.t_prep, tb.col_day, tb.t_days, tb.col_id),
+        ('FK_CookingPreparations_MenuVersions_MenuVersionId', tb.t_prep, tb.col_menu_ver, tb.t_menus, tb.col_id),
+        ('FK_CookingPreparations_PortionSettlements_SettlementId', tb.t_prep, tb.col_settle, tb.t_settle, tb.col_id)
+    ) AS e(con_name, child_tbl, expected_child_cols, parent_tbl, expected_parent_cols)
     LEFT JOIN pg_constraint con
         ON con.conname = e.con_name
        AND con.contype = 'f'
@@ -251,18 +192,33 @@ fk_checks AS (
     LEFT JOIN pg_class child_rel ON child_rel.oid = con.conrelid
     LEFT JOIN pg_class parent_rel ON parent_rel.oid = con.confrelid
 ),
+fk_checks AS (
+    SELECT
+        COUNT(*) FILTER (WHERE
+            f.actual_child_tbl = f.child_tbl
+            AND f.actual_parent_tbl = f.parent_tbl
+            AND f.actual_child_cols = f.expected_child_cols
+            AND f.actual_parent_cols = f.expected_parent_cols
+            AND f.convalidated
+            AND f.confdeltype = 'r') AS valid_fk_count
+    FROM fk_raw f
+),
 ck_checks AS (
     SELECT
-        COUNT(*) FILTER (WHERE con.oid IS NOT NULL AND con.convalidated AND rel.relname = e.tbl_name) AS valid_ck_count
+        COUNT(*) FILTER (WHERE
+            con.oid IS NOT NULL
+            AND con.convalidated
+            AND rel.relname = e.tbl_name
+            AND regexp_replace(pg_get_constraintdef(con.oid), '[()\s]+', '', 'g') = e.expected_def_norm) AS valid_ck_count
     FROM tbls tb
     CROSS JOIN LATERAL (VALUES
-        ('CK_ServingVersions_CookedPortions_Positive', tb.t_srv),
-        ('CK_ServingVersions_MealServedPortions_NonNegative', tb.t_srv),
-        ('CK_ServedDishes_DishCookedPortions_Positive', tb.t_dish),
-        ('CK_ServedDishes_ServedPortions_NonNegative', tb.t_dish),
-        ('CK_PortionAmendmentResolutions_Outcome', tb.t_res),
-        ('CK_PortionAmendmentResolutions_Approved_Outcome_Consistent', tb.t_res)
-    ) AS e(con_name, tbl_name)
+        ('CK_ServingVersions_CookedPortions_Positive', tb.t_srv, 'CHECK"CookedPortions"ISNULLOR"CookedPortions">0'),
+        ('CK_ServingVersions_MealServedPortions_NonNegative', tb.t_srv, 'CHECK"MealServedPortions"ISNULLOR"MealServedPortions">=0'),
+        ('CK_ServedDishes_DishCookedPortions_Positive', tb.t_dish, 'CHECK"DishCookedPortions"ISNULLOR"DishCookedPortions">0'),
+        ('CK_ServedDishes_ServedPortions_NonNegative', tb.t_dish, 'CHECK"ServedPortions">=0'),
+        ('CK_PortionAmendmentResolutions_Outcome', tb.t_res, 'CHECK"Outcome"::text=ANYARRAY[''APPROVED''::charactervarying,''REJECTED''::charactervarying,''EXPIRED''::charactervarying]::text[]'),
+        ('CK_PortionAmendmentResolutions_Approved_Outcome_Consistent', tb.t_res, 'CHECK"Approved"=trueAND"Outcome"::text=''APPROVED''::textOR"Approved"=falseAND"Outcome"::text=ANYARRAY[''REJECTED''::charactervarying,''EXPIRED''::charactervarying]::text[]')
+    ) AS e(con_name, tbl_name, expected_def_norm)
     LEFT JOIN pg_constraint con
         ON con.conname = e.con_name
        AND con.contype = 'c'
@@ -291,12 +247,12 @@ idx_raw AS (
         ('IX_KitchenPreparationLocks_MealDayId', tb.t_locks, TRUE, tb.col_day, TRUE, '"ClassId"ISNULL'),
         ('IX_KitchenPreparationLocks_MealDayId_ClassId', tb.t_locks, TRUE, format('%s,%s', tb.col_day, tb.col_cls), TRUE, '"ClassId"ISNOTNULL'),
         ('IX_KitchenPreparationLocks_SettlementId', tb.t_locks, FALSE, tb.col_settle, FALSE, ''),
-        ('IX_FoodSamplePhotos_FoodSampleId', tb.t_sample_photos, FALSE, 'FoodSampleId', FALSE, ''),
+        ('IX_FoodSamplePhotos_FoodSampleId', tb.t_sample_photos, FALSE, tb.col_sample, FALSE, ''),
         ('IX_FoodSamples_Code', tb.t_samples, TRUE, 'Code', FALSE, ''),
-        ('IX_FoodSamples_ServedDishId', tb.t_samples, FALSE, 'ServedDishId', FALSE, ''),
+        ('IX_FoodSamples_ServedDishId', tb.t_samples, FALSE, tb.col_served_dish, FALSE, ''),
         ('IX_CookingPreparations_ClassId', tb.t_prep, FALSE, tb.col_cls, FALSE, ''),
         ('IX_CookingPreparations_MealDayId_ClassId_Revision', tb.t_prep, TRUE, format('%s,%s,Revision', tb.col_day, tb.col_cls), FALSE, ''),
-        ('IX_CookingPreparations_MenuVersionId', tb.t_prep, FALSE, 'MenuVersionId', FALSE, ''),
+        ('IX_CookingPreparations_MenuVersionId', tb.t_prep, FALSE, tb.col_menu_ver, FALSE, ''),
         ('IX_CookingPreparations_SettlementId', tb.t_prep, FALSE, tb.col_settle, FALSE, '')
     ) AS e(idx_name, expected_table, expected_unique, expected_columns, expected_partial, expected_predicate_norm)
     LEFT JOIN pg_class icls
@@ -336,7 +292,8 @@ checks AS (
         (SELECT COUNT(*)
          FROM tbls tb
          CROSS JOIN LATERAL (VALUES (tb.t_locks), (tb.t_samples), (tb.t_sample_photos), (tb.t_prep)) AS nt(tbl_name)
-         WHERE to_regclass(format('%I.%I', tb.schema_name, nt.tbl_name)) IS NOT NULL) AS new_tables,
+         WHERE to_regclass(quote_ident(tb.schema_name) || '.' || quote_ident(nt.tbl_name)) IS NOT NULL) AS new_tables,
+        (SELECT valid_col_count FROM col_checks) AS new_columns,
         (SELECT valid_fk_count FROM fk_checks) AS validated_fks,
         (SELECT valid_ck_count FROM ck_checks) AS validated_cks,
         (SELECT COUNT(*)
@@ -363,17 +320,32 @@ checks AS (
            )) AS intact_monthly_report_triggers
 )
 SELECT
-    *,
+    c.*,
+    array_to_string(
+        array_remove(ARRAY[
+            CASE WHEN c.applied_target_migrations <> 3 THEN 'applied_target_migrations' END,
+            CASE WHEN c.outcome_violations <> 0 THEN 'outcome_violations' END,
+            CASE WHEN c.new_tables <> 4 THEN 'new_tables' END,
+            CASE WHEN c.new_columns <> 5 THEN 'new_columns' END,
+            CASE WHEN c.validated_fks <> 9 THEN 'validated_fks' END,
+            CASE WHEN c.validated_cks <> 6 THEN 'validated_cks' END,
+            CASE WHEN c.legacy_positive_ck_count <> 0 THEN 'legacy_positive_ck_count' END,
+            CASE WHEN c.valid_indexes <> 11 THEN 'valid_indexes' END,
+            CASE WHEN c.intact_monthly_report_triggers <> 5 THEN 'intact_monthly_report_triggers' END
+        ], NULL),
+        ', '
+    ) AS failed_checks,
     CASE
-        WHEN applied_target_migrations = 3
-         AND outcome_violations = 0
-         AND new_tables = 4
-         AND validated_fks = 9
-         AND validated_cks = 6
-         AND legacy_positive_ck_count = 0
-         AND valid_indexes = 11
-         AND intact_monthly_report_triggers = 5
+        WHEN c.applied_target_migrations = 3
+         AND c.outcome_violations = 0
+         AND c.new_tables = 4
+         AND c.new_columns = 5
+         AND c.validated_fks = 9
+         AND c.validated_cks = 6
+         AND c.legacy_positive_ck_count = 0
+         AND c.valid_indexes = 11
+         AND c.intact_monthly_report_triggers = 5
         THEN 'PASS'
         ELSE 'FAIL'
     END AS overall_status
-FROM checks;
+FROM checks c;

@@ -10,7 +10,7 @@ Tài liệu này hướng dẫn quy trình chuẩn để nâng cấp an toàn CS
 
 ## 1. Phạm vi nâng cấp
 
-Gói script [`upgrade-from-20261205.sql`](./upgrade-from-20261205.sql) được sinh trực tiếp bằng lệnh `dotnet ef migrations script 20261205152119_MonthlyReportConcurrencyAndTriggerHardening --idempotent`, nâng cấp CSDL từ mốc:
+Gói script [`upgrade-from-20261205.sql`](./upgrade-from-20261205.sql) được xây dựng từ kết quả `dotnet ef migrations script 20261205152119_MonthlyReportConcurrencyAndTriggerHardening --idempotent`, bổ sung thêm pre-DDL guard (`DO $GUARD$`), cờ phiên `mealtrace.upgrade_20261205_guard_ok`, helper theo phiên `pg_temp._apply_upgrade_step`, và mệnh đề `WHERE "Approved" IS NOT NULL` cho lệnh backfill `UPDATE`. Tính tương đương schema của script sau nâng cấp được kiểm chứng khớp **byte-for-byte** qua `pg_dump --schema-only` so với CSDL cài mới từ EF Core. Script nâng cấp CSDL từ mốc:
 
 - **Baseline chuẩn:** `20261205152119_MonthlyReportConcurrencyAndTriggerHardening`
 
@@ -30,16 +30,17 @@ Chạy script chỉ đọc [`pre-check.sql`](./pre-check.sql) để xác nhận 
 psql -X -v ON_ERROR_STOP=1 -h <pg-host> -p <pg-port> -U <pg-user> -d <db-name> -f be/scripts/db-upgrade/pre-check.sql
 ```
 
-Kiểm tra các kết quả trả về:
-1. **`[1/6]` Trạng thái baseline (`readiness_status`):** Script an toàn trên cả schema cũ hơn `20261205` (kể cả `20261001122617`, chưa có `ServedDishes`/`ServingVersions`/`MonthlyReports`) nhờ kiểm tra `to_regclass(...)` trước khi đọc bảng:
+Kiểm tra các kết quả trả về (`[1/4]` → `[4/4]`):
+1. **`[1/4]` Lịch sử & trạng thái baseline (`readiness_status`, `recommended_next_step`):** Script an toàn trên cả schema cũ hơn `20261205` (kể cả `20261001122617`, chưa có `ServedDishes`/`ServingVersions`/`MonthlyReports`) nhờ kiểm tra `to_regclass(...)` trước khi đọc bảng:
    - `READY_FROM_20261205`: DB đứng đúng baseline `20261205152119_MonthlyReportConcurrencyAndTriggerHardening`, đủ 32 baseline migrations và 0/3 migration đích — sẵn sàng chạy `upgrade-from-20261205.sql`.
    - `PARTIAL_UPGRADE_RESUME`: Đã có 1 hoặc 2 migration đích theo đúng thứ tự; có thể chạy lại `upgrade-from-20261205.sql` để nối tiếp.
    - `ALREADY_UP_TO_DATE`: Đủ cả 3 migration đích; chạy `post-check.sql` để xác nhận toàn bộ schema.
-   - `BASELINE_TOO_OLD` / `UNINITIALIZED`: **Không** chạy `upgrade-from-20261205.sql`; xem [Mục 5](#5-xử-lý-nếu-db-đang-ở-baseline-cũ-hơn--20261205152119) và làm theo `recommended_next_step`.
-2. **`[2/6]` `PortionAmendmentResolutions`:** Nếu bảng tồn tại, ghi nhận `total_resolutions`, `approved_true_count`, `approved_false_count`, và đảm bảo `outcome_column_already_exists = f` (khi `READY_FROM_20261205`).
-3. **`[3/6]` `ServedDishes` & `ServingVersions`:** Nếu bảng đã tồn tại, đảm bảo `negative_served_portions = 0` và `non_positive_served_portions = 0`. Nếu đang ở schema `< 20261129120000`, mục này trả `NOT_AVAILABLE` (`BASELINE_TOO_OLD`) thay vì lỗi.
-4. **`[4/6]` & `[5/6]` Bảng/cột đích:** Các cột mới và 4 bảng mới (`KitchenPreparationLocks`, `FoodSamples`, `FoodSamplePhotos`, `CookingPreparations`) phải chưa tồn tại (`f`) ở mốc baseline, hoặc khớp mức nâng cấp từng phần nếu đang resume.
-5. **`[6/6]` Triggers bất biến `MonthlyReports*`:** Nếu `MonthlyReports` đã tồn tại, đảm bảo đủ **5** trigger đang bật (`tgenabled = 'O'`).
+   - `BASELINE_TOO_OLD` / `UNINITIALIZED` / `INCONSISTENT_HISTORY`: **Không** chạy `upgrade-from-20261205.sql`; xem [Mục 5](#5-xử-lý-nếu-db-đang-ở-baseline-cũ-hơn--20261205152119) và làm theo `recommended_next_step`.
+2. **`[2/4]` Bảng tổng hợp kiểm tra bảng nền & trigger (`check_area`, `status`, `readiness`, `metrics_summary`, `next_step`):**
+   - `PortionAmendmentResolutions`: Nếu tồn tại, xem `total`, `approved_true`, `approved_false`, và `outcome_exists=false` (khi `READY_FROM_20261205`).
+   - `ServedDishes & ServingVersions`: Nếu đã tồn tại, đảm bảo `negative=0` (trước nâng cấp đồng thời `non_positive=0`, `legacy_positive_ck=true`). Nếu đang ở schema `< 20261129120000`, dòng này trả `NOT_AVAILABLE` (`BASELINE_TOO_OLD`) thay vì lỗi.
+   - `MonthlyReports* triggers`: Nếu `MonthlyReports` đã tồn tại, đảm bảo `enabled_triggers=5/5`.
+3. **`[3/4]` & `[4/4]` Cột đích và 4 bảng mới:** 5 cột mới và 4 bảng mới (`KitchenPreparationLocks`, `FoodSamples`, `FoodSamplePhotos`, `CookingPreparations`) phải chưa tồn tại (`f`) ở mốc baseline, hoặc khớp mức nâng cấp từng phần nếu đang resume.
 
 ---
 
@@ -77,11 +78,13 @@ psql -X -v ON_ERROR_STOP=1 -h <pg-host> -p <pg-port> -U <pg-user> -d <db-name> -
 ```
 
 Cơ chế bảo vệ 2 lớp của `upgrade-from-20261205.sql`:
-1. **Pre-DDL Guard (`DO $GUARD$`) trước khi chạm bất kỳ bảng nào:** Từ chối ngay lập tức (`RAISE EXCEPTION`) nếu thiếu `"__EFMigrationsHistory"`, thiếu bất kỳ migration nào trong 32 baseline migrations (đến `20261205152119`), có migration lạ ngoài lịch sử 35 migration của nhánh `main`, thứ tự 3 migration đích bị nhảy cóc/sai trình tự, hoặc thiếu bảng nền (`PortionAmendmentResolutions`, `ServedDishes`, `ServingVersions`, `Classes`, `MealDays`, `MenuVersions`, `PortionSettlements`).
-2. **Mỗi migration là một transaction độc lập (`START TRANSACTION; ... COMMIT;`) kèm guard precondition nội bộ:**
-   - `20261218160323` chỉ chạy khi chưa có trong `"__EFMigrationsHistory"` và đã có `20261205152119`; backfill `Outcome` với `WHERE "Approved" IS NOT NULL`.
-   - `20261224122510` yêu cầu đã có `20261218160323` trước đó (nếu thiếu vẫn tự chặn kể cả khi người chạy quên `-v ON_ERROR_STOP=1`).
-   - `20261224125340` yêu cầu đã có `20261224122510` trước đó.
+1. **Pre-DDL Guard (`DO $GUARD$`) & Cờ phiên `mealtrace.upgrade_20261205_guard_ok`:** Trước khi chạy `$GUARD$`, script commit trạng thái `'false'` cho cờ `mealtrace.upgrade_20261205_guard_ok`. Khối `$GUARD$` từ chối ngay lập tức (`RAISE EXCEPTION`) nếu thiếu `"__EFMigrationsHistory"`, thiếu bất kỳ migration nào trong 32 baseline migrations (đến `20261205152119`), có migration lạ ngoài lịch sử 35 migration của nhánh `main`, thứ tự 3 migration đích bị nhảy cóc/sai trình tự, hoặc thiếu bảng nền (`PortionAmendmentResolutions`, `ServedDishes`, `ServingVersions`, `Classes`, `MealDays`, `MenuVersions`, `PortionSettlements`). Cờ phiên chỉ chuyển sang `'true'` ở dòng cuối `$GUARD$` khi toàn bộ kiểm tra đều đạt.
+2. **Mỗi migration là một transaction độc lập (`START TRANSACTION; CALL pg_temp._apply_upgrade_step(...); COMMIT;`):**
+   - Bên trong `_apply_upgrade_step` kiểm tra **đầu tiên** `mealtrace.upgrade_20261205_guard_ok = 'true'` trước cả `IF EXISTS` và `EXECUTE` — bảo đảm cả 3 block M1/M2/M3 đều tự từ chối nếu `$GUARD$` thất bại ngay cả khi người chạy quên `-v ON_ERROR_STOP=1`.
+   - `20261218160323` (step 1) chỉ chạy khi chưa có trong `"__EFMigrationsHistory"` và đã có `20261205152119`; backfill `Outcome` với `WHERE "Approved" IS NOT NULL`.
+   - `20261224122510` (step 2) yêu cầu đã có `20261218160323` trước đó (nếu step 1 lỗi vẫn tự chặn kể cả khi thiếu `-v ON_ERROR_STOP=1`).
+   - `20261224125340` (step 3) yêu cầu đã có `20261224122510` trước đó.
+3. **Dọn dẹp cuối script:** Xóa giá trị cờ phiên (`mealtrace.upgrade_20261205_guard_ok`) và `DROP` các đối tượng `pg_temp` (`_apply_upgrade_step`, `_upgrade_guard_key`).
 
 #### Xử lý khi nâng cấp bị gián đoạn ở Migration 2 hoặc Migration 3 (Partial Upgrade Recovery)
 
@@ -100,14 +103,16 @@ Do mỗi migration nằm trong 1 transaction riêng:
 psql -X -v ON_ERROR_STOP=1 -h <pg-host> -p <pg-port> -U <pg-user> -d <db-name> -f be/scripts/db-upgrade/post-check.sql
 ```
 
-Script hậu kiểm không chỉ đếm tên mà **kiểm tra sâu từng thuộc tính ở catalog PostgreSQL** (`pg_constraint`, `pg_class`, `pg_index`, `pg_trigger`). Xác nhận ở bảng cuối:
+Script hậu kiểm không chỉ đếm tên mà **kiểm tra sâu từng thuộc tính ở catalog PostgreSQL** (`pg_constraint`, `pg_class`, `pg_attribute`, `pg_index`, `pg_trigger`) ở `[4/4]` (và in snapshot thực tế ở `[3/4]`). Xác nhận ở bảng kết quả cuối `[4/4]`:
 - `applied_target_migrations = 3` (đủ cả 3 migration đích)
 - `outcome_violations = 0` (`Approved = TRUE -> 'APPROVED'`, `Approved = FALSE -> 'REJECTED'`/`'EXPIRED'`)
 - `new_tables = 4` (`KitchenPreparationLocks`, `FoodSamples`, `FoodSamplePhotos`, `CookingPreparations`)
-- `valid_fks = 9` (khớp đúng từng cặp bảng con→cha, `convalidated = t`, và `confdeltype = 'r'` tức `ON DELETE RESTRICT`)
-- `valid_cks = 6` (đúng bảng + `convalidated = t`) và `legacy_positive_ck_count = 0` (`CK_ServedDishes_ServedPortions_Positive` đã được gỡ)
-- `valid_indexes = 11` (đúng bảng, `indisvalid = t` & `indisready = t`, đúng cờ `indisunique`, đúng thứ tự cột khóa qua `pg_get_indexdef`, và đúng `indpred` cho 2 partial unique index `"ClassId"ISNULL` / `"ClassId"ISNOTNULL` trong khi 9 index còn lại `indpred IS NULL`)
+- `new_columns = 5` (`ServingVersions.{CookedPortions, MealServedPortions, VarianceReason}`, `ServedDishes.DishCookedPortions`, `PortionAmendmentResolutions.Outcome`)
+- `validated_fks = 9` (khớp đúng từng cặp bảng con→cha, đúng thứ tự cột con & cột cha tham chiếu qua `conkey`/`confkey`, `convalidated = t`, và `confdeltype = 'r'` tức `ON DELETE RESTRICT`)
+- `validated_cks = 6` (đúng bảng, `convalidated = t`, và khớp chính xác biểu thức chuẩn hóa `pg_get_constraintdef(con.oid)`) và `legacy_positive_ck_count = 0` (`CK_ServedDishes_ServedPortions_Positive` đã được gỡ)
+- `valid_indexes = 11` (đúng bảng, `indisvalid = t` & `indisready = t`, đúng cờ `indisunique`, đúng thứ tự cột khóa qua `indkey`, và đúng `indpred` cho 2 partial unique index `"ClassId"ISNULL` / `"ClassId"ISNOTNULL` trong khi 9 index còn lại `indpred IS NULL`)
 - `intact_monthly_report_triggers = 5` (đang bật `tgenabled = 'O'`)
+- `failed_checks = ''` (chuỗi rỗng khi mọi check đạt; liệt kê đúng tên hạng mục fail nếu có sai lệch)
 - **`overall_status = 'PASS'`**
 
 ---

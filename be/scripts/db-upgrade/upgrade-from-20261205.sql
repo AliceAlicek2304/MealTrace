@@ -10,6 +10,18 @@
 --   3. Execute with: psql -X -v ON_ERROR_STOP=1 -f be/scripts/db-upgrade/upgrade-from-20261205.sql
 --   4. Run be/scripts/db-upgrade/post-check.sql and verify overall_status = PASS.
 
+CREATE OR REPLACE FUNCTION pg_temp._upgrade_guard_key()
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+AS $FN$
+    SELECT 'mealtrace.upgrade_20261205_guard_ok';
+$FN$;
+
+-- Commit an explicit false state before DO $GUARD$ so an aborted guard never inherits
+-- a stale 'true' flag from an earlier statement in the same session.
+SELECT set_config(pg_temp._upgrade_guard_key(), 'false', FALSE);
+
 DO $GUARD$
 DECLARE
     v_schema text := current_schema();
@@ -69,7 +81,9 @@ DECLARE
     v_has_m2 boolean;
     v_has_m3 boolean;
 BEGIN
-    IF to_regclass(format('%I.%I', v_schema, '__EFMigrationsHistory')) IS NULL THEN
+    PERFORM set_config(pg_temp._upgrade_guard_key(), 'false', FALSE);
+
+    IF to_regclass(quote_ident(v_schema) || '."__EFMigrationsHistory"') IS NULL THEN
         RAISE EXCEPTION 'PRECONDITION FAILED: "__EFMigrationsHistory" does not exist in schema "%". This script can only upgrade databases already at 20261205152119_MonthlyReportConcurrencyAndTriggerHardening.', v_schema;
     END IF;
 
@@ -108,7 +122,7 @@ BEGIN
     END IF;
 
     FOREACH v_table IN ARRAY c_required_baseline_tables LOOP
-        IF to_regclass(format('%I.%I', v_schema, v_table)) IS NULL THEN
+        IF to_regclass(quote_ident(v_schema) || '.' || quote_ident(v_table)) IS NULL THEN
             v_missing_tables := array_append(v_missing_tables, v_table);
         END IF;
     END LOOP;
@@ -118,39 +132,57 @@ BEGIN
             v_schema,
             array_to_string(v_missing_tables, ', ');
     END IF;
+
+    PERFORM set_config(pg_temp._upgrade_guard_key(), 'true', FALSE);
 END $GUARD$;
 
 CREATE OR REPLACE PROCEDURE pg_temp._apply_upgrade_step(
-    p_prev_mig text,
-    p_mig text,
-    p_ef_ver text,
+    p_step integer,
     p_ddl text
 )
 LANGUAGE plpgsql
 AS $PROC$
+DECLARE
+    c_ef_ver CONSTANT text := '8.0.11';
+    c_chain CONSTANT text[] := ARRAY[
+        '20261205152119_MonthlyReportConcurrencyAndTriggerHardening',
+        '20261218160323_Wf0304ServingAndPreparationLock',
+        '20261224122510_KitchenFoodSamples',
+        '20261224125340_CookingPreparations'
+    ];
+    v_prev_mig text;
+    v_mig text;
 BEGIN
-    IF EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = p_mig) THEN
+    IF p_step IS NULL OR p_step < 1 OR p_step > 3 THEN
+        RAISE EXCEPTION 'Invalid upgrade step % (expected 1..3).', p_step;
+    END IF;
+
+    v_prev_mig := c_chain[p_step];
+    v_mig := c_chain[p_step + 1];
+
+    IF current_setting(pg_temp._upgrade_guard_key(), TRUE) IS DISTINCT FROM 'true' THEN
+        RAISE EXCEPTION 'PRECONDITION FAILED: Pre-DDL guard did not pass. Refusing to apply migration step % (%).', p_step, v_mig;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = v_mig) THEN
         RETURN;
     END IF;
 
-    IF p_prev_mig IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = p_prev_mig) THEN
-        RAISE EXCEPTION 'PRECONDITION FAILED: Required migration % must exist before applying %.', p_prev_mig, p_mig;
+    IF NOT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = v_prev_mig) THEN
+        RAISE EXCEPTION 'PRECONDITION FAILED: Required migration % must exist before applying %.', v_prev_mig, v_mig;
     END IF;
 
     EXECUTE p_ddl;
 
     INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-    VALUES (p_mig, p_ef_ver);
+    VALUES (v_mig, c_ef_ver);
 END;
 $PROC$;
 
 START TRANSACTION;
 
 CALL pg_temp._apply_upgrade_step(
-    '20261205152119' || '_MonthlyReportConcurrencyAndTriggerHardening',
-    '20261218160323_Wf0304ServingAndPreparationLock',
-    8::text || '.' || 0::text || '.' || 11::text,
+    1,
     $M1$
         ALTER TABLE "ServedDishes" DROP CONSTRAINT "CK_ServedDishes_ServedPortions_Positive";
 
@@ -213,9 +245,7 @@ COMMIT;
 START TRANSACTION;
 
 CALL pg_temp._apply_upgrade_step(
-    '20261218160323' || '_Wf0304ServingAndPreparationLock',
-    '20261224122510_KitchenFoodSamples',
-    8::text || '.' || 0::text || '.' || 11::text,
+    2,
     $M2$
         CREATE TABLE "FoodSamples" (
             "Id" uuid NOT NULL,
@@ -267,9 +297,7 @@ COMMIT;
 START TRANSACTION;
 
 CALL pg_temp._apply_upgrade_step(
-    '20261224122510' || '_KitchenFoodSamples',
-    '20261224125340_CookingPreparations',
-    8::text || '.' || 0::text || '.' || 11::text,
+    3,
     $M3$
         CREATE TABLE "CookingPreparations" (
             "Id" uuid NOT NULL,
@@ -300,4 +328,6 @@ CALL pg_temp._apply_upgrade_step(
 
 COMMIT;
 
-DROP PROCEDURE IF EXISTS pg_temp._apply_upgrade_step(text, text, text, text);
+SELECT set_config(pg_temp._upgrade_guard_key(), '', FALSE);
+DROP PROCEDURE IF EXISTS pg_temp._apply_upgrade_step(integer, text);
+DROP FUNCTION IF EXISTS pg_temp._upgrade_guard_key();
