@@ -1057,7 +1057,9 @@ public sealed class Wf0304DemoSeederTests
     [PostgresFact]
     public async Task Seed_CrossDayReseed_RequiresReset_WhileSameDayIsIdempotent()
     {
-        var dayD = SchoolTime.Today(DateTimeOffset.UtcNow);
+        // Anchor both simulated days in the past so dayDPlus1 10:00+07:00 stays <= DateTimeOffset.UtcNow
+        // when MonthlyReportRepository.RecomputeAsync validates KnownAt against wall clock at any hour.
+        var dayD = SchoolTime.Today(DateTimeOffset.UtcNow).AddDays(-2);
         var dayDPlus1 = dayD.AddDays(1);
         var clock = new MutableClock(VnAt(dayD, 10, 0));
 
