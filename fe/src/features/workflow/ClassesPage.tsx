@@ -24,6 +24,22 @@ function notificationMessage(result: NotificationResult) {
   return 'Hồ sơ đã lưu nhưng chưa gửi được tin. Hãy liên hệ quản trị viên để được hỗ trợ.'
 }
 
+function classCreationMessage(isPending: boolean, isError: boolean, schoolYear: string): string | undefined {
+  if (isPending) return 'Đang tải danh sách năm học…'
+  if (isError) return 'Không tải được danh sách năm học.'
+  if (!schoolYear) return 'Chưa có niên khóa còn hiệu lực hoặc sắp tới được cấu hình.'
+  return undefined
+}
+function prepareClassCreation(isPending: boolean, isError: boolean, schoolYear: string, retry: () => void, requestSetup: () => void): boolean {
+  if (isPending) return false
+  if (isError) { retry(); return false }
+  if (!schoolYear) {
+    requestSetup()
+    toast.error('Cần cấu hình ngày bắt đầu và kết thúc cho niên khóa trước khi tạo lớp.')
+    return false
+  }
+  return true
+}
 export function ClassesPage({ isAdmin = true }: Readonly<{ isAdmin?: boolean }>) {
   const queryClient = useQueryClient()
   const notifications = useQuery({ queryKey: ['notification-settings'], queryFn: async () =>
@@ -77,9 +93,7 @@ export function ClassesPage({ isAdmin = true }: Readonly<{ isAdmin?: boolean }>)
 
   function openCreate() {
     if (isAdmin && tab === 'classes') {
-      if (years.isPending) return
-      if (years.isError) { void years.refetch(); return }
-      if (!defaultSchoolYear) { setTab('years'); toast.error('Cần cấu hình ngày bắt đầu và kết thúc cho niên khóa trước khi tạo lớp.'); return }
+      if (!prepareClassCreation(years.isPending, years.isError, defaultSchoolYear, () => { void years.refetch() }, () => setTab('years'))) return
       setSchoolYear(defaultSchoolYear)
     }
     setCreating(isAdmin && tab === 'classes' ? 'class' : 'student')
@@ -104,7 +118,7 @@ export function ClassesPage({ isAdmin = true }: Readonly<{ isAdmin?: boolean }>)
     {importHistory && isAdmin && <Modal wide title="Lịch sử nhập trẻ" onClose={() => setImportHistory(false)}><StudentImportHistory /></Modal>}
     {isAdmin && tab === 'years' ? <AcademicYears /> : <StudentDirectory onImportHistory={() => setImportHistory(true)} onImport={() => setImporting(true)} isAdmin={isAdmin} view={isAdmin ? tab as 'classes' | 'students' : 'students'} onCreate={openCreate} onViewStudents={id => { setClassId(id); setTab('students') }} initialClassId={classId} onLink={openParent}
       createDisabled={isAdmin && tab === 'classes' && (years.isPending || years.isError || !defaultSchoolYear)}
-      createMessage={isAdmin && tab === 'classes' ? (years.isPending ? 'Đang tải danh sách năm học…' : years.isError ? 'Không tải được danh sách năm học.' : !defaultSchoolYear ? 'Chưa có niên khóa còn hiệu lực hoặc sắp tới được cấu hình.' : undefined) : undefined}
+      createMessage={isAdmin && tab === 'classes' ? classCreationMessage(years.isPending, years.isError, defaultSchoolYear) : undefined}
       onRetryCreateSetup={years.isError ? () => { void years.refetch() } : undefined} />}
     {creating === 'class' && <Modal title="Tạo lớp" busy={addClass.isPending} onClose={() => setCreating(null)}><form className="workflow-form" onSubmit={submitClass}>
         <label className="field">Tên lớp<input required maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>
