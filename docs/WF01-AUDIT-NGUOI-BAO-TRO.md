@@ -72,3 +72,12 @@ Không đánh dấu các ca là PASS live cho tới khi chạy với tài khoả
 5. Chuyển lớp theo ngày hiệu lực và mở lịch sử ghi danh.
 
 Các bước demo chưa thực hiện trên API thật cần ghi CHƯA CHẠY.
+
+## Đối chiếu bổ sung với main 2804cfc và PR #40
+
+- Đã tải source main 2804cfc7bebde391d35e429112ca574ae9883a4f và đầu PR #40 2848dd7774416c9bc37569582e9f1971cebb94db. Các commit mới của main bổ sung công cụ nâng cấp và dữ liệu demo, không thay đổi các màn WF-01 được rà soát.
+- DateInput, thông báo đăng ký và CSS sidebar trong PR #40 đã có trên main. CSS của main có thêm điều chỉnh giao diện khác, cần giữ các thay đổi đó. Script W06-06 cũng nằm trong diff PR #40, không thuộc phạm vi UI WF-01.
+- Trình duyệt đang mở màn đăng nhập ở kích thước hẹp. Đã quan sát bố cục màn này, chưa kiểm tra trực tiếp các màn sau đăng nhập ở desktop, laptop và điện thoại. Cần tài khoản kiểm thử theo từng vai trò để xác nhận.
+- Rủi ro cần chốt trước khi đổi quyền. WorkflowService.LinkParentAsync cho phép quản lý hoặc giáo viên phụ trách liên kết trực tiếp tài khoản theo SĐT/email. Khi nhân viên thực hiện thao tác này, backend tạo ParentStudent ngay, không yêu cầu một ParentLinkRequest đã duyệt hoặc lưu bằng chứng đối chiếu. Luồng đăng ký của phụ huynh không tự liên kết chỉ vì trùng SĐT. Đề xuất yêu cầu đối chiếu có ghi nhận cho mọi cách cấp quyền và xác định có giữ đường liên kết trực tiếp hay không.
+- Thu hồi qua ParentLinkService xóa ParentStudent và đổi security stamp. AuthenticationRegistration kiểm tra stamp và trạng thái tài khoản ở mỗi lần xác thực token. API thu hồi hiện nhận mã yêu cầu liên kết đã duyệt. Liên kết được tạo trực tiếp cần có cách thu hồi và lưu lý do tương ứng được Bảo chốt.
+- Chưa sửa schema, API, logic phân quyền hoặc DB dùng chung. Chưa chạy demo có ghi dữ liệu trên API thật.
