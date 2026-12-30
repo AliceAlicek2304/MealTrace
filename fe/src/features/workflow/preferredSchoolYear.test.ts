@@ -1,29 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { preferredSchoolYear } from './preferredSchoolYear'
 
+const year = (code: string, startDate: string | null, endDate: string | null) => ({ code, startDate, endDate })
+const first = year('2026-2027', '2026-09-01', '2027-08-31')
+const next = year('2027-2028', '2027-07-01', '2028-06-30')
+const ended = year('2025-2026', '2025-09-01', '2026-05-31')
+const unconfigured = year('2026-2027', null, null)
+
 describe('preferredSchoolYear', () => {
-  it('selects the current configured school year', () => {
-    expect(preferredSchoolYear([
-      { code: '2027-2028', startDate: '2027-09-01', endDate: '2028-05-31' },
-      { code: '2026-2027', startDate: '2026-09-01', endDate: '2027-05-31' },
-    ], '2026-12-09')).toBe('2026-2027')
-  })
-  it('selects the active year with the latest start when configured periods overlap', () => {
-    expect(preferredSchoolYear([
-      { code: '2026-2027', startDate: '2026-09-01', endDate: '2027-08-31' },
-      { code: '2027-2028', startDate: '2027-07-01', endDate: '2028-06-30' },
-    ], '2027-07-15')).toBe('2027-2028')
-  })
-  it('selects the nearest upcoming year when no year is active', () => {
-    expect(preferredSchoolYear([
-      { code: '2025-2026', startDate: '2025-09-01', endDate: '2026-05-31' },
-      { code: '2027-2028', startDate: '2027-09-01', endDate: '2028-05-31' },
-    ], '2026-07-01')).toBe('2027-2028')
-  })
-  it('does not select an ended or unconfigured year', () => {
-    expect(preferredSchoolYear([
-      { code: '2025-2026', startDate: '2025-09-01', endDate: '2026-05-31' },
-      { code: '2026-2027', startDate: null, endDate: null },
-    ], '2026-12-09')).toBe('')
+  it.each([
+    { name: 'selects the current configured year', years: [next, first], today: '2026-12-09', expected: '2026-2027' },
+    { name: 'selects the latest active year when periods overlap', years: [first, next], today: '2027-07-15', expected: '2027-2028' },
+    { name: 'selects the nearest upcoming year', years: [ended, next], today: '2026-07-01', expected: '2027-2028' },
+    { name: 'ignores ended and unconfigured years', years: [ended, unconfigured], today: '2026-12-09', expected: '' },
+  ])('$name', ({ years, today, expected }) => {
+    expect(preferredSchoolYear(years, today)).toBe(expected)
   })
 })
