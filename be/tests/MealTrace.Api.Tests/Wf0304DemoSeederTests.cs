@@ -61,7 +61,8 @@ public sealed class Wf0304DemoSeederTests
     [PostgresFact]
     public async Task SeedAsync_SeedsAllWf01ToWf06Scenarios_AndIsIdempotentOnRepeat()
     {
-        using var factory = new AuthTestFactory(postgres: true);
+        var clock = CreateDaytimeDemoClock(out var today, out var demoNow);
+        using var factory = new AuthTestFactory(postgres: true, clock: clock);
         var demoPassword = $"Aa1!{Guid.NewGuid():N}";
         factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["Seed:DemoPassword"] = demoPassword;
         using var client = factory.CreateClient();
@@ -74,7 +75,6 @@ public sealed class Wf0304DemoSeederTests
         await Wf0304DemoSeeder.SeedForIntegrationTestAsync(factory.Services);
         await Wf0304DemoSeeder.SeedForIntegrationTestAsync(factory.Services);
 
-        var today = SchoolTime.Today(DateTimeOffset.UtcNow);
         var yesterday = today.AddDays(-1);
         var tomorrow = today.AddDays(1);
         var monthStart = today.AddDays(-30);
@@ -581,7 +581,7 @@ public sealed class Wf0304DemoSeederTests
             $"/api/kitchen/food-samples/dishes?servingVersionId={todayBreakfastLa1ServingVersionId}");
         Assert.NotNull(breakfastDishes);
         var breakfastDishId = Assert.Single(breakfastDishes).GetProperty("servedDishId").GetGuid();
-        var nowUtc = DateTimeOffset.UtcNow;
+        var nowUtc = demoNow;
         var sampleMeta = new
         {
             clientSampleId = Guid.NewGuid(),
@@ -682,6 +682,56 @@ public sealed class Wf0304DemoSeederTests
         Assert.NotEqual(riceV1Id, riceV2Id);
     }
 
+    [PostgresFact]
+    public async Task BeforeLunchSnackCutoff_0517Utc7_SnackAmendmentReturns409_PreservingBusinessRule()
+    {
+        var today = AnchorPastSchoolDate(1);
+        var clock = new FixedClock(VnAt(today, 5, 17));
+        using var factory = new AuthTestFactory(postgres: true, clock: clock);
+        var demoPassword = $"Aa1!{Guid.NewGuid():N}";
+        factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["Seed:DemoPassword"] = demoPassword;
+        using var client = factory.CreateClient();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
+        }
+
+        await Wf0304DemoSeeder.SeedForIntegrationTestAsync(factory.Services);
+
+        Guid la1Id;
+        Guid todaySnackId;
+        Guid sc206Id;
+        Guid la1SnackSettlementId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MealTraceDbContext>();
+            la1Id = (await db.Classes.AsNoTracking()
+                .SingleAsync(c => c.SchoolYear == Wf0304DemoSeeder.DemoSchoolYear && c.Name == "Lá 1 - Sơn Ca")).Id;
+            todaySnackId = (await db.MealDays.AsNoTracking()
+                .SingleAsync(d => d.Date == today && d.MealType == "Snack")).Id;
+            sc206Id = (await db.Students.AsNoTracking().SingleAsync(s => s.StudentCode == "SC-206")).Id;
+            la1SnackSettlementId = await db.PortionSettlements.AsNoTracking()
+                .Where(s => s.MealDayId == todaySnackId && s.ClassId == la1Id)
+                .OrderByDescending(s => s.Version)
+                .Select(s => s.Id)
+                .FirstAsync();
+        }
+
+        await Authorize(client, "gv.la@demo.mealtrace.local", demoPassword);
+        var res = await client.PostAsJsonAsync($"/api/meal-days/{todaySnackId}/amendments", new
+        {
+            classId = la1Id,
+            studentId = sc206Id,
+            baseSettlementId = la1SnackSettlementId,
+            willEat = false,
+            reason = "Bé xin về sớm trước giờ ăn xế"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        var errorJson = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Chỉ điều chỉnh phiên đang hoạt động sau khi đã chốt.", errorJson.GetProperty("message").GetString());
+    }
+
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
@@ -690,10 +740,21 @@ public sealed class Wf0304DemoSeederTests
     private static DateTimeOffset VnAt(DateOnly date, int hour, int minute) =>
         new DateTimeOffset(date.ToDateTime(new TimeOnly(hour, minute)), SchoolTime.Offset).ToUniversalTime();
 
+    private static DateOnly AnchorPastSchoolDate(int daysBack = 1) =>
+        SchoolTime.Today(DateTimeOffset.UtcNow).AddDays(-daysBack);
+
+    private static FixedClock CreateDaytimeDemoClock(out DateOnly today, out DateTimeOffset demoNow)
+    {
+        today = AnchorPastSchoolDate(1);
+        demoNow = VnAt(today, 10, 0);
+        return new FixedClock(demoNow);
+    }
+
     [PostgresFact]
     public async Task MultiDayAbsence_DaytimeAndAfter21hUtc7_ProducesExpectedPerSessionImpacts()
     {
-        var baseDate = SchoolTime.Today(DateTimeOffset.UtcNow);
+        // Anchor yesterday so both 10:00 and 21:30 remain <= DateTimeOffset.UtcNow at all hours without recomputation timestamp clamping.
+        var baseDate = AnchorPastSchoolDate(1);
         var tomorrow = baseDate.AddDays(1);
         var dayAfterTomorrow = baseDate.AddDays(2);
 
@@ -855,7 +916,7 @@ public sealed class Wf0304DemoSeederTests
             await File.WriteAllBytesAsync(Path.Combine(tempPhotosDir, "food-samples", "sample-disposed.jpg"), disposedJpegBytes);
             await File.WriteAllBytesAsync(Path.Combine(tempPhotosDir, "serving-photos", "serving-tray.png"), trayPngBytes);
 
-            using var factory = new AuthTestFactory(postgres: true);
+            using var factory = new AuthTestFactory(postgres: true, clock: CreateDaytimeDemoClock(out _, out _));
             var demoPassword = $"Aa1!{Guid.NewGuid():N}";
             var config = factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
             config["Seed:DemoPassword"] = demoPassword;
@@ -969,7 +1030,7 @@ public sealed class Wf0304DemoSeederTests
                 Path.Combine(tempPhotosDir, "sample-active.png"),
                 BuildMultiPixelPng(3, 3, 0x44, 0x99, 0x22));
 
-            using var factory = new AuthTestFactory(postgres: true);
+            using var factory = new AuthTestFactory(postgres: true, clock: CreateDaytimeDemoClock(out _, out _));
             var demoPassword = $"Aa1!{Guid.NewGuid():N}";
             var config = factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
             config["Seed:DemoPassword"] = demoPassword;
@@ -1023,7 +1084,7 @@ public sealed class Wf0304DemoSeederTests
             await File.WriteAllBytesAsync(Path.Combine(tempPhotosDir, "sample-active.png"), duplicatePng);
             await File.WriteAllBytesAsync(Path.Combine(tempPhotosDir, "serving-tray.png"), duplicatePng);
 
-            using var factory = new AuthTestFactory(postgres: true);
+            using var factory = new AuthTestFactory(postgres: true, clock: CreateDaytimeDemoClock(out _, out _));
             var config = factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
             config["Seed:DemoPassword"] = $"Aa1!{Guid.NewGuid():N}";
             config["Seed:DemoPhotosDir"] = tempPhotosDir;
@@ -1059,7 +1120,7 @@ public sealed class Wf0304DemoSeederTests
     {
         // Anchor both simulated days in the past so dayDPlus1 10:00+07:00 stays <= DateTimeOffset.UtcNow
         // when MonthlyReportRepository.RecomputeAsync validates KnownAt against wall clock at any hour.
-        var dayD = SchoolTime.Today(DateTimeOffset.UtcNow).AddDays(-2);
+        var dayD = AnchorPastSchoolDate(2);
         var dayDPlus1 = dayD.AddDays(1);
         var clock = new MutableClock(VnAt(dayD, 10, 0));
 
