@@ -58,7 +58,7 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
   }
 
   Future<void> chooseIngredient() async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final item = await openWorkflow<SchoolRecord>(
       context,
       WorkflowChooser(
@@ -87,7 +87,7 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
   }
 
   Future<void> addSource() async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final item = await openWorkflow<SchoolRecord>(
       context,
       WorkflowChooser(

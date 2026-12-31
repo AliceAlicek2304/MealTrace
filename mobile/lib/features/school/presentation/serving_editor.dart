@@ -108,7 +108,7 @@ class _ServingEditorState extends State<ServingEditor> {
   }
 
   Future<void> editDish(int index) async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final edited = await openWorkflow<ServingDishDraft>(
       context,
       ServingDishEditor(
@@ -220,7 +220,7 @@ class _ServingEditorState extends State<ServingEditor> {
       }
       payload['clientRequestId'] = requestId;
     }
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() => busy = true);
     try {
       final result = widget.current != null
@@ -405,7 +405,7 @@ class _ServingDishEditorState extends State<ServingDishEditor> {
   }
 
   Future<void> selectRecipe() async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final recipe = await openWorkflow<SchoolRecord>(
       context,
       WorkflowChooser(
@@ -457,7 +457,7 @@ class _ServingDishEditorState extends State<ServingDishEditor> {
   bool loadingTemplate = false;
 
   Future<void> chooseFromTemplate() async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final recipe = actualId;
     setState(() => loadingTemplate = true);
     try {
@@ -528,7 +528,7 @@ class _ServingDishEditorState extends State<ServingDishEditor> {
   }
 
   Future<void> editIngredient([int? index, SchoolRecord? initial]) async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final entry = await openWorkflow<SchoolRecord>(
       context,
       ServingIngredientEditor(
