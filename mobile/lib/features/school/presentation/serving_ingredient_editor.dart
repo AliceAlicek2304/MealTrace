@@ -58,6 +58,7 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
   }
 
   Future<void> chooseIngredient() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final item = await openWorkflow<SchoolRecord>(
       context,
       WorkflowChooser(
@@ -86,6 +87,7 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
   }
 
   Future<void> addSource() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final item = await openWorkflow<SchoolRecord>(
       context,
       WorkflowChooser(
@@ -227,19 +229,31 @@ class _ServingIngredientEditorState extends State<ServingIngredientEditor> {
                 key: ValueKey(row.id),
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: TextField(
-                        controller: row.amount,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Phiếu ${index + 1} (${row.unit})',
-                          helperText: row.label.isEmpty ? null : row.label,
-                          helperMaxLines: 2,
-                        ),
-                        onChanged: (_) => setState(() {}),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextField(
+                            controller: row.amount,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: 'Phiếu ${index + 1} (${row.unit})',
+                            ),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                          if (row.label.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                row.label,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     IconButton(

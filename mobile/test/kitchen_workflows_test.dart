@@ -6,11 +6,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mealtrace_mobile/features/school/data/school_repository_impl.dart';
 import 'package:mealtrace_mobile/features/school/domain/school_models.dart';
+import 'package:mealtrace_mobile/features/school/domain/serving_draft.dart';
 import 'package:mealtrace_mobile/features/school/presentation/kitchen_menu_insights.dart';
 import 'package:mealtrace_mobile/features/school/presentation/kitchen_menus_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/kitchen_sources_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/parent_menus_page.dart';
 import 'package:mealtrace_mobile/features/school/presentation/school_controller.dart';
+import 'package:mealtrace_mobile/features/school/presentation/serving_editor.dart';
+import 'package:mealtrace_mobile/features/school/presentation/serving_ingredient_editor.dart';
 
 const date = '2026-11-27';
 const dish = {
@@ -112,6 +115,84 @@ Future<void> tapMenuAction(
 }
 
 void main() {
+  testWidgets('a narrow screen wraps the full supplier, receipt and lot', (
+    tester,
+  ) async {
+    const label =
+        'HTX Thực phẩm Xanh Minh Tâm · 26/11/2026 · PNK-THIT-MINHTAM-01 · LOT-THIT-2026A';
+    await mount(
+      tester,
+      (controller) => ServingIngredientEditor(
+        controller: controller,
+        date: date,
+        initial: SchoolRecord({
+          'ingredientId': 'pork',
+          'ingredientName': 'Thịt nạc thăn',
+          'weightBasis': 'gross',
+          'quantity': 10000,
+          'unit': 'g',
+          'allocations': [
+            {
+              'sourceEntryVersionId': 'source',
+              'quantity': 10000,
+              'unit': 'g',
+              'sourceLabel': label,
+            },
+          ],
+        }),
+      ),
+      (_) async => throw StateError('Unexpected request'),
+      width: 320,
+      textScale: 1.4,
+    );
+    final supplier = find.text(label);
+    await tester.ensureVisible(supplier);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(supplier).maxLines, isNull);
+    expect(tester.getSize(supplier).height, greaterThan(50));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('serving shows planned and actual dishes and explains the gap', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      (controller) => ServingDishEditor(
+        controller,
+        date,
+        const ServingDishDraft('Cơm', {
+          'plannedRecipeVersionId': 'rice',
+          'actualRecipeVersionId': 'soup',
+          'actualName': 'Cháo',
+          'substitutionReason': 'Đổi theo thực phẩm sẵn có',
+          'ingredients': [
+            {
+              'ingredientName': 'Thịt',
+              'quantity': 30000,
+              'unit': 'g',
+              'sourceGap': {
+                'missingQuantity': 5000,
+                'unit': 'g',
+                'reason': 'Chờ phiếu',
+              },
+            },
+          ],
+        }),
+        prepared: true,
+      ),
+      (_) async => throw StateError('Unexpected request'),
+      width: 320,
+    );
+    expect(find.text('Dự kiến: Cơm'), findsOneWidget);
+    expect(find.text('Thực tế: Cháo'), findsOneWidget);
+    expect(
+      find.textContaining('Thiếu nguồn 5000 g · Chờ phiếu'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'receipt uses the ingredient unit and selected supplier revision at 320 px',
     (tester) async {

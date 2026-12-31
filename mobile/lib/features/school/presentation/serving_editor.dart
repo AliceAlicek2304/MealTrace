@@ -108,6 +108,7 @@ class _ServingEditorState extends State<ServingEditor> {
   }
 
   Future<void> editDish(int index) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final edited = await openWorkflow<ServingDishDraft>(
       context,
       ServingDishEditor(
@@ -219,7 +220,7 @@ class _ServingEditorState extends State<ServingEditor> {
       }
       payload['clientRequestId'] = requestId;
     }
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() => busy = true);
     try {
       final result = widget.current != null
@@ -404,6 +405,7 @@ class _ServingDishEditorState extends State<ServingDishEditor> {
   }
 
   Future<void> selectRecipe() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final recipe = await openWorkflow<SchoolRecord>(
       context,
       WorkflowChooser(
@@ -455,6 +457,7 @@ class _ServingDishEditorState extends State<ServingDishEditor> {
   bool loadingTemplate = false;
 
   Future<void> chooseFromTemplate() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final recipe = actualId;
     setState(() => loadingTemplate = true);
     try {
@@ -525,6 +528,7 @@ class _ServingDishEditorState extends State<ServingDishEditor> {
   }
 
   Future<void> editIngredient([int? index, SchoolRecord? initial]) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final entry = await openWorkflow<SchoolRecord>(
       context,
       ServingIngredientEditor(
@@ -603,7 +607,16 @@ class _ServingDishEditorState extends State<ServingDishEditor> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          MealSectionTitle(widget.dish.label),
+          MealSectionTitle(
+            substituted ? 'Dự kiến: ${widget.dish.label}' : widget.dish.label,
+          ),
+          if (widget.prepared && substituted) ...[
+            Text(
+              'Thực tế: ${actualName.isEmpty ? "Món thay thế" : actualName}',
+            ),
+            if (reason.text.isNotEmpty) Text('Lý do đổi món: ${reason.text}'),
+            const SizedBox(height: 12),
+          ],
           if (!widget.cooking)
             TextField(
               controller: portions,
@@ -650,7 +663,6 @@ class _ServingDishEditorState extends State<ServingDishEditor> {
             ],
             const SizedBox(height: 16),
           ],
-          if (widget.prepared && substituted) Text(actualName),
           const MealSectionTitle('Nguyên liệu thực dùng'),
           if (widget.cooking)
             OutlinedButton.icon(
@@ -667,7 +679,9 @@ class _ServingDishEditorState extends State<ServingDishEditor> {
                         ? 'Nguyên liệu ${index + 1}'
                         : item.text('ingredientName'),
                     subtitle: [
-                      "${item.text('quantity')} ${item.text('unit')}${item.record('sourceGap') == null ? '' : ' · Thiếu nguồn'}",
+                      "${item.text('quantity')} ${item.text('unit')}",
+                      if (item.record('sourceGap') case final gap?)
+                        "Thiếu nguồn ${gap.text('missingQuantity')} ${gap.text('unit')} · ${gap.text('reason')}",
                       for (final line in item.records('allocations'))
                         "${line.text('quantity')} ${line.text('unit')} · ${line.text('sourceLabel')}",
                     ].join('\n'),
