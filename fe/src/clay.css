@@ -162,6 +162,13 @@ h1 { color: #28374e; }
 .parent-contact dl { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px 12px; margin: 0; font-size: 13px; }
 .parent-contact dt { color: #718098; }
 .parent-contact dd { margin: 0; overflow-wrap: anywhere; }
+.guardian-profile-section { margin-top: 20px; padding-top: 16px; border-top: 1px solid #eee4d8; }
+.guardian-profile-section > .panel-head { gap: 12px; margin-bottom: 10px; }
+.guardian-profile-section > .panel-head h3 { margin: 0; }
+.guardian-profile-section .parent-contact-list { padding: 0; margin-top: 12px; }
+.guardian-contact-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.guardian-contact-heading h3 { min-width: 0; }
+.import-row-error-detail { display: block; margin-top: 6px; color: #9f1239; overflow-wrap: anywhere; }
 .session-status { display: grid; justify-items: start; gap: 16px; }
 .parent-summary:focus-visible { outline: 3px solid #9771cf; outline-offset: 3px; border-radius: 4px; }
 .link-status-filter { max-width: 360px; margin: 22px 0; }

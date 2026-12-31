@@ -13,8 +13,8 @@
 | Trước | Sau / giới hạn |
 |---|---|
 | Tạo lớp chưa chọn niên khóa phù hợp, thiếu trạng thái khi tải năm học | Mặc định năm đang diễn ra hoặc năm sắp tới gần nhất có cấu hình. Chặn khi đang tải, lỗi hoặc chưa có năm hợp lệ và hiển thị hướng dẫn. |
-| Hồ sơ trẻ chưa hiển thị rõ tài khoản phụ huynh đã liên kết | Hiển thị danh sách tài khoản đã liên kết hoặc thông báo chưa liên kết trong hồ sơ. |
-| SĐT Excel dễ bị hiểu là được lưu | Ghi rõ SĐT chỉ dùng đối chiếu và không được lưu. Muốn lưu người liên hệ độc lập cần contract và schema được duyệt. |
+| Hồ sơ trẻ chưa hiển thị trạng thái yêu cầu liên kết cạnh thông tin tài khoản | Hiển thị tài khoản đang liên kết và các yêu cầu gần đây lấy từ API review; tối đa 100 yêu cầu mới nhất của lớp. Đây vẫn chưa phải danh bạ người bảo trợ độc lập. |
+| SĐT Excel dễ bị hiểu là được lưu; lỗi trùng khó nhận ra | Ghi rõ SĐT chỉ xem trước/đối chiếu và không được lưu; lỗi API có nội dung trùng được gắn nhãn “Dữ liệu trùng”. Muốn lưu người liên hệ độc lập cần contract và schema được duyệt. |
 | Chưa có bằng chứng chạy trực tiếp cho các ca WF-01 | Đã chạy các ca dưới đây trên API và PostgreSQL riêng. |
 
 ## Demo và giới hạn
@@ -38,6 +38,13 @@ Chưa hỗ trợ danh bạ người bảo trợ chưa có tài khoản, liên h�
 - `dotnet test` với bộ lọc ParentLinkTests, StudentImport, StudentEnrollment: 42 đạt, 0 lỗi, 6 bỏ qua. Các test PostgreSQL chuyên biệt cần MEALTRACE_TEST_CONNECTION, chưa chạy.
 - Kết quả trên SHA source demo nêu đầu tài liệu. Commit bổ sung biên bản không thay đổi code chạy.
 
+### Cập nhật FE sau SHA demo
+
+- Kết quả demo và test ở các mục trên thuộc SHA `b8ffdba538711e7ebeca71dc55eff1e032aba63b`. Branch sau đó có các commit `562ef93` và `3890ff6`; không dùng số liệu test lịch sử để khẳng định các thay đổi mới đã được test lại.
+- Working tree hiện có sửa FE ở `StudentDirectory.tsx`, `StudentImportForm.tsx`, `clay.css` và `style.css`. Các sửa đổi chỉ dùng API hiện có, không đổi API, model hoặc phân quyền.
+- `npm run build` đã chạy lại trên working tree có các sửa đổi FE và đạt. `git diff --check` đạt. FE tests chưa chạy lại sau các sửa đổi này.
+- Trước khi push, cần chạy FE tests trên đúng working tree cuối và cập nhật SHA sau commit. Không đánh dấu test cũ là kết quả của SHA mới.
+
 ## Phạm vi file
 
 So với origin/main
@@ -49,6 +56,7 @@ So với origin/main
 - fe/src/features/workflow/StudentDirectory.tsx
 - fe/src/features/workflow/StudentDirectory.test.tsx
 - fe/src/features/workflow/StudentImportForm.tsx
+- fe/src/style.css
 - fe/src/features/workflow/preferredSchoolYear.ts
 - fe/src/features/workflow/preferredSchoolYear.test.ts
 

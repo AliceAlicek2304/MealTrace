@@ -18,10 +18,14 @@ import { ArrowRightLeft, History, Pencil, UserRoundMinus, UserRoundPlus } from '
 
 type Page<T> = { items: T[]; total: number; earliestChangeDate?: string }
 type Room = { id: string; name: string; schoolYear: string; studentCount: number }
-type Student = { id: string; studentCode: string; fullName: string; dateOfBirth?: string | null; gender?: string | null; revision: number; isActive: boolean; className: string;
+type Student = { id: string; studentCode: string; fullName: string; dateOfBirth?: string | null; gender?: string | null; revision: number; isActive: boolean; classId?: string; className: string;
   parents: { id: string; fullName: string; email: string | null; phoneNumber: string | null }[] }
 type Enrollment = { id: string; className: string; schoolYear: string; startDate: string; endDate: string | null; reason: string; endReason: string | null }
+type GuardianLinkRequest = { id: string; studentCode: string; studentName: string; relationship: string; status: string; requestedAt: string; reviewReason: string | null; parentName: string; parentPhone: string | null; revokedAt: string | null; revocationReason: string | null }
 type Editor = { kind: 'class'; room: Room } | { kind: 'student' | 'enrollment'; student: Student }
+
+const guardianRelationships: Record<string, string> = { FATHER: 'Cha', MOTHER: 'Mẹ', GUARDIAN: 'Người giám hộ' }
+const guardianRequestStatuses: Record<string, string> = { PENDING: 'Chờ duyệt', REJECTED: 'Từ chối', CANCELLED: 'Đã hủy', REVOKED: 'Đã thu hồi' }
 
 function editorTitle(editor: Editor) {
   if (editor.kind === 'class') return 'Sửa lớp'
@@ -67,6 +71,9 @@ export function StudentDirectory({ onLink, view, onCreate, onImport, onImportHis
     queryFn: async () => (await api.get<Page<Student>>(isAdmin ? '/admin/students' : '/students/search', { params: { search: searchTerm, page, classId: classId || undefined, status, parentStatus } })).data })
   const history = useQuery({ queryKey: ['enrollments', historyTarget?.id], enabled: !!historyTarget,
     queryFn: async () => (await api.get<Enrollment[]>(`/admin/students/${historyTarget!.id}/enrollments`)).data })
+  const guardianRequests = useQuery({ queryKey: ['student-guardian-link-requests', profileTarget?.classId], enabled: !!profileTarget?.classId,
+    queryFn: async () => (await api.get<{ items: GuardianLinkRequest[] }>('/student-link-requests', { params: { classId: profileTarget!.classId, page: 1, pageSize: 100 } })).data.items })
+  const profileRequests = profileTarget ? (guardianRequests.data ?? []).filter(request => request.studentCode === profileTarget.studentCode && request.status !== 'APPROVED') : []
   const save = useMutation({ mutationFn: async () => {
     if (!editor) throw new Error('Không có thay đổi cần lưu.')
     if (editor.kind === 'class') {
@@ -135,10 +142,21 @@ export function StudentDirectory({ onLink, view, onCreate, onImport, onImportHis
       </form>
     </Modal>}
     {profileTarget && <Modal title="Hồ sơ trẻ" description={profileTarget.studentCode} onClose={() => setProfileTarget(null)}><dl className="student-import-detail"><div><dt>Họ tên</dt><dd>{profileTarget.fullName}</dd></div><div><dt>Ngày sinh</dt><dd>{displayBirth(profileTarget.dateOfBirth)}</dd></div><div><dt>Giới tính</dt><dd>{displayGender(profileTarget.gender)}</dd></div><div><dt>Lớp</dt><dd>{profileTarget.className}</dd></div></dl>
-      <h3>Tài khoản phụ huynh đã liên kết</h3>
-      {profileTarget.parents.length ? <div className="parent-contact-list">{profileTarget.parents.map(parent => <article className="parent-contact" key={parent.id}>
-        <h3>{parent.fullName}</h3><dl><dt>SĐT</dt><dd>{parent.phoneNumber || 'Chưa có'}</dd><dt>Email</dt><dd>{parent.email || 'Chưa có'}</dd></dl>
-      </article>)}</div> : <p className="form-help">Chưa có tài khoản phụ huynh liên kết với trẻ.</p>}
+      <section className="guardian-profile-section" aria-labelledby="guardian-profile-title">
+        <div className="panel-head"><h3 id="guardian-profile-title">Người bảo trợ và liên kết phụ huynh</h3><button type="button" className="button secondary" onClick={() => { setProfileTarget(null); onLink(profileTarget) }}>Liên kết tài khoản</button></div>
+        <p className="form-help">Tài khoản đã liên kết có quyền truy cập dữ liệu của trẻ. Thông tin dưới đây lấy từ tài khoản hoặc yêu cầu liên kết; chưa có hồ sơ liên hệ riêng để lưu người bảo trợ chưa có tài khoản hoặc chọn liên hệ chính.</p>
+        {profileTarget.parents.length ? <div className="parent-contact-list">{profileTarget.parents.map(parent => <article className="parent-contact" key={parent.id}>
+          <div className="guardian-contact-heading"><h3>{parent.fullName}</h3><span className="status active">Đã liên kết</span></div><dl><dt>SĐT</dt><dd>{parent.phoneNumber || 'Chưa có'}</dd><dt>Email</dt><dd>{parent.email || 'Chưa có'}</dd><dt>Quan hệ</dt><dd>Chưa được lưu trên liên kết</dd></dl>
+        </article>)}</div> : null}
+        <QueryState loading={guardianRequests.isPending} error={guardianRequests.isError} loadingMessage="Đang tải yêu cầu liên kết…" errorMessage={apiErrorMessage(guardianRequests.error)} loadingClassName="form-help" errorClassName="error" onRetry={() => void guardianRequests.refetch()}>
+          {!profileTarget.parents.length && !profileRequests.length && <p className="form-help"><span className="status suspended">Chưa có tài khoản liên kết</span> Chưa ghi nhận yêu cầu liên kết gần đây. Trạng thái này không khẳng định người bảo trợ chưa có tài khoản hệ thống.</p>}
+          {profileRequests.length > 0 && <div className="parent-contact-list" aria-label="Trạng thái yêu cầu liên kết">{profileRequests.map(request => <article className="parent-contact" key={request.id}>
+            <div className="guardian-contact-heading"><h3>{request.parentName}</h3><span className={`status ${request.status === 'PENDING' ? 'pending' : 'suspended'}`}>{guardianRequestStatuses[request.status] ?? 'Đã cập nhật'}</span></div>
+            <dl><dt>Quan hệ khai báo</dt><dd>{guardianRelationships[request.relationship] ?? 'Chưa có'}</dd><dt>SĐT</dt><dd>{request.parentPhone || 'Chưa có'}</dd></dl>
+            {(request.revocationReason || request.reviewReason) && <p className="form-help">{request.revocationReason || request.reviewReason}</p>}
+          </article>)}</div>}
+        </QueryState>
+      </section>
     </Modal>}
     {parentsTarget && <Modal title={`Phụ huynh: ${parentsTarget.fullName}`} description={parentsTarget.studentCode} onClose={() => setParentsTarget(null)}>
       <div className="parent-contact-list">{parentsTarget.parents.map(parent => <article className="parent-contact" key={parent.id}>

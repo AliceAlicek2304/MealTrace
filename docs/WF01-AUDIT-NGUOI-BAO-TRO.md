@@ -33,6 +33,9 @@
 - Không cho mở thao tác tạo lớp khi năm học đang tải, lỗi hoặc chưa có niên khóa còn hiệu lực/sắp tới; có trạng thái và nút tải lại. Danh sách chọn trong form chỉ gồm niên khóa đã cấu hình và chưa kết thúc.
 - Làm rõ SĐT trong Excel chỉ để đối chiếu và chưa được lưu.
 - Đối chiếu các khu vực PR #40 với source hiện tại: `DateInput`/calendar, thông báo đăng ký, sidebar cố định và điều hướng đều đã có trong source. Các màn có `QueryState` loading/error/retry, trạng thái rỗng và validation phía form; bảng dùng `ResponsiveTable` và CSS breakpoint cho màn nhỏ. Chưa thấy lỗi cần thêm vào trong phạm vi này qua review code. Chưa xác nhận bằng trình duyệt thật; không coi đây là kiểm thử responsive thực tế.
+- Hồ sơ trẻ hiện phân biệt tài khoản đang liên kết với các yêu cầu gần đây (chờ duyệt, từ chối, đã hủy, đã thu hồi) bằng dữ liệu từ API review hiện có. Số liên hệ lấy từ tài khoản; UI không cho sửa như một danh bạ người bảo trợ riêng.
+- Bản xem trước Excel làm rõ SĐT chỉ để đối chiếu và phân loại dòng trùng theo lỗi API trả về. API hiện chỉ cung cấp SĐT liên hệ trong preview, không lưu dữ liệu này khi xác nhận.
+- FE production build đã chạy lại trên working tree sau các sửa đổi trên và đạt. Chưa chạy lại FE tests trên working tree mới; số liệu test trong tài liệu bàn giao bên dưới là của SHA demo được ghi rõ ở tài liệu đó.
 
 ## Rà soát năm học, lớp và trẻ
 
@@ -54,14 +57,14 @@
 
 | Ca cần demo | Bằng chứng source/test | Trạng thái bàn giao |
 |---|---|---|
-| Tạo trẻ chưa có tài khoản phụ huynh | UI tạo trẻ không yêu cầu SĐT; test ClassesPage hiện có | Có thể demo local; chưa chạy API thật |
-| Phụ huynh gửi yêu cầu và nhà trường duyệt | `ParentLinkTests.VerifiedSignupCanRequestClassLinkAndUseSameSessionAfterSchoolApproval` | Có test tự động; chưa demo API thật |
-| Từ chối yêu cầu / thu hồi liên kết | test các quyết định và lifecycle trong `ParentLinkTests` | Có test tự động; chưa demo API thật |
-| Phụ huynh không xem được trẻ khác | test quyền sở hữu/yêu cầu trong `ParentLinkTests` và `ScopedStudentSearchTests` | Có test tự động; chưa demo API thật |
-| Import có/không có SĐT phụ huynh | `StudentImportTests`; FE nêu rõ SĐT không lưu | Có test import; chưa quay demo API thật |
-| Chuyển lớp, năm học và lịch sử suất ăn | `EnrollmentTests.FutureTransferWithdrawalAndReEnrollmentRespectDatesAndKeepGuardians`; test UI mặc định năm học được thêm ở nhánh này | Có test tự động; chưa demo API thật. Điểm danh/báo cáo sau chuyển lớp cần xác minh thêm |
+| Tạo trẻ chưa có tài khoản phụ huynh | UI tạo trẻ không yêu cầu SĐT; test ClassesPage hiện có | Đã ghi demo API thật ở `WF01-BAN-GIAO-DEMO.md` tại SHA demo được nêu trong file đó; chưa chạy lại ca này trên working tree mới |
+| Phụ huynh gửi yêu cầu và nhà trường duyệt | `ParentLinkTests.VerifiedSignupCanRequestClassLinkAndUseSameSessionAfterSchoolApproval` | Có test tự động và có demo API thật được ghi trong biên bản; chưa chạy lại trên working tree mới |
+| Từ chối yêu cầu / thu hồi liên kết | test các quyết định và lifecycle trong `ParentLinkTests` | Có test tự động và có demo API thật được ghi trong biên bản; chưa chạy lại trên working tree mới |
+| Phụ huynh không xem được trẻ khác | test quyền sở hữu/yêu cầu trong `ParentLinkTests` và `ScopedStudentSearchTests` | Có test tự động và có demo API thật được ghi trong biên bản; chưa chạy lại trên working tree mới |
+| Import có/không có SĐT phụ huynh | `StudentImportTests`; FE nêu rõ SĐT không lưu | Có test import và demo API thật được ghi trong biên bản; chưa quay tệp video, chưa chạy lại trên working tree mới |
+| Chuyển lớp, năm học và lịch sử suất ăn | `EnrollmentTests.FutureTransferWithdrawalAndReEnrollmentRespectDatesAndKeepGuardians`; test UI mặc định năm học được thêm ở nhánh này | Có test tự động và demo API thật được ghi trong biên bản; điểm danh/báo cáo sau chuyển lớp cần xác minh thêm |
 
-Không đánh dấu các ca là PASS live cho tới khi chạy với tài khoản test và API nhóm, không thay đổi dữ liệu DB dùng chung.
+Các ca live trong bảng được ghi nhận ở SHA demo trong tài liệu bàn giao; chưa chạy lại trên working tree hiện tại. Không đánh dấu các ca là PASS live cho phiên bản cuối cho tới khi chạy lại với tài khoản test và API nhóm, không thay đổi dữ liệu DB dùng chung.
 
 ## Kịch bản demo 3–5 phút
 
